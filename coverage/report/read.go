@@ -21,6 +21,8 @@ type Reader struct {
 type Entry struct {
 	path string
 	raw  []byte
+	// end is where it ends in the report.
+	end int64
 }
 
 // Path gives the path of the file as the report has it.
@@ -149,7 +151,7 @@ func (r *Reader) Next(e *Entry) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", e.path, err)
 	}
-	e.raw = append(e.raw[:0], raw...)
+	e.raw, e.end = append(e.raw[:0], raw...), r.in.InputOffset()
 	return true, nil
 }
 
