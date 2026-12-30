@@ -21,11 +21,12 @@ type call struct {
 	*Server
 	documents document.Open
 	taken     map[*workspace.Project]uint64
+	settings  Settings
 }
 
 func (s *Server) call() *call {
 	s.lock.Lock()
-	c := &call{Server: s, documents: s.open}
+	c := &call{Server: s, documents: s.open, settings: s.settings}
 	work := s.work
 	s.lock.Unlock()
 	if work != nil {
@@ -104,7 +105,9 @@ func (c *call) at(ctx context.Context, uri protocol.DocumentURI) (*place, error)
 	if err != nil {
 		return nil, err
 	}
-	path = v.Autoload.Physical(path)
+	if !document.Virtual(path) {
+		path = v.Autoload.Physical(path)
+	}
 	text, err := v.text(path)
 	if err != nil {
 		return nil, err

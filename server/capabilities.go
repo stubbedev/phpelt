@@ -1,6 +1,14 @@
 package server
 
-import "github.com/stubbedev/phpls/protocol"
+import (
+	"maps"
+	"slices"
+
+	"github.com/stubbedev/phpls/protocol"
+)
+
+// virtualSchemes are of the paths of what PHP and the plugins of phpkit declare.
+var virtualSchemes = []string{"php", "wordpress"}
 
 // handled are the messages that a client sends, with what answers them.
 func handled() []route {
@@ -41,6 +49,41 @@ func handled() []route {
 		answers(protocol.TypeHierarchySupertypesRequest, supertypes),
 		answers(protocol.TypeHierarchySubtypesRequest, subtypes),
 
+		answers(protocol.DocumentLinkRequest, links),
+		answers(protocol.DocumentLinkResolveRequest, resolveLink),
+		answers(protocol.MonikerRequest, monikers),
+
+		answers(protocol.PrepareRenameRequest, prepareRename),
+		answers(protocol.RenameRequest, rename),
+		answers(protocol.DocumentFormattingRequest, formatAll),
+		answers(protocol.DocumentRangeFormattingRequest, formatRange),
+		answers(protocol.DocumentRangesFormattingRequest, formatRanges),
+		answers(protocol.DocumentOnTypeFormattingRequest, formatTyped),
+		answers(protocol.ExecuteCommandRequest, execute),
+
+		hears(protocol.WillSaveTextDocumentNotification, willSave),
+		answers(protocol.WillSaveTextDocumentWaitUntilRequest, beforeSave),
+		answers(protocol.WillCreateFilesRequest, created),
+		answers(protocol.WillDeleteFilesRequest, willDelete),
+		hears(protocol.DidCreateFilesNotification, didCreate),
+		hears(protocol.DidRenameFilesNotification, didRename),
+		hears(protocol.DidDeleteFilesNotification, didDelete),
+		answers(protocol.TextDocumentContentRequest, content),
+
+		answers(protocol.SemanticTokensRequest, paintAll),
+		answers(protocol.SemanticTokensDeltaRequest, paintChanges),
+		answers(protocol.SemanticTokensRangeRequest, paintRange),
+		answers(protocol.InlayHintRequest, hints),
+		answers(protocol.InlayHintResolveRequest, resolveHint),
+		answers(protocol.CodeLensRequest, lenses),
+		answers(protocol.CodeLensResolveRequest, resolveLens),
+		answers(protocol.FoldingRangeRequest, fold),
+		answers(protocol.SelectionRangeRequest, selectRanges),
+		answers(protocol.DocumentColorRequest, colours),
+		answers(protocol.ColorPresentationRequest, colourPresentations),
+		answers(protocol.InlineValueRequest, inlineValues),
+		answers(protocol.LinkedEditingRangeRequest, link),
+
 		answers(protocol.HoverRequest, hover),
 		answers(protocol.SignatureHelpRequest, help),
 		answers(protocol.CompletionRequest, complete),
@@ -51,9 +94,13 @@ func handled() []route {
 func capabilities(c client) protocol.ServerCapabilities {
 	offered := protocol.ServerCapabilities{
 		PositionEncoding: c.encoding,
-		TextDocumentSync: &protocol.TextDocumentSyncOptions{OpenClose: true, Change: protocol.TextDocumentSyncKindIncremental, Save: &protocol.SaveOptions{}},
+		TextDocumentSync: &protocol.TextDocumentSyncOptions{OpenClose: true, Change: protocol.TextDocumentSyncKindIncremental, WillSave: true, WillSaveWaitUntil: true, Save: &protocol.SaveOptions{}},
 		Workspace: &protocol.WorkspaceOptions{
 			WorkspaceFolders: &protocol.WorkspaceFoldersServerCapabilities{Supported: true, ChangeNotifications: protocol.Boolean(true)},
+			FileOperations: &protocol.FileOperationOptions{
+				WillCreate: phpFiles(), DidCreate: phpFiles(), WillRename: phpFiles(), DidRename: phpFiles(), WillDelete: phpFiles(), DidDelete: phpFiles(),
+			},
+			TextDocumentContent: &protocol.TextDocumentContentOptions{Schemes: virtualSchemes},
 		},
 	}
 	yes := protocol.Boolean(true)
@@ -64,6 +111,20 @@ func capabilities(c client) protocol.ServerCapabilities {
 	offered.HoverProvider = yes
 	offered.SignatureHelpProvider = &protocol.SignatureHelpOptions{TriggerCharacters: signatureTriggers}
 	offered.CompletionProvider = &protocol.CompletionOptions{TriggerCharacters: completionTriggers, ResolveProvider: true}
+	offered.DocumentLinkProvider = &protocol.DocumentLinkOptions{ResolveProvider: true}
+	offered.MonikerProvider, offered.FoldingRangeProvider, offered.SelectionRangeProvider = yes, yes, yes
+	offered.ColorProvider, offered.InlineValueProvider, offered.LinkedEditingRangeProvider = yes, yes, yes
+	offered.RenameProvider = yes
+	if of(c.textDocument.Rename).PrepareSupport {
+		offered.RenameProvider = &protocol.RenameOptions{PrepareProvider: true, WorkDoneProgress: true}
+	}
+	offered.DocumentFormattingProvider = yes
+	offered.DocumentRangeFormattingProvider = &protocol.DocumentRangeFormattingOptions{RangesSupport: true}
+	offered.DocumentOnTypeFormattingProvider = &protocol.DocumentOnTypeFormattingOptions{FirstTriggerCharacter: newline, MoreTriggerCharacter: []string{"}", ";"}}
+	offered.ExecuteCommandProvider = &protocol.ExecuteCommandOptions{Commands: slices.Sorted(maps.Keys(commands())), WorkDoneProgress: true}
+	offered.SemanticTokensProvider = &protocol.SemanticTokensOptions{Legend: legend(), Range: yes, Full: &protocol.SemanticTokensFullDelta{Delta: true}}
+	offered.InlayHintProvider = &protocol.InlayHintOptions{ResolveProvider: true}
+	offered.CodeLensProvider = &protocol.CodeLensOptions{ResolveProvider: true}
 	if c.pulls() {
 		offered.DiagnosticProvider = &protocol.DiagnosticOptions{Identifier: name, InterFileDependencies: true, WorkspaceDiagnostics: true, WorkDoneProgress: true}
 	}

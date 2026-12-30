@@ -83,6 +83,7 @@ func closed(s *Server, p protocol.DidCloseTextDocumentParams) error {
 	s.lock.Lock()
 	s.open = s.open.Without(d.URI)
 	s.lock.Unlock()
+	s.painted.drop(d.URI)
 	if d.PHP() && !document.Virtual(d.Path) {
 		s.readAgain(d.Path)
 		s.reports.clear(s, d.URI)

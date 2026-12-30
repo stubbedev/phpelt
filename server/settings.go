@@ -17,7 +17,14 @@ type Settings struct {
 	// has when it is empty.
 	Formatter Formatter `json:"formatter"`
 	// Telemetry lets the server tell the client how long opening a project took, which is all.
-	Telemetry bool `json:"telemetry"`
+	Telemetry bool   `json:"telemetry"`
+	Hints     Hints  `json:"hints"`
+	OnSave    OnSave `json:"onSave"`
+}
+
+// defaults are the settings of a client that has none.
+func defaults() Settings {
+	return Settings{Hints: Hints{ParameterNames: true, ReturnTypes: true, ParameterTypes: true}}
 }
 
 // Formatter is a tool that has a style.
@@ -39,7 +46,7 @@ func (f Formatter) check() error {
 }
 
 func readSettings(raw protocol.LSPAny) (Settings, error) {
-	var set Settings
+	set := defaults()
 	if len(raw) == 0 {
 		return set, nil
 	}

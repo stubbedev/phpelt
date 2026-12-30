@@ -200,13 +200,25 @@ func refer(ctx context.Context, c *call, params protocol.ReferenceParams) ([]pro
 	show := progress{c.Server, params.WorkDoneToken, params.PartialResultToken}
 	show.begin("Finding references")
 	defer show.end()
-	found, err := p.References(ctx, of...)
+	out, err := p.references(ctx, params.Context.IncludeDeclaration, of...)
 	if err != nil {
 		return nil, err
 	}
-	at, out := p.places(), []protocol.Location{}
+	if show.part(out) {
+		return []protocol.Location{}, nil
+	}
+	return out, nil
+}
+
+// references gives the places that name some symbols, with those that declare them if declared is set.
+func (v *view) references(ctx context.Context, declared bool, of ...session.Symbol) (protocol.Locations, error) {
+	found, err := v.References(ctx, of...)
+	if err != nil {
+		return nil, err
+	}
+	at, out := v.places(), protocol.Locations{}
 	for _, r := range found {
-		if r.Kind == session.ReferenceMayName || r.Kind == session.ReferenceDeclares && !params.Context.IncludeDeclaration {
+		if r.Kind == session.ReferenceMayName || r.Kind == session.ReferenceDeclares && !declared {
 			continue
 		}
 		l, err := at.location(r.Path, r.Span)
@@ -215,13 +227,7 @@ func refer(ctx context.Context, c *call, params protocol.ReferenceParams) ([]pro
 		}
 		out = append(out, l)
 	}
-	if err := p.stable(); err != nil {
-		return nil, err
-	}
-	if show.part(out) {
-		return []protocol.Location{}, nil
-	}
-	return out, nil
+	return out, v.stable()
 }
 
 func highlight(ctx context.Context, c *call, params protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error) {

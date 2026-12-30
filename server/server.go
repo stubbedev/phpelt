@@ -50,6 +50,7 @@ type Server struct {
 	beside  sync.WaitGroup
 	reports reporter
 	tokens  progressTokens
+	painted painted
 
 	lock     sync.Mutex
 	phase    phase
