@@ -104,7 +104,8 @@ func (a *App) root() *cobra.Command {
 	root := &cobra.Command{
 		Use:   name,
 		Short: "Analyze, fix and format PHP, in the terminal and in the editor",
-		Long: `phpelt analyzes, fixes and formats PHP, and is a language server for editors.
+		Long: `phpelt, PHP Extended Language Tools, analyzes, fixes and formats PHP,
+and is a language server for editors.
 
 It reads the configuration that a project has for PHPStan, Psalm, Pint or mago,
 and never runs the code of the project.

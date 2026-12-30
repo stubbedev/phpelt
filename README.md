@@ -1,8 +1,9 @@
 # phpelt
 
-Analyzes, fixes and formats PHP in the terminal, and is a language server with
-every message of the Language Server Protocol 3.18. It reads PHP with
-[phpkit](https://github.com/stubbedev/phpkit) and never runs the project's code.
+PHP Extended Language Tools: analyzes, fixes and formats PHP in the terminal,
+and is a language server with every message of the Language Server Protocol
+3.18. It reads PHP with [phpkit](https://github.com/stubbedev/phpkit) and never
+runs the project's code.
 
 ```sh
 go install github.com/stubbedev/phpelt@latest
