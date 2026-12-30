@@ -90,3 +90,8 @@ The client gives them as the section `phpelt`, or as `initializationOptions`.
   specification.
 - `PHPELT_PLAY=/path/to/project go test -run TypingInAProject ./server` types the
   files of a project into the server.
+
+## License
+
+GPL-2.0-or-later: the [GNU General Public License](LICENSE), version 2 or, at
+your option, any later version.
