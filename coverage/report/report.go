@@ -131,7 +131,7 @@ func (b Base) Location(path string) string {
 }
 
 // Disk gives the absolute path of a file of the report as the file system has it.
-func (b Base) Disk(path string) string { return unescape(b.Location(path)) }
+func (b Base) Disk(path string) string { return Bytes(b.Location(path)) }
 
 // Name gives the path that a report has for an absolute path of the file system. A file that is not
 // below the root has none.

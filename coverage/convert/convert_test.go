@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/phpkit/plugins/phpunit/codecoverage"
+
 	"github.com/stubbedev/phpelt/coverage/report"
 )
 
@@ -46,12 +48,24 @@ type ignoring []uint32
 
 func (i ignoring) Ignored(string, []byte) ([]uint32, error) { return i, nil }
 
+// everyLine has each line of a source run on its own.
+type everyLine struct{}
+
+func (everyLine) Statements(_ string, src []byte, _ codecoverage.Release) (is codecoverage.File, err error) {
+	is.Lines = bytes.Count(src, []byte("\n")) + 1
+	for i := range is.Lines {
+		is.Executable = append(is.Executable, codecoverage.Line{Number: uint32(i) + 1, Group: uint32(i) + 1})
+	}
+	return is, nil
+}
+
 func converted(document string, with Options) (string, error) {
 	from, err := report.Open(strings.NewReader(document))
 	if err != nil {
 		return "", err
 	}
 	with.Version, with.Scratch = cmp.Or(with.Version, version), &memory{}
+	with.Statements = everyLine{}
 	if with.Read == nil {
 		with.Read = func(path string) ([]byte, error) {
 			return os.ReadFile(filepath.Join("testdata", strings.TrimPrefix(path, root)))

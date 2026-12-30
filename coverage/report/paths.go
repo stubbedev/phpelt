@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"math/bits"
 	"slices"
 )
@@ -148,4 +149,95 @@ func (t *TakenPath) String() string {
 		text = appendUint(append(text, outcomeMark...), outcome)
 	}
 	return string(text)
+}
+
+// ListedPath is one of all the ways through a function.
+type ListedPath struct {
+	// Number is its position among all of them.
+	Number   uint64
+	Outcomes []uint32
+	// Hits is empty where nothing went it.
+	Hits Hits
+}
+
+var errTooManyPaths = errors.New("it has more paths than can be listed")
+
+// List gives the ways that the graph has, but for those with an outcome that is left out. It is an
+// error if there are more than a limit.
+func (p *Paths) List(limit uint64, left func(outcome uint32) bool) ([]ListedPath, error) {
+	l := lister{paths: p, left: left, all: p.Graph.count(func(uint32) bool { return false }), listed: p.Graph.count(left)}
+	total := uint64(0)
+	for _, entry := range p.Graph.Entries {
+		if total = plus(total, l.listed[entry]); total > limit {
+			return nil, errTooManyPaths
+		}
+	}
+	l.found = make([]ListedPath, 0, total)
+	for i, entry := range p.Graph.Entries {
+		l.path.Entry = uint32(i)
+		l.from(entry)
+	}
+	if n := len(l.found); n > 0 && l.found[n-1].Number > math.MaxInt64 {
+		return nil, errTooManyPaths
+	}
+	return l.found, nil
+}
+
+// plus adds, and stays at the most that there is.
+func plus(a, b uint64) uint64 {
+	if sum, carry := bits.Add64(a, b, 0); carry == 0 {
+		return sum
+	}
+	return math.MaxUint64
+}
+
+// count gives for each node how many ways go on from it.
+func (g *PathGraph) count(left func(outcome uint32) bool) []uint64 {
+	counts := make([]uint64, len(g.Nodes))
+	for i, node := range slices.Backward(g.Nodes) {
+		if node.Ends {
+			counts[i] = 1
+		}
+		for _, step := range node.Next {
+			if !left(step.Outcome) {
+				counts[i] = plus(counts[i], counts[step.Node])
+			}
+		}
+	}
+	return counts
+}
+
+type lister struct {
+	paths *Paths
+	left  func(outcome uint32) bool
+	// all and listed are how many ways go on from each node, with and without those that are left out.
+	all, listed []uint64
+	number      uint64
+	path        TakenPath
+	found       []ListedPath
+}
+
+func (l *lister) from(at uint32) {
+	if l.listed[at] == 0 {
+		l.number = plus(l.number, l.all[at])
+		return
+	}
+	node := &l.paths.Graph.Nodes[at]
+	if node.Ends {
+		path := ListedPath{Number: l.number, Outcomes: slices.Clone(l.path.Outcomes)}
+		if i, taken := slices.BinarySearchFunc(l.paths.Taken, &l.path, func(t TakenPath, p *TakenPath) int { return t.compare(p) }); taken {
+			path.Hits = l.paths.Taken[i].Hits
+		}
+		l.found = append(l.found, path)
+		l.number = plus(l.number, 1)
+	}
+	for _, step := range node.Next {
+		if l.left(step.Outcome) {
+			l.number = plus(l.number, l.all[step.Node])
+			continue
+		}
+		l.path.Outcomes = append(l.path.Outcomes, step.Outcome)
+		l.from(step.Node)
+		l.path.Outcomes = l.path.Outcomes[:len(l.path.Outcomes)-1]
+	}
 }

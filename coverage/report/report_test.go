@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -281,4 +282,35 @@ func FuzzReport(f *testing.F) {
 		}
 		same(t, merged(t, once), once)
 	})
+}
+
+func TestListOfPaths(t *testing.T) {
+	r, err := Open(strings.NewReader(testdata(t, "paths.json")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e Entry
+	var f File
+	if more, err := r.Next(&e); !more || err != nil {
+		t.Fatal(more, err)
+	}
+	if err := r.Decode(&e, &f); err != nil {
+		t.Fatal(err)
+	}
+	paths := f.Functions()[0].Paths
+	for _, tc := range []struct {
+		without uint32
+		want    string
+	}{
+		{0, "[{0 [7] [0]} {1 [7 8] [1]} {2 [8] []}]"},
+		{7, "[{2 [8] []}]"},
+		{8, "[{0 [7] [0]}]"},
+	} {
+		if got, err := paths.List(3, func(outcome uint32) bool { return outcome == tc.without }); err != nil || fmt.Sprint(got) != tc.want {
+			t.Errorf("without %d: %v, %v, want %s", tc.without, got, err, tc.want)
+		}
+	}
+	if got, err := paths.List(2, func(uint32) bool { return false }); !errors.Is(err, errTooManyPaths) {
+		t.Errorf("%v, %v", got, err)
+	}
 }

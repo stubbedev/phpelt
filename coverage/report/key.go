@@ -30,14 +30,23 @@ const (
 	hookSet         = "set"
 )
 
-// place is where something without a name is declared, and its rank among those of the same lines.
-type place struct {
+// Place is where something without a name is declared, and its rank among those of the same lines.
+type Place struct {
 	file                string
 	start, end, ordinal uint32
 }
 
-func (p place) compare(other place) int {
+func (p Place) compare(other Place) int {
 	return cmp.Or(strings.Compare(p.file, other.file), cmp.Compare(p.start, other.start), cmp.Compare(p.end, other.end), cmp.Compare(p.ordinal, other.ordinal))
+}
+
+// String gives the lines and the rank, but not the file.
+func (p Place) String() string {
+	lines := fmt.Sprintf("%d-%d", p.start, p.end)
+	if p.ordinal > 0 {
+		lines += fmt.Sprintf("#%d", p.ordinal)
+	}
+	return lines
 }
 
 // Class is a class as the key of a member names it. Classes are the same when they are equal, and
@@ -45,13 +54,16 @@ func (p place) compare(other place) int {
 type Class struct {
 	text string
 	// at is where an anonymous class is.
-	at place
+	at Place
 }
 
 func (c Class) String() string { return c.text }
 
 // Named tells whether the class has a name.
 func (c Class) Named() bool { return c.text != "" && c.at.file == "" }
+
+// Place gives where an anonymous class is.
+func (c Class) Place() (Place, bool) { return c.at, c.at.file != "" }
 
 // Compare orders classes: those with a name first.
 func (c Class) Compare(other Class) int {
@@ -70,13 +82,16 @@ type Key struct {
 	// member is what the class has: the name of a method, or $property::get.
 	member string
 	// at is the place of a closure.
-	at place
+	at Place
 }
 
 func (k Key) String() string { return k.text }
 
 // Kind tells what the key names.
 func (k Key) Kind() KeyKind { return k.kind }
+
+// Place gives where a closure is.
+func (k Key) Place() (Place, bool) { return k.at, k.kind == ClosureKey }
 
 // Class gives the class that a method or hook is of.
 func (k Key) Class() Class { return k.class }
@@ -166,7 +181,7 @@ func parseKeyParts(text string) (k Key, err error) {
 	return k, checkName(owner)
 }
 
-func parsePlace(text string) (at place, err error) {
+func parsePlace(text string) (at Place, err error) {
 	file, lines, located := strings.CutLast(text, ":")
 	lines, rank, ranked := strings.Cut(lines, "#")
 	start, end, spanned := strings.Cut(lines, "-")
@@ -192,7 +207,7 @@ func checkName(text string) error {
 }
 
 func identifier(name string) bool {
-	name = unescape(name)
+	name = Bytes(name)
 	for i := range len(name) {
 		c := name[i]
 		letter := c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80

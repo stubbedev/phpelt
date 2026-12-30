@@ -86,7 +86,7 @@ func TestLimitsOfAConversion(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer aside.Close()
-			with := Options{Format: Format(format), Scratch: aside, Read: func(string) ([]byte, error) { return limitSource, nil }}
+			with := Options{Format: Format(format), Statements: everyLine{}, Scratch: aside, Read: func(string) ([]byte, error) { return limitSource, nil }}
 			if seen != nil {
 				with.Wanted = seen.wanted
 			}

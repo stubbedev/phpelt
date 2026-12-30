@@ -3,6 +3,7 @@
 package convert
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -19,9 +20,15 @@ const (
 	Cobertura
 	HTML
 	Lcov
+	// CodeCoverage is the .cov of php-code-coverage 14, and CodeCoverage12 that of 12 and 13.
+	CodeCoverage
+	CodeCoverage12
 )
 
-var names = []string{Clover: "clover", Cobertura: "cobertura", HTML: "html", Lcov: "lcov"}
+var names = []string{
+	Clover: "clover", Cobertura: "cobertura", HTML: "html", Lcov: "lcov",
+	CodeCoverage: "php", CodeCoverage12: "php-12",
+}
 
 func (f Format) String() string { return names[f] }
 
@@ -58,6 +65,11 @@ type Options struct {
 	// Annotations is nil where every line is counted. Only then can a report be converted without its
 	// sources.
 	Annotations Annotations
+	// Statements, Deprecated, Paths and Warn are for the .cov formats only. Deprecated leaves out what
+	// is marked as such, unless every line is counted, and Paths adds the paths through functions.
+	Statements        Statements
+	Deprecated, Paths bool
+	Warn              func(text string)
 	// Wanted tells which files to convert, by their paths in the file system. Nil wants all.
 	Wanted  func(path string) bool
 	Scratch Scratch
@@ -80,6 +92,8 @@ func Write(to io.Writer, from *report.Reader, with Options) error {
 		return c.html(from, to)
 	case Lcov:
 		return c.lcov(from, to)
+	case CodeCoverage, CodeCoverage12:
+		return c.codeCoverage(from, to)
 	}
 	return fmt.Errorf("no such format: %d", with.Format)
 }
@@ -93,12 +107,17 @@ type page[T any] struct {
 	of      T
 }
 
-// each makes a page of each file and takes them in order. What eval ran has no file and is left out.
+// wants tells whether a file is part of the result. What eval ran has no file and is left out.
+func (c *conversion) wants(f *report.File, path string) bool {
+	_, evaluated := report.EvalHost(f.Path())
+	return !evaluated && (c.Wanted == nil || c.Wanted(path))
+}
+
+// each makes a page of each file and takes them in order.
 func each[T any](c *conversion, from *report.Reader, render func(p *page[T], src []byte) error, take func(p *page[T]) error) error {
 	return report.Each(from, func(f *report.File, p *page[T]) error {
 		path := c.header.Base.Disk(f.Path())
-		_, evaluated := report.EvalHost(f.Path())
-		if p.skipped = evaluated || c.Wanted != nil && !c.Wanted(path); p.skipped {
+		if p.skipped = !c.wants(f, path); p.skipped {
 			return nil
 		}
 		src, err := c.source(f, path)
@@ -121,15 +140,9 @@ func (c *conversion) source(f *report.File, path string) ([]byte, error) {
 	if c.Annotations == nil && c.Format != HTML {
 		return nil, nil
 	}
-	src, err := c.Read(path)
-	if err != nil {
-		return nil, err
-	}
-	if report.DigestOf(src) != f.Digest() {
-		return nil, fmt.Errorf("%s changed since the report was written", path)
-	}
-	if c.Annotations == nil {
-		return src, nil
+	src, err := c.unchanged(f, path)
+	if err != nil || c.Annotations == nil {
+		return src, err
 	}
 	ignored, err := c.Annotations.Ignored(path, src)
 	if len(ignored) > 0 {
@@ -137,6 +150,15 @@ func (c *conversion) source(f *report.File, path string) ([]byte, error) {
 			_, found := slices.BinarySearch(ignored, line)
 			return found
 		})
+	}
+	return src, err
+}
+
+// unchanged reads the source that a file of the report is of.
+func (c *conversion) unchanged(f *report.File, path string) ([]byte, error) {
+	src, err := c.Read(path)
+	if err == nil && report.DigestOf(src) != f.Digest() {
+		err = fmt.Errorf("%s changed since the report was written", path)
 	}
 	return src, err
 }
@@ -155,6 +177,10 @@ func (s *spool) put(text []byte) (span, error) {
 	n, err := s.Write(text)
 	s.end += int64(n)
 	return at, err
+}
+
+func (s *spool) open(at span) *bufio.Reader {
+	return bufio.NewReader(io.NewSectionReader(s, at.from, at.size))
 }
 
 func (s *spool) copy(to io.Writer, at span) error {

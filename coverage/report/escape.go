@@ -29,8 +29,8 @@ func escape(raw string) string {
 	return string(out)
 }
 
-// unescape gives the bytes that a string of a report stands for.
-func unescape(text string) string {
+// Bytes gives the bytes that a string of a report stands for.
+func Bytes(text string) string {
 	if strings.IndexByte(text, escapeMark) < 0 {
 		return text
 	}
@@ -51,5 +51,5 @@ func unescape(text string) string {
 
 // canonical tells whether a string is what escape writes for the bytes that it stands for.
 func canonical(text string) bool {
-	return strings.IndexByte(text, escapeMark) < 0 || escape(unescape(text)) == text
+	return strings.IndexByte(text, escapeMark) < 0 || escape(Bytes(text)) == text
 }

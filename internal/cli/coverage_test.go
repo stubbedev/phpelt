@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -149,8 +150,10 @@ func TestCoverageConvertOfIgnoredLines(t *testing.T) {
 		exit       int
 		out, err   string
 	}{
-		{shop: ignored, exit: 2, err: "app/Shop.php has code that is not to be counted, which cannot be found yet"},
+		{shop: ignored, out: "LF:0\n"},
 		{shop: ignored, args: "--disable-coverage-ignore", out: "DA:7,1\n"},
+		{shop: ignored + "}", exit: 2, err: "app/Shop.php as PHP 8.5: line 10: "},
+		{shop: ignored + "}", args: "--disable-coverage-ignore", out: "DA:7,1\n"},
 	} {
 		sources := map[string]string{"app/Shop.php": tc.shop}
 		dir := project(t, maps.Clone(sources))
@@ -310,5 +313,48 @@ func TestCoverageStitch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestCoverageConvertAsPHPCodeCoverage goes by what php-code-coverage itself wrote of the same runs.
+func TestCoverageConvertAsPHPCodeCoverage(t *testing.T) {
+	const cases, rootMark = "testdata/codecoverage", "@ROOT@"
+	digest, text := regexp.MustCompile(`@SHA:([^@]+)@`), regexp.MustCompile(`s:\d+:"([^"]*)"`)
+	usual := map[string]string{"coverage.cov": "php", "coverage-12.cov": "php-12", "disregard/coverage-12.cov": "php-12 --disable-coverage-ignore --ignore-deprecated-code"}
+	for name, goldens := range map[string]map[string]string{
+		"edge": usual, "foo": usual, "tree": usual,
+		"paths": {"path-coverage/coverage.cov": "php --path-coverage", "path-coverage/coverage-12.cov": "php-12 --path-coverage", "path-coverage/disable-ignore.cov": "php --path-coverage --disable-coverage-ignore"},
+	} {
+		dir := t.TempDir()
+		if err := os.CopyFS(dir, os.DirFS(filepath.Join(cases, name, "project"))); err != nil {
+			t.Fatal(err)
+		}
+		document := digest.ReplaceAllStringFunc(read(t, filepath.Join(cases, name, "report.json")), func(mark string) string {
+			return fmt.Sprintf("%x", sha256.Sum256([]byte(read(t, filepath.Join(dir, digest.FindStringSubmatch(mark)[1])))))
+		})
+		if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(strings.ReplaceAll(document, rootMark, dir)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for golden, args := range goldens {
+			exit, out, told := run(dir, "", false, append([]string{"coverage", "convert", "report.json", "--format"}, strings.Fields(args)...)...)
+			if exit != 0 {
+				t.Errorf("%s, %s: exit %d: %s", name, golden, exit, told)
+				continue
+			}
+			got := text.ReplaceAllStringFunc(out, func(value string) string {
+				if inner := text.FindStringSubmatch(value)[1]; strings.Contains(inner, dir) {
+					return `s:@LEN@:"` + strings.ReplaceAll(inner, dir, rootMark) + `"`
+				}
+				return value
+			})
+			if want := read(t, filepath.Join(cases, name, "golden", golden)); got != want {
+				at := 0
+				for at < min(len(got), len(want)) && got[at] == want[at] {
+					at++
+				}
+				from := max(0, at-200)
+				t.Errorf("%s, %s from byte %d:\n%q\nwant:\n%q", name, golden, at, got[from:min(len(got), at+200)], want[from:min(len(want), at+200)])
+			}
+		}
 	}
 }
