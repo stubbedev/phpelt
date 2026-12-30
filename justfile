@@ -27,6 +27,15 @@ fmt:
 generate:
     go generate ./protocol
 
+# Drive the server from headless Neovim with the configuration of docs/editors.md.
+smoke:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bin="$(mktemp -d)"
+    trap 'rm -rf "$bin"' EXIT
+    go build -o "$bin/phpelt" .
+    nvim --clean --headless -l scripts/nvim-smoke.lua "$bin/phpelt"
+
 # Build release binaries for every supported platform into dist/, stamped with the git version.
 dist version=`git describe --tags --always --dirty`:
     #!/usr/bin/env bash
