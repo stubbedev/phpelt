@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/types"
 
+	"github.com/stubbedev/phpelt/document"
 	"github.com/stubbedev/phpelt/protocol"
 )
 
@@ -29,7 +31,7 @@ const (
 // asks for no completion.
 const nameSeparator = "."
 
-var completionTriggers = []string{">", ":", "$", "\\", "@", "'", "\"", "[", nameSeparator}
+var completionTriggers = []string{">", ":", "$", "\\", "@", "'", "\"", "[", "|", nameSeparator}
 
 var completionKinds = map[session.SymbolKind]protocol.CompletionItemKind{
 	session.SymbolClass: protocol.CompletionItemKindClass, session.SymbolFunction: protocol.CompletionItemKindFunction,
@@ -97,14 +99,17 @@ func complete(ctx context.Context, c *call, params protocol.CompletionParams) (p
 			return nil, err
 		}
 	}
-	if !inside && params.Context != nil && params.Context.TriggerCharacter == nameSeparator {
+	php := document.HoldsPHP(p.path)
+	if !inside && php && params.Context != nil && params.Context.TriggerCharacter == nameSeparator {
 		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
 	}
 	if !inside && !of.keys() {
 		if err := of.symbols(); err != nil {
 			return nil, err
 		}
-		of.keywords()
+		if php {
+			of.keywords()
+		}
 	}
 	return &protocol.CompletionList{IsIncomplete: of.more, Items: slices.Clip(of.items)}, nil
 }
@@ -192,6 +197,10 @@ func (c *completer) symbols() error {
 }
 
 func (c *completer) symbol(in session.Declarations, importer fixes.Importer, f session.Completion) {
+	if !document.HoldsPHP(c.path) {
+		c.inTemplate(in, f)
+		return
+	}
 	name := lexer.LastSegment(f.Symbol.Name)
 	item := protocol.CompletionItem{Label: name, Kind: completionKinds[f.Symbol.Kind]}
 	data := completed{target: asTarget(f.Symbol, c.path)}
@@ -243,6 +252,35 @@ func (c *completer) symbol(in session.Declarations, importer fixes.Importer, f s
 		}
 	}
 	if raw, err := protocol.Marshal(data); err == nil {
+		item.Data = raw
+	}
+	item.FilterText = insertedWord(insert)
+	c.add(item, insert)
+}
+
+// inTemplate offers a symbol as a language writes it that has no PHP: without $ and imports, and with
+// parentheses only where it cannot do without.
+func (c *completer) inTemplate(in session.Declarations, f session.Completion) {
+	name := cmp.Or(f.Text, lexer.LastSegment(f.Symbol.Name))
+	item := protocol.CompletionItem{Label: name, Kind: completionKinds[f.Symbol.Kind]}
+	if !f.Type.IsNil() {
+		item.Detail = f.Type.Describe()
+	}
+	if f.Possibly {
+		item.LabelDetails = &protocol.CompletionItemLabelDetails{Description: "maybe"}
+	}
+	insert := name
+	d, described := describe(in, f.Symbol)
+	if described && d.deprecated {
+		item.Tags = []protocol.CompletionItemTag{protocol.CompletionItemTagDeprecated}
+	}
+	switch {
+	case f.Argument:
+		item.Label, insert, item.Kind = name+":", name+": ", protocol.CompletionItemKindField
+	case described && f.Call && !c.followedByCall():
+		insert = c.callOf(&item, d, insert)
+	}
+	if raw, err := protocol.Marshal(completed{target: asTarget(f.Symbol, c.path)}); err == nil {
 		item.Data = raw
 	}
 	item.FilterText = insertedWord(insert)

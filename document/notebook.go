@@ -98,7 +98,7 @@ func (n Notebook) Documents(encoding protocol.PositionEncodingKind) ([]*Document
 	documents := make([]*Document, len(n.cells))
 	for i, cell := range n.cells {
 		cell.Cell = true
-		if cell.PHP() {
+		if cell.Read() {
 			cell.Whole = whole.window(windows[i].from, windows[i].to)
 			if !strings.HasPrefix(cell.Src, openTag) {
 				alone := cellStart + cell.Src

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/phpkit/plugins/laravel/blade"
+
 	"github.com/stubbedev/phpelt/document"
 	"github.com/stubbedev/phpelt/protocol"
 )
@@ -35,7 +37,7 @@ func TestTemplates(t *testing.T) {
 	e := edit(t, everything(), files)
 	uri := e.uri(name)
 	say(e, protocol.DidOpenTextDocumentNotification, protocol.DidOpenTextDocumentParams{
-		TextDocument: protocol.TextDocumentItem{URI: uri, LanguageID: document.LanguageBlade, Version: 1, Text: template},
+		TextDocument: protocol.TextDocumentItem{URI: uri, LanguageID: blade.Name, Version: 1, Text: template},
 	})
 	at := func(marked string) protocol.TextDocumentPositionParams {
 		before, _, _ := strings.Cut(template, strings.ReplaceAll(marked, "|", ""))

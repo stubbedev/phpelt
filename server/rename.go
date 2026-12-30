@@ -15,8 +15,8 @@ import (
 var errNotOurs = errors.New("not declared in this project")
 
 // named gives the symbols at a position that can have another name, and where they are named there.
-func (p *place) named(at protocol.Position) ([]session.Symbol, protocol.Range, error) {
-	var none protocol.Range
+func (p *place) named(at protocol.Position) ([]session.Symbol, session.Reference, error) {
+	var none session.Reference
 	found, err := p.symbolsAt(at)
 	if err != nil || len(found) == 0 {
 		return nil, none, err
@@ -34,7 +34,7 @@ func (p *place) named(at protocol.Position) ([]session.Symbol, protocol.Range, e
 	offset := p.Offset(at)
 	for _, r := range uses {
 		if r.Kind != session.ReferenceMayName && r.Span.Start <= offset && offset <= r.Span.End {
-			return found, p.Range(r.Span), nil
+			return found, r, nil
 		}
 	}
 	return nil, none, nil
@@ -49,7 +49,11 @@ func prepareRename(ctx context.Context, c *call, params protocol.PrepareRenamePa
 	if err != nil || len(of) == 0 {
 		return nil, err
 	}
-	return &protocol.PrepareRenamePlaceholder{Range: at, Placeholder: lexer.LastSegment(of[0].Name)}, nil
+	name := lexer.LastSegment(of[0].Name)
+	if at.Prefix != "" {
+		name = at.Span.Text(p.Src)
+	}
+	return &protocol.PrepareRenamePlaceholder{Range: p.Range(at.Span), Placeholder: name}, nil
 }
 
 func rename(ctx context.Context, c *call, params protocol.RenameParams) (*protocol.WorkspaceEdit, error) {
@@ -57,14 +61,14 @@ func rename(ctx context.Context, c *call, params protocol.RenameParams) (*protoc
 	if err != nil {
 		return nil, err
 	}
-	of, _, err := p.named(params.Position)
+	of, at, err := p.named(params.Position)
 	if err != nil || len(of) == 0 {
 		return nil, err
 	}
 	show := progress{c.Server, params.WorkDoneToken, nil}
 	show.begin("Renaming " + of[0].Name)
 	defer show.end()
-	found, err := p.Rename(ctx, strings.TrimPrefix(params.NewName, "$"), of...)
+	found, err := p.RenameAt(ctx, p.path, at.Span.Start, strings.TrimPrefix(params.NewName, "$"))
 	if err != nil {
 		return nil, err
 	}

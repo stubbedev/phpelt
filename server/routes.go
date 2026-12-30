@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"runtime/debug"
 
+	"github.com/stubbedev/phpkit/session"
+
 	"github.com/stubbedev/phpelt/jsonrpc"
 	"github.com/stubbedev/phpelt/protocol"
 	"github.com/stubbedev/phpelt/workspace"
@@ -46,6 +48,10 @@ func answers[P, R any](m protocol.Request[P, R], answer func(ctx context.Context
 		}
 		return func(ctx context.Context) (any, error) {
 			result, err := guard(c.Server, m, func() (R, error) { return answer(ctx, c, p) })
+			if errors.Is(err, session.ErrNotAnalysed) {
+				var nothing R
+				return nothing, nil
+			}
 			if err != nil {
 				return nil, err
 			}

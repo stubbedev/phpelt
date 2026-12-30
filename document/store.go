@@ -2,11 +2,11 @@ package document
 
 import (
 	"maps"
-	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/parser"
-	"github.com/stubbedev/phpkit/plugins/laravel/blade"
+	"github.com/stubbedev/phpkit/plugins"
+	"github.com/stubbedev/phpkit/plugins/all"
 	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/phpelt/protocol"
@@ -30,18 +30,36 @@ func New(uri protocol.DocumentURI, path string, language protocol.LanguageKind, 
 	return &Document{URI: uri, Path: path, Language: language, Version: version, Text: text, Whole: text}
 }
 
-// LanguageBlade is what clients call the templates of Laravel, for which the protocol has no name.
-const LanguageBlade protocol.LanguageKind = "blade"
+// languages are those of the templates that phpkit reads, for which the protocol has no names.
+var languages = all.Plugins().Languages()
 
-// PHP tells whether the client has the document as one of PHP, or as a file of a language that holds it.
-func (d *Document) PHP() bool {
-	return d.Language == protocol.LanguageKindPHP || d.Language == LanguageBlade && !d.Cell
+// HoldsPHP tells whether code of PHP may be written in a file.
+func HoldsPHP(path string) bool {
+	language, template := languages.Of(path)
+	return !template || language.PHP
+}
+
+// Template gives the language of a document that is a template.
+func (d *Document) Template() (plugins.Language, bool) {
+	if d.Cell {
+		return plugins.Language{}, false
+	}
+	if named, ok := languages.Named(string(d.Language)); ok {
+		return named, true
+	}
+	return languages.Of(d.Path)
+}
+
+// Read tells whether phpkit reads the document: whether the client has it as one of PHP or as a template.
+func (d *Document) Read() bool {
+	_, template := languages.Named(string(d.Language))
+	return d.Language == protocol.LanguageKindPHP || template && !d.Cell
 }
 
 // Inspect lends the tree of the document as it is by itself, without its project.
 func (d *Document) Inspect(use func(*ast.File)) error {
-	if d.Language == LanguageBlade || strings.HasSuffix(d.Path, blade.Extension) {
-		return parser.InspectWith(blade.Lexer(blade.Custom{}), d.Src, token.Latest, use)
+	if language, ok := d.Template(); ok {
+		return parser.InspectWith(language.Lex, d.Src, token.Latest, use)
 	}
 	return parser.Inspect(d.Src, token.Latest, use)
 }

@@ -25,7 +25,7 @@ var errNotOpen = errors.New("the document is not open")
 func sourcesOf(open document.Open, work *workspace.Workspace, p *workspace.Project) map[string]string {
 	sources := map[string]string{}
 	for _, d := range open {
-		if d.PHP() && !document.Virtual(d.Path) && work.Of(d.Path) == p {
+		if d.Read() && !document.Virtual(d.Path) && work.Of(d.Path) == p {
 			sources[d.Path] = d.Whole.Src
 		}
 	}
@@ -46,7 +46,7 @@ func (s *Server) take(d *document.Document) {
 	s.lock.Lock()
 	s.open, s.edited = s.open.With(d), d.Path
 	s.lock.Unlock()
-	if d.PHP() && !document.Virtual(d.Path) {
+	if d.Read() && !document.Virtual(d.Path) {
 		p := s.work.Of(d.Path)
 		p.Set(d.Path, d.Whole.Src)
 		s.reports.changed(s, p, []string{d.Path})
@@ -83,7 +83,7 @@ func closed(s *Server, p protocol.DidCloseTextDocumentParams) error {
 	s.open = s.open.Without(d.URI)
 	s.lock.Unlock()
 	s.painted.drop(d.URI)
-	if d.PHP() && !document.Virtual(d.Path) {
+	if d.Read() && !document.Virtual(d.Path) {
 		s.readAgain(d.Path)
 		s.reports.clear(s, d.URI)
 	}

@@ -56,7 +56,7 @@ func (c *call) view(ctx context.Context, p *workspace.Project) (*view, error) {
 	}
 	v := &view{call: c, Opened: open, project: p, applied: applied, byPath: map[string][]*document.Document{}}
 	for _, d := range c.documents {
-		if d.PHP() && c.projectOf(d.Path) == p {
+		if d.Read() && c.projectOf(d.Path) == p {
 			path := open.Autoload.Physical(d.Path)
 			v.byPath[path] = append(v.byPath[path], d)
 		}

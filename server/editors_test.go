@@ -11,7 +11,8 @@ import (
 	"testing"
 
 	"github.com/stubbedev/phpkit/analyzer"
-	"github.com/stubbedev/phpkit/plugins/laravel/blade"
+	"github.com/stubbedev/phpkit/plugins"
+	"github.com/stubbedev/phpkit/plugins/all"
 
 	"github.com/stubbedev/phpelt/document"
 	"github.com/stubbedev/phpelt/protocol"
@@ -150,9 +151,9 @@ func TestLanguagesOfTheEditors(t *testing.T) {
 	for _, language := range served.Languages {
 		extensions[language.LanguageID] = language.Extensions
 	}
-	for language, extension := range map[protocol.LanguageKind]string{protocol.LanguageKindPHP: phpExtension, document.LanguageBlade: blade.Extension} {
-		if !slices.Contains(extensions[language], extension) {
-			t.Errorf("%s has the extensions %v, without %s", language, extensions[language], extension)
+	for _, language := range append(all.Plugins().Languages(), plugins.Language{Name: string(protocol.LanguageKindPHP), Extension: phpExtension}) {
+		if had := extensions[protocol.LanguageKind(language.Name)]; !slices.Contains(had, language.Extension) {
+			t.Errorf("%s has the extensions %v, without %s", language.Name, had, language.Extension)
 		}
 	}
 }

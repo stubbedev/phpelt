@@ -6,9 +6,8 @@ your editor at `phpelt lsp`; the VS Code extension carries the binary, and the
 Zed extension can download it. The [README](../README.md#settings) lists the
 settings.
 
-The server answers for PHP and Blade. Every setup below also sends it Twig
-templates, which it does not read yet: until it does, some requests in a `.twig`
-file fail with "the file is not analysed".
+The server answers for PHP, Blade and Twig. A Twig template is read when it is in
+a directory that the project gives to Twig.
 
 ## Neovim
 

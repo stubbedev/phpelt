@@ -15,7 +15,6 @@ The server starts for the languages `php`, `blade` and `twig`. VS Code opens
 `*.blade.php` files as PHP and colors them as such, which works as well: the
 server knows templates by their name. An extension that adds a `blade` language
 works too. This extension declares `twig` for `.twig` files, without a grammar.
-The server does not read Twig yet.
 
 ## The server binary
 
