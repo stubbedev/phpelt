@@ -131,19 +131,10 @@ func formatTyped(ctx context.Context, c *call, params protocol.DocumentOnTypeFor
 		return nil, err
 	}
 	if params.Ch == newline {
-		return p.Edits(continued(p.Src, tree, offset))
+		return p.Edits(format.ContinueDoc(tree, p.Src, offset))
 	}
-	var ended ast.Span
-	ast.Covering(tree, ast.Span{Start: max(offset, 1) - 1, End: offset}, func(n ast.Node) bool {
-		if n.Span().End == offset && ended == (ast.Span{}) && n.Kind() != ast.KindProgram {
-			ended = n.Span()
-		}
-		return true
-	})
-	if ended == (ast.Span{}) || len(tree.Errors) > 0 {
-		return []protocol.TextEdit{}, nil
-	}
-	if !p.Has(ended) {
+	ended, ok := format.EndedAt(tree, offset)
+	if !ok || !p.Has(ended) {
 		return []protocol.TextEdit{}, nil
 	}
 	from, to := p.Part().Start, p.alone.Part().Start
@@ -155,22 +146,4 @@ func formatTyped(ctx context.Context, c *call, params protocol.DocumentOnTypeFor
 		return nil, err
 	}
 	return p.alone.Edits(edits)
-}
-
-func continued(src string, tree *ast.File, offset uint32) ast.TextEdits {
-	for doc := range tree.Docs() {
-		if doc.Doc.Start >= offset || offset >= doc.Doc.End {
-			continue
-		}
-		lineStart := strings.LastIndex(src[:offset], newline) + 1
-		line, _, _ := strings.Cut(src[lineStart:], newline)
-		if strings.Contains(line, "*") {
-			return nil
-		}
-		above := src[:doc.Doc.Start]
-		indent := above[strings.LastIndex(above, newline)+1:]
-		indent = indent[:len(indent)-len(strings.TrimLeft(indent, " \t"))]
-		return ast.TextEdits{{Span: ast.Span{Start: uint32(lineStart), End: offset}, Text: indent + " * "}}
-	}
-	return nil
 }
