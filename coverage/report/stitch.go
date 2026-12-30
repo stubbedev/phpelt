@@ -7,7 +7,8 @@ import (
 
 // Project is what stitching asks of the code as it is now.
 type Project interface {
-	// Gone tells whether nothing of a test class is left but what the partial run ran.
+	// Gone tells whether nothing of a test class is left but what the partial run ran. It is asked for
+	// the class of everything in the baseline.
 	Gone(class string) bool
 	// Digest gives that of a source as it is now, by its path in the file system, if it is still there.
 	Digest(path string) (d Digest, there bool, err error)
@@ -120,7 +121,7 @@ func stitchTests(baseline, partial *source, project Project) (all Tests, err err
 		reran[s.Class()] = true
 	}
 	replaced := func(s Subject) bool {
-		return s.shared() || s.Kind != Test && reran[s.Name] || project.Gone(s.Class())
+		return project.Gone(s.Class()) || s.shared() || s.Kind != Test && reran[s.Name]
 	}
 	baseline.to, partial.to = make([]uint32, 0, len(before)), make([]uint32, 0, len(after))
 	for len(before) > 0 || len(after) > 0 {
@@ -132,11 +133,12 @@ func stitchTests(baseline, partial *source, project Project) (all Tests, err err
 			order = before[0].compare(after[0])
 		}
 		to := uint32(all.Len())
+		leaves := order <= 0 && replaced(before[0])
 		if order >= 0 {
 			err = all.add(after[0])
 			partial.to, after = append(partial.to, to), after[1:]
 			to = dropped
-		} else if replaced(before[0]) {
+		} else if leaves {
 			to = dropped
 		} else {
 			err = all.add(before[0])

@@ -2,8 +2,10 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 
@@ -30,7 +32,9 @@ It is refused where a test that ran a changed file did not run again, and where
 that file ran outside every test. Which files changed is told by the sources.
 
 A changed constant, signature or parent class may reach tests that never ran a
-line of its file. This is not found: run every test after such a change.`,
+line of its file, and tests that were taken away from a class stay in the report.
+Neither is found: run every test after the one, and name the class with --gone for
+the other.`,
 		Example: "  phpelt coverage stitch --baseline main.json --partial build/coverage.json -o branch.json",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
@@ -41,8 +45,14 @@ line of its file. This is not found: run every test after such a change.`,
 			defer done()
 			changes := 0
 			err = a.write(to, func(out io.Writer) (err error) {
-				changes, err = report.Stitch(out, in[0], in[1], sources(gone))
-				return err
+				now := sources{}
+				for _, class := range gone {
+					now[class] = false
+				}
+				if changes, err = report.Stitch(out, in[0], in[1], now); err != nil {
+					return err
+				}
+				return now.unmet()
 			})
 			if err == nil && changes > 0 {
 				a.warn(counted(changes, "file") + " changed: if a constant, a signature or a parent class did, run every test instead")
@@ -62,10 +72,26 @@ line of its file. This is not found: run every test after such a change.`,
 	return cmd
 }
 
-// sources is the code of a project as it is now, by the test classes that are gone from it.
-type sources []string
+// sources is the code of a project as it is now. It has the test classes that are gone from it, and
+// whether the baseline has tests of them.
+type sources map[string]bool
 
-func (gone sources) Gone(class string) bool { return slices.Contains(gone, class) }
+func (gone sources) Gone(class string) bool {
+	_, is := gone[class]
+	if is {
+		gone[class] = true
+	}
+	return is
+}
+
+func (gone sources) unmet() error {
+	for _, class := range slices.Sorted(maps.Keys(gone)) {
+		if !gone[class] {
+			return fmt.Errorf("the baseline has no tests of the class %s", class)
+		}
+	}
+	return nil
+}
 
 func (sources) Digest(path string) (d report.Digest, there bool, err error) {
 	src, err := os.ReadFile(path) //nolint:gosec // The user trusts the reports with the files to read.

@@ -243,6 +243,15 @@ func TestCoverageStitch(t *testing.T) {
 			is:   files{"app/Bar.php": {shop, "[0,2]"}, "app/Foo.php": {edited, "[0,1]"}},
 			want: suite + `,{"bucket":"bootstrap"},{"bucket":"class_setup","class":"T\\C"}`, wanted: files{"app/Bar.php": {shop, "[0,3,4]"}, "app/Foo.php": {edited, "[0,1]"}},
 		},
+		{
+			name: "a class that ran again as it was", tests: suite, partial: `"T\\A::one"`, args: `--gone T\A`,
+			was: files{"app/Bar.php": {shop, "[0]"}}, is: files{"app/Bar.php": {shop, "[]"}},
+			want: suite, wanted: files{"app/Bar.php": {shop, "[]"}},
+		},
+		{
+			name: "a class that has no tests", tests: suite, partial: `"T\\A::one"`, args: `--gone T\a`, exit: 2,
+			err: []string{`the baseline has no tests of the class T\a`},
+		},
 		{name: "no partial run", args: "--partial=nope.json", exit: 2, err: []string{"nope.json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
