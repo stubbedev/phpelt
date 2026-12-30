@@ -13,19 +13,34 @@ import (
 // ErrOutside is given for a change of text that the document does not have.
 var ErrOutside = errors.New("a change outside of the document")
 
-// Text is a source with its lines, and the units in which a client counts its columns.
+// Text is a source with its lines, and the units in which a client counts its columns. The client
+// may have a part of it only, from whose start it counts the lines.
 type Text struct {
 	Src      string
 	lines    ast.Lines
 	encoding protocol.PositionEncodingKind
+	part     ast.Span
+	above    uint32
 }
 
 func NewText(src string, encoding protocol.PositionEncodingKind) Text {
-	return Text{Src: src, lines: ast.NewLines(src), encoding: encoding}
+	return Text{Src: src, lines: ast.NewLines(src), encoding: encoding, part: ast.Span{End: uint32(len(src))}}
 }
 
+// window gives the part that the client has, which is to begin at the start of a line.
+func (t Text) window(from, to int) Text {
+	line, _ := t.lines.Position(uint32(from))
+	t.part, t.above = ast.Span{Start: uint32(from), End: uint32(to)}, uint32(line)
+	return t
+}
+
+// Part is what the client has of the source, and Has tells whether something is in it.
+func (t Text) Part() ast.Span { return t.part }
+
+func (t Text) Has(s ast.Span) bool { return t.part.Start <= s.Start && s.End <= t.part.End }
+
 func (t Text) offset(p protocol.Position) (uint32, bool) {
-	line, col := int(p.Line), int(p.Character)
+	line, col := int(p.Line+t.above), int(p.Character)
 	switch t.encoding {
 	case protocol.PositionEncodingKindUTF8:
 		return t.lines.Offset(t.Src, line, col)
@@ -39,12 +54,14 @@ func (t Text) offset(p protocol.Position) (uint32, bool) {
 func (t Text) Offset(p protocol.Position) uint32 {
 	off, inside := t.offset(p)
 	if !inside {
-		return uint32(len(t.Src))
+		return t.part.End
 	}
-	return off
+	return min(off, t.part.End)
 }
 
+// Position gives where a byte is, or the nearest that the client has.
 func (t Text) Position(offset uint32) protocol.Position {
+	offset = min(max(offset, t.part.Start), t.part.End)
 	var line, col int
 	switch t.encoding {
 	case protocol.PositionEncodingKindUTF8:
@@ -54,7 +71,7 @@ func (t Text) Position(offset uint32) protocol.Position {
 	default:
 		line, col = t.lines.UTF16Position(t.Src, offset)
 	}
-	return protocol.Position{Line: uint32(line), Character: uint32(col)}
+	return protocol.Position{Line: uint32(line) - t.above, Character: uint32(col)}
 }
 
 func (t Text) Range(s ast.Span) protocol.Range {
@@ -67,7 +84,7 @@ func (t Text) Span(r protocol.Range) ast.Span {
 }
 
 // All is the range of the whole text.
-func (t Text) All() protocol.Range { return t.Range(ast.Span{End: uint32(len(t.Src))}) }
+func (t Text) All() protocol.Range { return t.Range(t.part) }
 
 // Edits gives what a client has to do for some edits of the text.
 func (t Text) Edits(edits ast.TextEdits) ([]protocol.TextEdit, error) {
@@ -77,6 +94,9 @@ func (t Text) Edits(edits ast.TextEdits) ([]protocol.TextEdit, error) {
 	}
 	out := make([]protocol.TextEdit, len(sorted))
 	for i, e := range sorted {
+		if !t.Has(e.Span) {
+			return nil, fmt.Errorf("%w: bytes %d to %d", ErrOutside, e.Span.Start, e.Span.End)
+		}
 		out[i] = protocol.TextEdit{Range: t.Range(e.Span), NewText: e.Text}
 	}
 	return out, nil
@@ -96,7 +116,7 @@ func (t Text) Change(changes []protocol.TextDocumentContentChangeEvent) (Text, e
 		case *protocol.TextDocumentContentChangeWholeDocument:
 			t = NewText(c.Text, t.encoding)
 		case *protocol.TextDocumentContentChangePartial:
-			if int(c.Range.End.Line) > len(t.lines) {
+			if int(c.Range.End.Line+t.above) > len(t.lines) {
 				return t, fmt.Errorf("%w: line %d of %d", ErrOutside, c.Range.End.Line, len(t.lines))
 			}
 			at := t.Span(c.Range)

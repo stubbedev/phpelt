@@ -41,7 +41,7 @@ func (p places) item(of session.Symbol) (item, bool) {
 		if ok {
 			out.kind, out.deprecated = d.kind, d.deprecated
 		}
-		if text, err := p.in(at.Path); err == nil {
+		if text, err := p.in(at.Path, at.Span); err == nil {
 			out.whole = text.Range(wholeOf(in, of, at.Span))
 		}
 	})
@@ -150,7 +150,7 @@ func incoming(ctx context.Context, c *call, params protocol.CallHierarchyIncomin
 		if runsAnother(seen, r.Span, t.Class) {
 			continue
 		}
-		text, err := at.in(r.Path)
+		text, err := at.in(r.Path, r.Span)
 		if err != nil {
 			return nil, err
 		}
@@ -162,7 +162,7 @@ func incoming(ctx context.Context, c *call, params protocol.CallHierarchyIncomin
 		if !listed {
 			from, ok := at.item(of)
 			if !inside || !ok {
-				from = item{name: lexer.LastSegment(r.Path), kind: protocol.SymbolKindFile, uri: v.uri(r.Path), whole: text.All(), written: text.Range(r.Span)}
+				from = item{name: lexer.LastSegment(r.Path), kind: protocol.SymbolKindFile, uri: text.uri, whole: text.All(), written: text.Range(r.Span)}
 			}
 			i = len(out)
 			byCaller[of] = i
@@ -208,7 +208,7 @@ func outgoing(ctx context.Context, c *call, params protocol.CallHierarchyOutgoin
 	var whole ast.Span
 	v.Read(func(in session.Declarations) { whole = wholeOf(in, of, declared.Span) })
 	at, out := v.places(), []protocol.CallHierarchyOutgoingCall{}
-	text, err := at.in(declared.Path)
+	text, err := at.in(declared.Path, declared.Span)
 	if err != nil {
 		return nil, err
 	}

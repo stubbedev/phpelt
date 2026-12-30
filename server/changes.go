@@ -23,20 +23,32 @@ func (v *view) edit(todo changes) (out *protocol.WorkspaceEdit, complete bool, e
 	can := of(v.client.workspace.WorkspaceEdit)
 	at := v.places()
 	out, complete = &protocol.WorkspaceEdit{}, true
-	texts := map[string][]protocol.TextEdit{}
-	for path, edits := range todo.edits {
-		text, err := at.in(path)
+	type written struct {
+		part
+		edits []protocol.TextEdit
+	}
+	var texts []written
+	for _, path := range slices.Sorted(maps.Keys(todo.edits)) {
+		sorted, err := todo.edits[path].Sorted()
 		if err != nil {
 			return nil, false, err
 		}
-		if texts[path], err = text.Edits(edits); err != nil {
-			return nil, false, err
+		for _, e := range sorted {
+			in, err := at.in(path, e.Span)
+			if err != nil {
+				return nil, false, err
+			}
+			if len(texts) == 0 || texts[len(texts)-1].uri != in.uri {
+				texts = append(texts, written{part: in})
+			}
+			to := &texts[len(texts)-1]
+			to.edits = append(to.edits, protocol.TextEdit{Range: in.Range(e.Span), NewText: e.Text})
 		}
 	}
 	if !can.DocumentChanges {
 		out.Changes = map[protocol.DocumentURI][]protocol.TextEdit{}
-		for path, edits := range texts {
-			out.Changes[v.uri(path)] = edits
+		for _, in := range texts {
+			out.Changes[in.uri] = in.edits
 		}
 		return out, len(todo.files)+len(todo.moves) == 0, nil
 	}
@@ -49,8 +61,8 @@ func (v *view) edit(todo changes) (out *protocol.WorkspaceEdit, complete bool, e
 		out.DocumentChanges = append(out.DocumentChanges, &protocol.CreateFile{URI: uri},
 			textChange(uri, nil, []protocol.TextEdit{{NewText: todo.files[path]}}))
 	}
-	for _, path := range slices.Sorted(maps.Keys(texts)) {
-		out.DocumentChanges = append(out.DocumentChanges, textChange(v.uri(path), v.version(path), texts[path]))
+	for _, in := range texts {
+		out.DocumentChanges = append(out.DocumentChanges, textChange(in.uri, in.version, in.edits))
 	}
 	for _, path := range slices.Sorted(maps.Keys(todo.moves)) {
 		if !slices.Contains(can.ResourceOperations, protocol.ResourceOperationKindRename) {

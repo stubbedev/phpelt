@@ -12,7 +12,16 @@ type Document struct {
 	Path     string
 	Language protocol.LanguageKind
 	Version  int32
+	// Text is what the client has, and Whole what the project has of it, which for a Cell of a
+	// notebook is the part of the cell in the source of all cells.
 	Text
+	Whole Text
+	Cell  bool
+}
+
+// New gives a document that is a file of its own.
+func New(uri protocol.DocumentURI, language protocol.LanguageKind, version int32, text Text) *Document {
+	return &Document{URI: uri, Path: Path(uri), Language: language, Version: version, Text: text, Whole: text}
 }
 
 // PHP tells whether the client has the document as one of PHP.

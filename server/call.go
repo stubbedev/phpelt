@@ -44,8 +44,9 @@ type view struct {
 	*workspace.Opened
 	project *workspace.Project
 	applied uint64
-	// byPath has the open documents of the project by the path that it knows them by.
-	byPath map[string]*document.Document
+	// byPath has the open documents of the project by the path that it knows them by: the cells of
+	// a notebook, and else one for each path.
+	byPath map[string][]*document.Document
 }
 
 func (c *call) view(ctx context.Context, p *workspace.Project) (*view, error) {
@@ -53,10 +54,11 @@ func (c *call) view(ctx context.Context, p *workspace.Project) (*view, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &view{call: c, Opened: open, project: p, applied: applied, byPath: map[string]*document.Document{}}
+	v := &view{call: c, Opened: open, project: p, applied: applied, byPath: map[string][]*document.Document{}}
 	for _, d := range c.documents {
 		if d.PHP() && c.work.Of(d.Path) == p {
-			v.byPath[open.Autoload.Physical(d.Path)] = d
+			path := open.Autoload.Physical(d.Path)
+			v.byPath[path] = append(v.byPath[path], d)
 		}
 	}
 	return v, nil
@@ -72,22 +74,33 @@ func (v *view) stable() error {
 
 // uri gives how the client knows a file of the project.
 func (v *view) uri(path string) protocol.DocumentURI {
-	if d, ok := v.byPath[path]; ok {
-		return d.URI
+	if open := v.byPath[path]; len(open) == 1 && !open[0].Cell {
+		return open[0].URI
 	}
 	return document.URI(path)
 }
 
-// text gives the source of a file, as the client has it when it is open.
-func (v *view) text(path string) (document.Text, error) {
-	if d, ok := v.byPath[path]; ok {
-		return d.Text, nil
+// part is what the client knows by one name of a file: all of it, or a cell of a notebook.
+type part struct {
+	document.Text
+	uri     protocol.DocumentURI
+	version *int32
+}
+
+// parts gives those of a file, as the client has them when it is open.
+func (v *view) parts(path string) ([]part, error) {
+	if open := v.byPath[path]; len(open) > 0 {
+		out := make([]part, len(open))
+		for i, d := range open {
+			out[i] = part{d.Whole, d.URI, &d.Version}
+		}
+		return out, nil
 	}
 	src, err := v.ReadFile(path)
 	if err != nil {
-		return document.Text{}, err
+		return nil, err
 	}
-	return document.NewText(src, v.client.encoding), nil
+	return []part{{document.NewText(src, v.client.encoding), document.URI(path), nil}}, nil
 }
 
 // place is a file that a request is about.
@@ -96,11 +109,18 @@ type place struct {
 	document.Text
 	path string
 	uri  protocol.DocumentURI
+	// alone is the text without the other cells of a notebook.
+	alone document.Text
+	cell  bool
 }
 
 // at gives the place of a document, and an error if the project has another version of it.
 func (c *call) at(ctx context.Context, uri protocol.DocumentURI) (*place, error) {
+	d, open := c.documents[uri]
 	path := document.Path(uri)
+	if open {
+		path = d.Path
+	}
 	v, err := c.view(ctx, c.projectOf(path))
 	if err != nil {
 		return nil, err
@@ -108,14 +128,26 @@ func (c *call) at(ctx context.Context, uri protocol.DocumentURI) (*place, error)
 	if !document.Virtual(path) {
 		path = v.Autoload.Physical(path)
 	}
-	text, err := v.text(path)
+	if open {
+		return v.of(d, path)
+	}
+	parts, err := v.parts(path)
 	if err != nil {
 		return nil, err
 	}
-	if src, err := v.Source(path); err == nil && src != text.Src {
-		return nil, fmt.Errorf("%s: %w", uri, errModified)
+	return v.checked(&place{view: v, Text: parts[0].Text, path: path, uri: uri, alone: parts[0].Text})
+}
+
+// of gives the place of an open document.
+func (v *view) of(d *document.Document, path string) (*place, error) {
+	return v.checked(&place{view: v, Text: d.Whole, path: path, uri: d.URI, alone: d.Text, cell: d.Cell})
+}
+
+func (v *view) checked(p *place) (*place, error) {
+	if src, err := v.Source(p.path); err == nil && src != p.Src {
+		return nil, fmt.Errorf("%s: %w", p.uri, errModified)
 	}
-	return &place{view: v, Text: text, path: path, uri: uri}, nil
+	return p, nil
 }
 
 // projectOf gives the project of a file. One that PHP itself declares is in every project.

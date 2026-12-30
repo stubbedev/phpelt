@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/codex"
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/symbols"
@@ -37,10 +38,13 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 		return []protocol.CodeLens{}, nil
 	}
 	found := []protocol.CodeLens{}
-	add := func(of session.Symbol, at protocol.Range, kind lensKind) {
+	add := func(of session.Symbol, span ast.Span, kind lensKind) {
+		if !p.Has(span) {
+			return
+		}
 		raw, err := protocol.Marshal(lens{asTarget(of, p.path), kind, params.TextDocument.URI})
 		if err == nil {
-			found = append(found, protocol.CodeLens{Range: at, Data: raw})
+			found = append(found, protocol.CodeLens{Range: p.Range(span), Data: raw})
 		}
 	}
 	p.Read(func(in session.Declarations) {
@@ -52,7 +56,7 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 				if _, _, anonymous := codex.ParseAnonymousClassName(k.Name()); anonymous {
 					continue
 				}
-				at := p.Range(k.NameSpan())
+				at := k.NameSpan()
 				of := session.Symbol{Kind: session.SymbolClass, Name: k.Name()}
 				add(of, at, lensReferences)
 				open := k.Kind() == symbols.Interface || k.Flags()&symbols.Abstract != 0
@@ -67,7 +71,7 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 					if m.Kind() != symbols.Method || m.Origin() != codex.Declared {
 						continue
 					}
-					at := p.Range(m.NameSpan())
+					at := m.NameSpan()
 					of := memberSymbol(k.Name(), m.Kind(), m.Name())
 					if tests && strings.HasPrefix(m.Name(), "test") {
 						found = append(found, testLens(p, at, k.Name(), m.Name()))
@@ -80,7 +84,7 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 				}
 			}
 			for f := range file.Functions() {
-				add(session.Symbol{Kind: session.SymbolFunction, Name: f.Name()}, p.Range(f.NameSpan()), lensReferences)
+				add(session.Symbol{Kind: session.SymbolFunction, Name: f.Name()}, f.NameSpan(), lensReferences)
 			}
 		}
 	})
@@ -92,12 +96,12 @@ func isTest(in session.Declarations, k codex.ClassLike) bool {
 	return ok && k.Flags()&symbols.Abstract == 0 && class.Extends(testCase)
 }
 
-func testLens(p *place, at protocol.Range, class, method string) protocol.CodeLens {
+func testLens(p *place, at ast.Span, class, method string) protocol.CodeLens {
 	title := "Run the tests"
 	if method != "" {
 		title = "Run the test"
 	}
-	return protocol.CodeLens{Range: at, Command: &protocol.Command{Title: title, Command: commandRunTest, Arguments: arguments(testRun{Path: p.path, Class: class, Method: method})}}
+	return protocol.CodeLens{Range: p.Range(at), Command: &protocol.Command{Title: title, Command: commandRunTest, Arguments: arguments(testRun{Path: p.path, Class: class, Method: method})}}
 }
 
 func resolveLens(ctx context.Context, c *call, l protocol.CodeLens) (protocol.CodeLens, error) {

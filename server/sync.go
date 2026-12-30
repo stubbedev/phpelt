@@ -24,7 +24,7 @@ func sourcesOf(open document.Open, work *workspace.Workspace, p *workspace.Proje
 	sources := map[string]string{}
 	for _, d := range open {
 		if d.PHP() && work.Of(d.Path) == p {
-			sources[d.Path] = d.Src
+			sources[d.Path] = d.Whole.Src
 		}
 	}
 	return sources
@@ -46,17 +46,14 @@ func (s *Server) take(d *document.Document) {
 	s.lock.Unlock()
 	if d.PHP() && !document.Virtual(d.Path) {
 		p := s.work.Of(d.Path)
-		p.Set(d.Path, d.Src)
+		p.Set(d.Path, d.Whole.Src)
 		s.reports.changed(s, p, []string{d.Path})
 	}
 }
 
 func opened(s *Server, p protocol.DidOpenTextDocumentParams) error {
 	t := p.TextDocument
-	s.take(&document.Document{
-		URI: t.URI, Path: document.Path(t.URI), Language: t.LanguageID, Version: t.Version,
-		Text: document.NewText(t.Text, s.client.encoding),
-	})
+	s.take(document.New(t.URI, t.LanguageID, t.Version, document.NewText(t.Text, s.client.encoding)))
 	return nil
 }
 
@@ -69,7 +66,7 @@ func changed(s *Server, p protocol.DidChangeTextDocumentParams) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", p.TextDocument.URI, err)
 	}
-	s.take(&document.Document{URI: was.URI, Path: was.Path, Language: was.Language, Version: p.TextDocument.Version, Text: text})
+	s.take(document.New(was.URI, was.Language, p.TextDocument.Version, text))
 	return nil
 }
 
@@ -148,10 +145,17 @@ func changedFolders(s *Server, p protocol.DidChangeWorkspaceFoldersParams) error
 
 func (s *Server) Opening(p *workspace.Project) { s.tokens.begin(s, p) }
 
-func (s *Server) Opened(p *workspace.Project, err error) {
+func (s *Server) Opened(p *workspace.Project, now *workspace.Opened, err error) {
 	s.tokens.end(s, p)
 	if err != nil {
 		s.show(protocol.MessageTypeError, fmt.Sprintf("%s: %v", name, err))
+		return
+	}
+	if now.Unread != nil {
+		s.show(protocol.MessageTypeWarning, fmt.Sprintf("%s: %v", name, now.Unread))
+	}
+	for _, unread := range now.Settings.Unread {
+		s.log(protocol.MessageTypeInfo, unread)
 	}
 }
 

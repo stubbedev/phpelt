@@ -57,6 +57,9 @@ func (p *place) formatter() (formatter, error) {
 		return nil, nil
 	}
 	file = filepath.ToSlash(file)
+	if p.cell {
+		file += phpExtension
+	}
 	switch p.style() {
 	case FormatterMago:
 		cfg, err := mago.Load(p.host.FS, dir)
@@ -118,9 +121,28 @@ func (v *view) pint() (pint.Config, error) {
 func (p *place) formatted() (string, error) {
 	tool, err := p.formatter()
 	if err != nil || tool == nil {
-		return p.Src, err
+		return p.alone.Src, err
 	}
-	return tool(p.path, p.Src)
+	after, err := tool(p.path, p.alone.Src)
+	if err != nil || !p.cell {
+		return after, err
+	}
+	// A cell is no file, so that nothing is wanted around it.
+	if head := p.alone.Src[:p.alone.Part().Start]; head != "" {
+		after = head + strings.TrimLeft(strings.TrimPrefix(after, strings.TrimSpace(head)), "\r\n")
+	}
+	if !strings.HasSuffix(p.alone.Src, newline) {
+		after = strings.TrimRight(after, "\r\n")
+	}
+	return after, nil
+}
+
+func (p *place) format() ([]protocol.TextEdit, error) {
+	after, err := p.formatted()
+	if err != nil {
+		return nil, err
+	}
+	return p.alone.Edits(format.Edits(p.alone.Src, after))
 }
 
 func formatAll(ctx context.Context, c *call, params protocol.DocumentFormattingParams) ([]protocol.TextEdit, error) {
@@ -128,11 +150,7 @@ func formatAll(ctx context.Context, c *call, params protocol.DocumentFormattingP
 	if err != nil {
 		return nil, err
 	}
-	after, err := p.formatted()
-	if err != nil {
-		return nil, err
-	}
-	return p.Edits(format.Edits(p.Src, after))
+	return p.format()
 }
 
 func formatRange(ctx context.Context, c *call, params protocol.DocumentRangeFormattingParams) ([]protocol.TextEdit, error) {
@@ -146,16 +164,16 @@ func formatRanges(ctx context.Context, c *call, params protocol.DocumentRangesFo
 	}
 	spans := make([]ast.Span, len(params.Ranges))
 	for i, r := range params.Ranges {
-		spans[i] = p.Span(r)
+		spans[i] = p.alone.Span(r)
 	}
 	edits, err := p.formattedIn(spans)
 	if err != nil {
 		return nil, err
 	}
-	return p.Edits(edits)
+	return p.alone.Edits(edits)
 }
 
-// formattedIn gives the edits of the formatter that touch any of some spans.
+// formattedIn gives the edits of the formatter that touch any of some spans of the text alone.
 func (p *place) formattedIn(spans []ast.Span) (ast.TextEdits, error) {
 	after, err := p.formatted()
 	if err != nil {
@@ -164,7 +182,7 @@ func (p *place) formattedIn(spans []ast.Span) (ast.TextEdits, error) {
 	var edits ast.TextEdits
 	taken := map[ast.TextEdit]bool{}
 	for _, span := range spans {
-		some, err := format.EditsIn(p.path, p.Src, after, span, p.Version)
+		some, err := format.EditsIn(p.path, p.alone.Src, after, span, p.Version)
 		if err != nil {
 			return nil, err
 		}
@@ -204,14 +222,18 @@ func formatTyped(ctx context.Context, c *call, params protocol.DocumentOnTypeFor
 	if ended == (ast.Span{}) || len(tree.Errors) > 0 {
 		return []protocol.TextEdit{}, nil
 	}
-	edits, err := p.formattedIn([]ast.Span{ended})
+	if !p.Has(ended) {
+		return []protocol.TextEdit{}, nil
+	}
+	from, to := p.Part().Start, p.alone.Part().Start
+	edits, err := p.formattedIn([]ast.Span{{Start: ended.Start - from + to, End: ended.End - from + to}})
 	if errors.Is(err, format.ErrBroken) {
 		return []protocol.TextEdit{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return p.Edits(edits)
+	return p.alone.Edits(edits)
 }
 
 func continued(src string, tree *ast.File, offset uint32) ast.TextEdits {

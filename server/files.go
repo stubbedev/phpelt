@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/stubbedev/phpkit/codex"
-	"github.com/stubbedev/phpkit/format"
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/session"
 
@@ -25,11 +24,7 @@ func beforeSave(ctx context.Context, c *call, params protocol.WillSaveTextDocume
 	if err != nil {
 		return nil, err
 	}
-	after, err := p.formatted()
-	if err != nil {
-		return nil, err
-	}
-	return p.Edits(format.Edits(p.Src, after))
+	return p.format()
 }
 
 // phpFiles are the files and folders whose changes the client tells of before they are made.

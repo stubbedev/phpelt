@@ -59,6 +59,7 @@ type Server struct {
 	settings Settings
 	trace    protocol.TraceValue
 	work     *workspace.Workspace
+	books    map[protocol.URI]document.Notebook
 }
 
 func New(stream *jsonrpc.Stream, host composer.Host, version string) *Server {

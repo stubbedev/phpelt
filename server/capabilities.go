@@ -30,6 +30,11 @@ func handled() []route {
 		hears(protocol.DidChangeWorkspaceFoldersNotification, changedFolders),
 		hears(protocol.DidChangeConfigurationNotification, changedSettings),
 
+		hears(protocol.DidOpenNotebookDocumentNotification, openedNotebook),
+		hears(protocol.DidChangeNotebookDocumentNotification, changedNotebook),
+		hears(protocol.DidSaveNotebookDocumentNotification, func(*Server, protocol.DidSaveNotebookDocumentParams) error { return nil }),
+		hears(protocol.DidCloseNotebookDocumentNotification, closedNotebook),
+
 		answers(protocol.DocumentDiagnosticRequest, diagnose),
 		answers(protocol.WorkspaceDiagnosticRequest, diagnoseWorkspace),
 
@@ -95,6 +100,9 @@ func capabilities(c client) protocol.ServerCapabilities {
 	offered := protocol.ServerCapabilities{
 		PositionEncoding: c.encoding,
 		TextDocumentSync: &protocol.TextDocumentSyncOptions{OpenClose: true, Change: protocol.TextDocumentSyncKindIncremental, WillSave: true, WillSaveWaitUntil: true, Save: &protocol.SaveOptions{}},
+		NotebookDocumentSync: &protocol.NotebookDocumentSyncOptions{NotebookSelector: []protocol.NotebookDocumentSyncOptionsNotebookSelectorItem{
+			&protocol.NotebookDocumentFilterWithCells{Cells: []protocol.NotebookCellLanguage{{Language: string(protocol.LanguageKindPHP)}}},
+		}},
 		Workspace: &protocol.WorkspaceOptions{
 			WorkspaceFolders: &protocol.WorkspaceFoldersServerCapabilities{Supported: true, ChangeNotifications: protocol.Boolean(true)},
 			FileOperations: &protocol.FileOperationOptions{

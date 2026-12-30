@@ -153,3 +153,29 @@ func TestLeavingWithoutShutdownIsAnError(t *testing.T) {
 	}
 	e.ended <- nil
 }
+
+func TestReportsFollowTheSettingsOfTheProject(t *testing.T) {
+	all := files()
+	all["phpstan.neon"] = "parameters:\n    level: 0\n    ignoreErrors:\n        - identifier: function.notFound\n"
+	e := edit(t, everything(), all)
+	e.open("src/run.php", "<?php\nnamespace App;\nfunction run(Service $s): int { nowhere(); $s->away(); return 'text'; }\n")
+	if found, _ := diagnosticsOf(e, "src/run.php", ""); found != "non-existent-method" {
+		t.Error(found)
+	}
+	e.configure(`{"level": 5}`)
+	say(e, protocol.DidChangeConfigurationNotification, protocol.DidChangeConfigurationParams{})
+	reported := func(want string) {
+		t.Helper()
+		found := ""
+		for range 400 {
+			if found, _ = diagnosticsOf(e, "src/run.php", ""); found == want {
+				return
+			}
+		}
+		t.Errorf("%s, want %s", found, want)
+	}
+	reported("non-existent-method, invalid-return-statement")
+	e.write("phpstan.neon", "parameters:\n    level: 0\n")
+	say(e, protocol.DidChangeWatchedFilesNotification, protocol.DidChangeWatchedFilesParams{Changes: []protocol.FileEvent{{URI: e.uri("phpstan.neon"), Type: protocol.FileChangeTypeChanged}}})
+	reported("non-existent-function, non-existent-method, invalid-return-statement")
+}

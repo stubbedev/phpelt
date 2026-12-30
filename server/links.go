@@ -24,7 +24,7 @@ var webAddress = regexp.MustCompile(`https?://[^\s"'<>\\{}|^` + "`" + `]*[^\s"'<
 // included is what a link to a file carries until somebody follows it.
 type included struct {
 	URI protocol.DocumentURI `json:"uri"`
-	At  uint32               `json:"at"`
+	At  protocol.Position    `json:"at"`
 }
 
 func links(_ context.Context, c *call, params protocol.DocumentLinkParams) ([]protocol.DocumentLink, error) {
@@ -43,7 +43,7 @@ func links(_ context.Context, c *call, params protocol.DocumentLinkParams) ([]pr
 		}
 		ast.Walk(tree.Program(), func(n ast.Node) bool {
 			if i, ok := ast.As[ast.Include](n); ok && i.Operand().Kind() != ast.KindBadExpr {
-				if raw, err := protocol.Marshal(included{uri, i.Operand().Span().Start}); err == nil {
+				if raw, err := protocol.Marshal(included{uri, text.Position(i.Operand().Span().Start)}); err == nil {
 					found = append(found, protocol.DocumentLink{Range: text.Range(i.Operand().Span()), Data: raw})
 				}
 			}
@@ -72,7 +72,7 @@ func resolveLink(ctx context.Context, c *call, link protocol.DocumentLink) (prot
 	}
 	ast.Walk(seen.Tree.Program(), func(n ast.Node) bool {
 		i, ok := ast.As[ast.Include](n)
-		if !ok || i.Operand().Span().Start != data.At {
+		if !ok || i.Operand().Span().Start != p.Offset(data.At) {
 			return true
 		}
 		var path strings.Builder

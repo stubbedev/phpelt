@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/stubbedev/phpkit/analyzer"
@@ -63,20 +64,36 @@ func (p *place) diagnostics() ([]protocol.Diagnostic, error) {
 	if err != nil {
 		return nil, err
 	}
-	return reported(p.Text, seen.Tree, seen.Issues()), nil
+	issues := p.Issues(p.path, seen.Issues())
+	if p.cell {
+		// The value of the last statement of a cell is what the notebook shows.
+		end := p.Part().Start + uint32(len(strings.TrimRight(p.Part().Text(p.Src), "; \t\r\n")))
+		issues = slices.DeleteFunc(issues, func(i analyzer.Issue) bool {
+			return i.Code == analyzer.UnusedExpression && i.Span.End >= end && p.Has(i.Span)
+		})
+	}
+	return reported(p.Text, seen.Tree, issues), nil
 }
 
 // reported gives the reports of a file for what PHP does not parse and what the analyzer finds.
 func reported(text document.Text, tree *ast.File, issues []analyzer.Issue) []protocol.Diagnostic {
 	found := make([]protocol.Diagnostic, 0, len(tree.Errors)+len(tree.Warnings)+len(issues))
 	for _, e := range tree.Errors {
+		if !text.Has(e.Span) {
+			continue
+		}
 		found = append(found, syntaxError(text, e, protocol.DiagnosticSeverityError))
 	}
 	for _, e := range tree.Warnings {
+		if !text.Has(e.Span) {
+			continue
+		}
 		found = append(found, syntaxError(text, e, protocol.DiagnosticSeverityWarning))
 	}
 	for _, issue := range issues {
-		found = append(found, diagnosticOf(text, issue))
+		if text.Has(issue.Focus()) {
+			found = append(found, diagnosticOf(text, issue))
+		}
 	}
 	return found
 }
@@ -125,6 +142,9 @@ func diagnoseWorkspace(ctx context.Context, c *call, params protocol.WorkspaceDi
 		turns := map[string]string{}
 		changed := false
 		for _, path := range v.Files() {
+			if v.isNotebook(path) {
+				continue
+			}
 			turns[path] = resultID(project.Turn(path))
 			changed = changed || before[v.uri(path)] != turns[path]
 		}
@@ -135,14 +155,14 @@ func diagnoseWorkspace(ctx context.Context, c *call, params protocol.WorkspaceDi
 			continue
 		}
 		err = v.Check(ctx, func(path, src string, issues []analyzer.Issue) {
-			if !v.Ours(path) {
+			if !v.Ours(path) || v.isNotebook(path) {
 				return
 			}
 			_, tree, err := v.Tree(path)
 			if err != nil {
 				return
 			}
-			items := reported(document.NewText(src, c.client.encoding), tree, issues)
+			items := reported(document.NewText(src, c.client.encoding), tree, v.Issues(path, issues))
 			report.Items = append(report.Items, &protocol.WorkspaceFullDocumentDiagnosticReport{URI: v.uri(path), Version: v.version(path), ResultID: turns[path], Items: items})
 			send(partOfWorkspace)
 		})
@@ -156,10 +176,15 @@ func diagnoseWorkspace(ctx context.Context, c *call, params protocol.WorkspaceDi
 
 // version gives that of an open document.
 func (v *view) version(path string) *int32 {
-	if d, ok := v.byPath[path]; ok {
-		return &d.Version
+	if open := v.byPath[path]; len(open) > 0 {
+		return &open[0].Version
 	}
 	return nil
+}
+
+func (v *view) isNotebook(path string) bool {
+	open := v.byPath[path]
+	return len(open) > 0 && open[0].Cell
 }
 
 // reporter sends the reports of open documents to a client that does not ask for them.
@@ -207,17 +232,21 @@ func (r *reporter) run(ctx context.Context, s *Server, p *workspace.Project) {
 			continue
 		}
 		for _, path := range slices.Sorted(maps.Keys(v.byPath)) {
-			if waiting[path] || waiting[v.byPath[path].Path] {
-				r.publish(s, v, path)
+			for _, d := range v.byPath[path] {
+				if waiting[path] || waiting[d.Path] {
+					r.publish(s, v, d, path)
+				}
 			}
 		}
 	}
 }
 
-func (r *reporter) publish(s *Server, v *view, path string) {
-	d := v.byPath[path]
-	at := &place{view: v, Text: d.Text, path: path, uri: d.URI}
-	found, err := at.diagnostics()
+func (r *reporter) publish(s *Server, v *view, d *document.Document, path string) {
+	at, err := v.of(d, path)
+	var found []protocol.Diagnostic
+	if err == nil {
+		found, err = at.diagnostics()
+	}
 	if err != nil {
 		if coded(err) == nil || v.stable() == nil {
 			s.log(protocol.MessageTypeError, fmt.Sprintf("%s: %v", path, err))

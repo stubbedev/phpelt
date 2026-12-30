@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/stubbedev/phpkit/ast"
@@ -27,26 +28,35 @@ func (p *place) symbolsAt(at protocol.Position) ([]session.Symbol, error) {
 // places turns places of the project into those of the client.
 type places struct {
 	*view
-	texts map[string]document.Text
+	texts map[string][]part
 }
 
-func (v *view) places() places { return places{v, map[string]document.Text{}} }
+func (v *view) places() places { return places{v, map[string][]part{}} }
 
-func (p places) in(path string) (document.Text, error) {
-	text, ok := p.texts[path]
+// in gives the part of a file that has a span.
+func (p places) in(path string, span ast.Span) (part, error) {
+	parts, ok := p.texts[path]
 	if !ok {
 		var err error
-		if text, err = p.text(path); err != nil {
-			return text, err
+		if parts, err = p.parts(path); err != nil {
+			return part{}, err
 		}
-		p.texts[path] = text
+		p.texts[path] = parts
 	}
-	return text, nil
+	for _, one := range parts {
+		if one.Has(span) {
+			return one, nil
+		}
+	}
+	return part{}, fmt.Errorf("%s: %w", path, document.ErrOutside)
 }
 
 func (p places) location(path string, span ast.Span) (protocol.Location, error) {
-	text, err := p.in(path)
-	return protocol.Location{URI: p.uri(path), Range: text.Range(span)}, err
+	at, err := p.in(path, span)
+	if err != nil {
+		return protocol.Location{}, err
+	}
+	return protocol.Location{URI: at.uri, Range: at.Range(span)}, nil
 }
 
 func (p places) declared(symbols []session.Symbol) (protocol.Locations, error) {
@@ -252,7 +262,7 @@ func highlight(ctx context.Context, c *call, params protocol.DocumentHighlightPa
 	for _, r := range found {
 		kind := protocol.DocumentHighlightKindRead
 		switch {
-		case r.Kind == session.ReferenceMayName:
+		case r.Kind == session.ReferenceMayName, !p.Has(r.Span):
 			continue
 		case r.Value != 0 || counted[r.Span.End]:
 			kind = protocol.DocumentHighlightKindWrite

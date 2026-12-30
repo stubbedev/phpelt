@@ -19,6 +19,7 @@ const (
 // watched are the files whose change on disk may change what is found.
 var watched = []protocol.Pattern{
 	"**/*.php", "**/" + composer.ManifestName, "**/composer.lock", "**/vendor/composer/installed.json",
+	"**/*.neon", "**/*.neon.dist", "**/psalm*.xml", "**/psalm.xml.dist",
 }
 
 func initialize(s *Server, p protocol.InitializeParams) (protocol.InitializeResult, error) {

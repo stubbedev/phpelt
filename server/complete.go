@@ -200,7 +200,7 @@ func (c *completer) symbol(in session.Declarations, importer fixes.Importer, f s
 		if !imported {
 			data.Import, data.At = true, c.start
 			data.URI = string(c.uri)
-			if d, open := c.byPath[c.path]; open {
+			if d, open := c.documents[c.uri]; open {
 				data.Version = d.Version
 			}
 		}
@@ -216,7 +216,7 @@ func (c *completer) symbol(in session.Declarations, importer fixes.Importer, f s
 		item.Kind = classCompletions[d.kind]
 	}
 	if data.Import && !c.resolvesLater(propertyAdditionalEdits) {
-		if edits, err := c.Edits(ast.TextEdits{importer.Import(importable[f.Symbol.Kind], f.Symbol.Name)}); err == nil {
+		if edits, err := c.imported(importer.Import(importable[f.Symbol.Kind], f.Symbol.Name)); err == nil {
 			item.AdditionalTextEdits = edits
 		}
 	}
@@ -344,11 +344,24 @@ func resolveCompletion(ctx context.Context, c *call, item protocol.CompletionIte
 			return item, err
 		}
 		at := min(data.At, uint32(len(p.Src)))
-		if item.AdditionalTextEdits, err = p.Edits(ast.TextEdits{fixes.NewImporter(seen, at).Import(importable[symbol.Kind], symbol.Name)}); err != nil {
+		if item.AdditionalTextEdits, err = p.imported(fixes.NewImporter(seen, at).Import(importable[symbol.Kind], symbol.Name)); err != nil {
 			return item, err
 		}
 	}
 	return item, nil
+}
+
+// imported writes a use statement. One that belongs into an earlier cell of a notebook goes to the
+// start of this one, which PHP takes as well.
+func (p *place) imported(edit ast.TextEdit) ([]protocol.TextEdit, error) {
+	if !p.Has(edit.Span) {
+		at := p.Part().Start
+		if strings.HasPrefix(p.alone.Src, "<?php") && p.alone.Part().Start == 0 {
+			at += uint32(strings.Index(p.alone.Src+newline, newline) + 1)
+		}
+		edit = ast.TextEdit{Span: ast.Span{Start: at, End: at}, Text: strings.TrimSpace(edit.Text) + newline}
+	}
+	return p.Edits(ast.TextEdits{edit})
 }
 
 // keywords are those of the language.

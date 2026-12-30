@@ -30,7 +30,7 @@ func (c *call) parse(uri protocol.DocumentURI, use func(text document.Text, tree
 		if err != nil {
 			return err
 		}
-		d = &document.Document{Text: document.NewText(src, c.client.encoding)}
+		d = document.New(uri, protocol.LanguageKindPHP, 0, document.NewText(src, c.client.encoding))
 	}
 	return parser.Inspect(d.Src, token.Latest, func(tree *ast.File) { use(d.Text, tree) })
 }

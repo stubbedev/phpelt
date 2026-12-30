@@ -461,7 +461,7 @@ func paintAll(ctx context.Context, c *call, params protocol.SemanticTokensParams
 	if err != nil {
 		return nil, err
 	}
-	data, err := p.semanticTokens(ast.Span{End: uint32(len(p.Src))})
+	data, err := p.semanticTokens(p.Part())
 	if err != nil {
 		return nil, err
 	}
@@ -475,7 +475,7 @@ func paintChanges(ctx context.Context, c *call, params protocol.SemanticTokensDe
 	if err != nil {
 		return nil, err
 	}
-	data, err := p.semanticTokens(ast.Span{End: uint32(len(p.Src))})
+	data, err := p.semanticTokens(p.Part())
 	if err != nil {
 		return nil, err
 	}
