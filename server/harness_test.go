@@ -263,3 +263,13 @@ func (e *editor) read(name string) string {
 	}
 	return string(src)
 }
+
+// eventually asks until the answer has a text, as the server takes new settings when it gets to them.
+func eventually(ask func() string, want string) (got string, ok bool) {
+	for until := time.Now().Add(limit); time.Now().Before(until); time.Sleep(time.Millisecond) {
+		if got = ask(); strings.Contains(got, want) {
+			return got, true
+		}
+	}
+	return got, false
+}

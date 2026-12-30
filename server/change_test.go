@@ -3,7 +3,6 @@ package server_test
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stubbedev/phpelt/document"
 	"github.com/stubbedev/phpelt/protocol"
@@ -112,12 +111,9 @@ func TestFormattingOnSave(t *testing.T) {
 	}
 	e.configure(`{"onSave": {"format": true}}`)
 	say(e, protocol.DidChangeConfigurationNotification, protocol.DidChangeConfigurationParams{})
-	for range 100 {
-		if ask() == "<?php\n\nif ($a) {\n}\n" {
-			return
-		}
+	if got, ok := eventually(ask, "<?php\n\nif ($a) {\n}\n"); !ok {
+		t.Error(got)
 	}
-	t.Error(ask())
 }
 
 func TestFilesOfTheEditor(t *testing.T) {
@@ -168,11 +164,7 @@ func TestOrganizingImports(t *testing.T) {
 		`{"formatter": "pint", "onSave": {"format": true, "organizeImports": true}}`: "use Shop\\Book;\nuse Shop\\Priced;\n\nfunction f(Book $b, Priced $p)",
 	} {
 		set(settings)
-		got := save()
-		for until := time.Now().Add(10 * time.Second); !strings.Contains(got, want) && time.Now().Before(until); got = save() {
-			time.Sleep(time.Millisecond)
-		}
-		if !strings.Contains(got, want) {
+		if got, ok := eventually(save, want); !ok {
 			t.Errorf("%s: %s", settings, got)
 		}
 	}
