@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -95,8 +96,9 @@ type Checkup struct {
 	Output string `json:"startup_output"`
 }
 
-// Examine runs a PHP, with its own settings, on a small file in a directory that is removed again.
-func Examine(ctx context.Context, php string) (c Checkup, err error) {
+// Examine runs a PHP, with its own settings and those given as name=value, on a small file in a directory that
+// is removed again.
+func Examine(ctx context.Context, php string, settings ...string) (c Checkup, err error) {
 	dir, err := os.MkdirTemp("", "phpelt-doctor-*")
 	if err != nil {
 		return c, err
@@ -111,7 +113,7 @@ func Examine(ctx context.Context, php string) (c Checkup, err error) {
 			return c, err
 		}
 	}
-	output, died, err := run(ctx, php, dir)
+	output, died, err := run(ctx, php, dir, settings)
 	if err != nil {
 		return c, err
 	}
@@ -133,11 +135,15 @@ func Examine(ctx context.Context, php string) (c Checkup, err error) {
 }
 
 // run gives what PHP printed, and how it ended if that was not well.
-func run(ctx context.Context, php, dir string) (output string, died, err error) {
+func run(ctx context.Context, php, dir string, settings []string) (output string, died, err error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, limit, fmt.Errorf("%s was not done within %s", php, limit))
 	defer cancel()
-	cmd := exec.CommandContext(ctx, php, "-d", "opcov.enabled=1", "-d", "opcov.collect_paths="+dir, //nolint:gosec // The user names the PHP.
-		filepath.Join(dir, scriptName), filepath.Join(dir, resultName))
+	args := make([]string, 0, 2*len(settings)+6)
+	for _, setting := range append(slices.Clip(settings), "opcov.enabled=1", "opcov.collect_paths="+dir) {
+		args = append(args, "-d", setting)
+	}
+	args = append(args, filepath.Join(dir, scriptName), filepath.Join(dir, resultName))
+	cmd := exec.CommandContext(ctx, php, args...) //nolint:gosec // The user names the PHP.
 	cmd.WaitDelay = drained
 	raw, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
