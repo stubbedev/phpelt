@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
-	"github.com/stubbedev/phpkit/codex"
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/symbols"
 	"github.com/stubbedev/phpkit/types"
@@ -141,14 +140,9 @@ func (h *hinter) arguments(in session.Declarations, call ast.Node, args ast.ArgL
 	if len(callees) != 1 {
 		return
 	}
-	of := calleeSymbol(callees[0])
-	var m codex.Member
-	if of.Kind == session.SymbolFunction {
-		m, _ = in.Function(of.Name)
-	} else if look, ok := lookup(in, of); ok {
-		m = look.Member()
-	}
-	if m == (codex.Member{}) {
+	of := session.SymbolCalled(callees[0])
+	m, ok := of.Member(in)
+	if !ok {
 		return
 	}
 	var names []string

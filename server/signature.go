@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 
-	"github.com/stubbedev/phpkit/analyzer"
 	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/codex"
 	"github.com/stubbedev/phpkit/cursor"
@@ -19,16 +18,9 @@ var signatureTriggers = []string{"(", ","}
 // callees gives what a call runs, as symbols.
 func callees(seen session.Inspection, of ast.Expr) (found []session.Symbol) {
 	for _, use := range seen.Callees(of.ID()) {
-		found = append(found, calleeSymbol(use))
+		found = append(found, session.SymbolCalled(use))
 	}
 	return found
-}
-
-func calleeSymbol(c analyzer.Callee) session.Symbol {
-	if c.Class == "" {
-		return session.Symbol{Kind: session.SymbolFunction, Name: c.Name}
-	}
-	return session.Symbol{Kind: session.SymbolMethod, Class: c.Class, Name: c.Name}
 }
 
 func help(ctx context.Context, c *call, params protocol.SignatureHelpParams) (*protocol.SignatureHelp, error) {
@@ -60,11 +52,7 @@ func help(ctx context.Context, c *call, params protocol.SignatureHelpParams) (*p
 			for _, at := range d.offsets(c.client.encoding) {
 				info.Parameters = append(info.Parameters, protocol.ParameterInformation{Label: at})
 			}
-			if of.Kind == session.SymbolFunction {
-				member, _ = in.Function(of.Name)
-			} else if look, ok := lookup(in, of); ok {
-				member = look.Member()
-			}
+			member, _ = of.Member(in)
 			active := activeParameter(p.Src, args, offset, member)
 			info.ActiveParameter = &active
 			out.Signatures = append(out.Signatures, info)

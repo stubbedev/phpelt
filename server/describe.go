@@ -145,40 +145,9 @@ func (d *declaration) member(look codex.Lookup) {
 	}
 }
 
-var (
-	classKinds = map[symbols.ClassKind]protocol.SymbolKind{
-		symbols.Class: protocol.SymbolKindClass, symbols.Interface: protocol.SymbolKindInterface,
-		symbols.Trait: protocol.SymbolKindStruct, symbols.Enum: protocol.SymbolKindEnum,
-	}
-	memberKinds = map[session.SymbolKind]symbols.MemberKind{
-		session.SymbolMethod: symbols.Method, session.SymbolProperty: symbols.Property, session.SymbolClassConstant: symbols.Constant,
-	}
-)
-
-// memberSymbol names a member of a class.
-func memberSymbol(class string, kind symbols.MemberKind, name string) session.Symbol {
-	of := session.Symbol{Kind: session.SymbolClassConstant, Class: class, Name: name}
-	switch kind {
-	case symbols.Method:
-		of.Kind = session.SymbolMethod
-	case symbols.Property:
-		of.Kind = session.SymbolProperty
-	case symbols.Constant, symbols.Case:
-	}
-	return of
-}
-
-// lookup finds the member that a symbol is.
-func lookup(in session.Declarations, of session.Symbol) (codex.Lookup, bool) {
-	class, ok := in.Class(of.Class)
-	if !ok {
-		return codex.Lookup{}, false
-	}
-	look, ok := class.Member(memberKinds[of.Kind], of.Name)
-	if !ok && of.Kind == session.SymbolClassConstant {
-		look, ok = class.Case(of.Name)
-	}
-	return look, ok
+var classKinds = map[symbols.ClassKind]protocol.SymbolKind{
+	symbols.Class: protocol.SymbolKindClass, symbols.Interface: protocol.SymbolKindInterface,
+	symbols.Trait: protocol.SymbolKindStruct, symbols.Enum: protocol.SymbolKindEnum,
 }
 
 // describe gives the declaration of a symbol, which for a variable is none.
@@ -213,7 +182,7 @@ func describe(in session.Declarations, of session.Symbol) (d *declaration, ok bo
 	case session.SymbolVariable:
 		return d, false
 	}
-	look, found := lookup(in, of)
+	look, found := of.Lookup(in)
 	if found {
 		d.member(look)
 	}

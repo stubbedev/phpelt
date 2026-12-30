@@ -233,7 +233,7 @@ func (v *view) fitting(ctx context.Context, in session.Declarations, query strin
 				continue
 			}
 			for m := range k.Members(codex.Unnoted{}) {
-				add(path, memberSymbol(k.Name(), m.Kind(), m.Name()), memberSymbols[m.Kind()])
+				add(path, session.SymbolOf(k, m), memberSymbols[m.Kind()])
 			}
 		}
 		for f := range file.Functions() {

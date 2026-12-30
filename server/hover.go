@@ -93,22 +93,15 @@ func (v *view) markup(text string) *protocol.MarkupContent {
 
 // thrown tells what a function or method of the project may throw.
 func (v *view) thrown(ctx context.Context, of session.Symbol) string {
-	var m analyzer.Declared
-	v.Read(func(in session.Declarations) {
-		switch of.Kind {
-		case session.SymbolFunction:
-			m.Member, _ = in.Function(of.Name)
-		case session.SymbolMethod:
-			if look, ok := lookup(in, of); ok {
-				m.Member = look.Member()
-			}
-		case session.SymbolClass, session.SymbolConstant, session.SymbolProperty, session.SymbolClassConstant, session.SymbolVariable:
-		}
-	})
-	if m.Member == (codex.Member{}) || !v.Ours(m.Member.File().Path()) || (session.Location{Path: m.Member.File().Path()}).Builtin() {
+	if of.Kind != session.SymbolFunction && of.Kind != session.SymbolMethod {
 		return ""
 	}
-	classes, extent, err := v.Throws(ctx, m.Member)
+	var m codex.Member
+	v.Read(func(in session.Declarations) { m, _ = of.Member(in) })
+	if m == (codex.Member{}) || !v.Ours(m.File().Path()) || (session.Location{Path: m.File().Path()}).Builtin() {
+		return ""
+	}
+	classes, extent, err := v.Throws(ctx, m)
 	if err != nil || len(classes) == 0 && extent == analyzer.ThrowsOpen {
 		return ""
 	}
