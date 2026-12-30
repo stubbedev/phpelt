@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/stubbedev/phpkit/composer"
@@ -43,7 +44,7 @@ func (s *Server) document(uri protocol.DocumentURI) (*document.Document, error) 
 // take has a version of a document in place of that before.
 func (s *Server) take(d *document.Document) {
 	s.lock.Lock()
-	s.open = s.open.With(d)
+	s.open, s.edited = s.open.With(d), d.Path
 	s.lock.Unlock()
 	if d.PHP() && !document.Virtual(d.Path) {
 		p := s.work.Of(d.Path)
@@ -158,7 +159,35 @@ func (s *Server) Changed(p *workspace.Project, files []string, all bool) {
 	s.reports.changed(s, p, files)
 	if all {
 		s.aside(s.refresh)
+		return
 	}
+	s.lock.Lock()
+	open, edited := s.open, s.edited
+	s.lock.Unlock()
+	for _, d := range open {
+		if d.Path != edited && slices.Contains(files, d.Path) {
+			s.refreshSoon()
+			return
+		}
+	}
+}
+
+// refreshDelay is how long the client goes on with what it shows of other files than the one that
+// is typed in.
+const refreshDelay = 300 * time.Millisecond
+
+func (s *Server) refreshSoon() {
+	if s.refreshing.Swap(true) {
+		return
+	}
+	s.aside(func(ctx context.Context) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(refreshDelay):
+			s.refreshing.Store(false)
+			s.refreshShown(ctx)
+		}
+	})
 }
 
 func (s *Server) Failed(_ *workspace.Project, err error) {
@@ -197,7 +226,6 @@ func (s *Server) measured(now *workspace.Opened, took time.Duration) {
 
 // refresh has the client ask again for what it shows, after a project was read.
 func (s *Server) refresh(ctx context.Context) {
-	w := s.client.workspace
 	s.lock.Lock()
 	open := s.open
 	s.lock.Unlock()
@@ -208,6 +236,12 @@ func (s *Server) refresh(ctx context.Context) {
 			}
 		}
 	}
+	s.refreshShown(ctx)
+}
+
+// refreshShown is refresh for what depends on several files.
+func (s *Server) refreshShown(ctx context.Context) {
+	w := s.client.workspace
 	for _, r := range []struct {
 		can bool
 		m   protocol.Request[protocol.Null, protocol.Null]

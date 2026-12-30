@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/stubbedev/phpkit/composer"
 
@@ -56,9 +57,14 @@ type Server struct {
 	mirror   mirror
 	homeless bool
 
-	lock     sync.Mutex
-	phase    phase
-	open     document.Open
+	// refreshing is set while the client is about to be told to ask again.
+	refreshing atomic.Bool
+
+	lock  sync.Mutex
+	phase phase
+	open  document.Open
+	// edited is the path of the document that changed last.
+	edited   string
 	client   client
 	settings Settings
 	trace    protocol.TraceValue

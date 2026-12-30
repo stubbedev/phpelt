@@ -38,3 +38,11 @@ func of[T any](p *T) T {
 
 // pulls tells whether the client asks for the reports of a document by itself.
 func (c client) pulls() bool { return c.textDocument.Diagnostic != nil }
+
+// relates tells whether the client shows the related places of a report.
+func (c client) relates() bool {
+	if c.pulls() {
+		return c.textDocument.Diagnostic.RelatedInformation
+	}
+	return of(c.textDocument.PublishDiagnostics).RelatedInformation
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stubbedev/phpkit/analyzer"
 	"github.com/stubbedev/phpkit/ast"
+	"github.com/stubbedev/phpkit/session"
 
 	"github.com/stubbedev/phpls/document"
 	"github.com/stubbedev/phpls/protocol"
@@ -72,7 +73,28 @@ func (p *place) diagnostics() ([]protocol.Diagnostic, error) {
 			return i.Code == analyzer.UnusedExpression && i.Span.End >= end && p.Has(i.Span)
 		})
 	}
-	return reported(p.Text, seen.Tree, issues), nil
+	found := reported(p.Text, seen.Tree, issues)
+	if p.client.relates() {
+		at := len(found)
+		for _, issue := range slices.Backward(issues) {
+			if p.Has(issue.Focus()) {
+				at--
+				found[at].RelatedInformation = p.related(seen, issue)
+			}
+		}
+	}
+	return found, nil
+}
+
+// related gives the places of what an issue is about.
+func (p *place) related(seen session.Inspection, issue analyzer.Issue) (out []protocol.DiagnosticRelatedInformation) {
+	at := p.places()
+	for _, one := range p.Related(p.path, seen, issue) {
+		if l, err := at.location(one.Path, one.Span); err == nil {
+			out = append(out, protocol.DiagnosticRelatedInformation{Location: l, Message: "declared here"})
+		}
+	}
+	return out
 }
 
 // reported gives the reports of a file for what PHP does not parse and what the analyzer finds.
