@@ -50,6 +50,16 @@ func project(t *testing.T, files map[string]string) string {
 	return dir
 }
 
+func run(dir, stdin string, color bool, args ...string) (exit int, out, err string) {
+	var to, told bytes.Buffer
+	exit = cli.New(cli.Machine{
+		Stdin: io.NopCloser(strings.NewReader(stdin)), Stdout: sink{&to}, Stderr: &told,
+		Out: ui.NewStyle(color), Err: ui.NewStyle(color),
+		Host: composer.OSHost(), Dir: dir, Version: "test",
+	}).Run(context.Background(), args)
+	return exit, to.String(), told.String()
+}
+
 func TestCommands(t *testing.T) {
 	for _, tc := range []struct {
 		name, in, args, stdin string
@@ -84,6 +94,7 @@ func TestCommands(t *testing.T) {
 		{name: "format around broken code", args: "fmt", files: map[string]string{"src/Cart.php": cart, "src/Shop.php": broken}, exit: 2, err: "Shop.php:3:1: ", is: map[string]string{"src/Cart.php": pretty, "src/Shop.php": broken}},
 		{name: "format standard input", args: "fmt - --as src/Cart.php", stdin: cart, out: pretty},
 		{name: "a path for nothing", args: "fmt --as src/Cart.php", exit: 2, err: "--as is for code from standard input"},
+		{name: "no such command below another", args: "coverage nope", exit: 2, err: `error: no such command: "coverage nope"` + "\n"},
 		{name: "two connections", args: "lsp --socket 1 --pipe a", exit: 2, err: "socket"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -91,14 +102,9 @@ func TestCommands(t *testing.T) {
 				tc.files = map[string]string{}
 			}
 			dir := project(t, tc.files)
-			var out, err bytes.Buffer
-			got := cli.New(cli.Machine{
-				Stdin: io.NopCloser(strings.NewReader(tc.stdin)), Stdout: sink{&out}, Stderr: &err,
-				Out: ui.NewStyle(tc.color), Err: ui.NewStyle(tc.color),
-				Host: composer.OSHost(), Dir: filepath.Join(dir, tc.in), Version: "test",
-			}).Run(context.Background(), strings.Fields(tc.args))
-			if got != tc.exit || !strings.Contains(out.String(), tc.out) || !strings.Contains(err.String(), tc.err) {
-				t.Errorf("exit %d, want %d\nout:\n%s\nwant:\n%s\nerr:\n%s\nwant:\n%s", got, tc.exit, &out, tc.out, &err, tc.err)
+			got, out, err := run(filepath.Join(dir, tc.in), tc.stdin, tc.color, strings.Fields(tc.args)...)
+			if got != tc.exit || !strings.Contains(out, tc.out) || !strings.Contains(err, tc.err) {
+				t.Errorf("exit %d, want %d\nout:\n%s\nwant:\n%s\nerr:\n%s\nwant:\n%s", got, tc.exit, out, tc.out, err, tc.err)
 			}
 			for name, want := range tc.is {
 				path := filepath.Join(dir, filepath.FromSlash(name))

@@ -40,7 +40,7 @@ jobs:
       - name: Test
         run: go test -race -timeout 300s ./...
       - name: Hold the limits
-        run: go test -count=1 -run '^TestLimits' ./server
+        run: go test -count=1 -run '^TestLimits' ./server ./coverage/...
 
   vulnerabilities:
     runs-on: ubuntu-latest

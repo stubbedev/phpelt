@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -23,8 +24,9 @@ const (
 	exitFound   = 1
 	exitFailure = 2
 
-	groupCode   = "code"
-	groupEditor = "editor"
+	groupCode     = "code"
+	groupCoverage = "coverage"
+	groupEditor   = "editor"
 )
 
 // errFound is what a command gives when it did its work and has something to complain of, which it
@@ -86,6 +88,9 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return exitOK
 	case errors.Is(err, errFound):
 		return exitFound
+	case refused(err):
+		a.fail(err)
+		return exitFound
 	default:
 		a.fail(err)
 		return exitFailure
@@ -117,19 +122,24 @@ Exit codes:
 		Version:       a.Version,
 		SilenceErrors: true,
 		SilenceUsage:  true,
-		Args: func(_ *cobra.Command, args []string) error {
-			if len(args) > 0 {
-				return fmt.Errorf("no such command: %q", args[0])
-			}
-			return nil
-		},
-		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+		Args:          onlyCommands,
+		RunE:          showHelp,
 	}
 	a.installHelp(root)
 	root.SetIn(a.Stdin)
 	root.SetOut(a.Stdout)
 	root.SetErr(a.Stderr)
-	root.AddGroup(&cobra.Group{ID: groupCode, Title: "Code:"}, &cobra.Group{ID: groupEditor, Title: "Editor:"})
-	root.AddCommand(a.analyzeCmd(), a.fixCmd(), a.fmtCmd(), a.lspCmd())
+	root.AddGroup(&cobra.Group{ID: groupCode, Title: "Code:"}, &cobra.Group{ID: groupCoverage, Title: "Coverage:"}, &cobra.Group{ID: groupEditor, Title: "Editor:"})
+	root.AddCommand(a.analyzeCmd(), a.fixCmd(), a.fmtCmd(), a.coverageCmd(), a.lspCmd())
 	return root
 }
+
+// onlyCommands is for a command that has others and does nothing itself.
+func onlyCommands(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("no such command: %q", strings.Join(append(strings.Fields(cmd.CommandPath())[1:], args[0]), " "))
+	}
+	return nil
+}
+
+func showHelp(cmd *cobra.Command, _ []string) error { return cmd.Help() }

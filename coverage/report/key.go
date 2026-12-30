@@ -1,0 +1,204 @@
+package report
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// KeyKind is what kind of function a key names.
+type KeyKind uint8
+
+const (
+	// MainKey is the code of a file outside every function.
+	MainKey KeyKind = iota
+	FunctionKey
+	MethodKey
+	HookKey
+	// ClosureKey is a closure or an arrow function, which compiled code does not tell apart.
+	ClosureKey
+)
+
+const (
+	mainPrefix      = "{main}@"
+	closurePrefix   = "{closure}@"
+	anonymousPrefix = "class@anonymous@"
+	scope           = "::"
+	namespaceMark   = `\`
+	hookGet         = "get"
+	hookSet         = "set"
+)
+
+// place is where something without a name is declared, and its rank among those of the same lines.
+type place struct {
+	file                string
+	start, end, ordinal uint32
+}
+
+func (p place) compare(other place) int {
+	return cmp.Or(strings.Compare(p.file, other.file), cmp.Compare(p.start, other.start), cmp.Compare(p.end, other.end), cmp.Compare(p.ordinal, other.ordinal))
+}
+
+// Class is a class as the key of a member names it. Classes are the same when they are equal, and
+// the zero value is no class.
+type Class struct {
+	text string
+	// at is where an anonymous class is.
+	at place
+}
+
+func (c Class) String() string { return c.text }
+
+// Named tells whether the class has a name.
+func (c Class) Named() bool { return c.text != "" && c.at.file == "" }
+
+// Compare orders classes: those with a name first.
+func (c Class) Compare(other Class) int {
+	if c.at.file != "" && other.at.file != "" {
+		return c.at.compare(other.at)
+	}
+	return cmp.Or(strings.Compare(c.at.file, other.at.file), strings.Compare(c.text, other.text))
+}
+
+// Key names a function of a file, the same in every run.
+type Key struct {
+	text string
+	kind KeyKind
+	// class is that of a method or hook.
+	class Class
+	// member is what the class has: the name of a method, or $property::get.
+	member string
+	// at is the place of a closure.
+	at place
+}
+
+func (k Key) String() string { return k.text }
+
+// Kind tells what the key names.
+func (k Key) Kind() KeyKind { return k.kind }
+
+// Class gives the class that a method or hook is of.
+func (k Key) Class() Class { return k.class }
+
+// Member gives the name of a function within its class, and the whole key of one without a class.
+func (k Key) Member() string {
+	if k.member == "" {
+		return k.text
+	}
+	return k.member
+}
+
+func (k Key) compare(other Key) int {
+	if order := cmp.Compare(k.kind, other.kind); order != 0 {
+		return order
+	}
+	switch k.kind {
+	case MethodKey:
+		return cmp.Or(k.class.Compare(other.class), strings.Compare(k.member, other.member))
+	case HookKey:
+		property, hook, _ := strings.CutLast(k.member, scope)
+		theirs, last, _ := strings.CutLast(other.member, scope)
+		return cmp.Or(k.class.Compare(other.class), strings.Compare(property, theirs), strings.Compare(hook, last))
+	case ClosureKey:
+		return k.at.compare(other.at)
+	case MainKey, FunctionKey:
+	}
+	return strings.Compare(k.text, other.text)
+}
+
+// file gives the file that the key names, if it names one.
+func (k Key) file() string {
+	if k.kind == MainKey {
+		return k.text[len(mainPrefix):]
+	}
+	return cmp.Or(k.at.file, k.class.at.file)
+}
+
+var (
+	errKeyName  = errors.New("a name in it is none that PHP allows")
+	errKeyPlace = errors.New("its place is not <file>:<start>-<end>, or that and #<rank>")
+)
+
+func parseKey(text string) (Key, error) {
+	k, err := parseKeyParts(text)
+	if err == nil && !canonical(text) {
+		err = errors.New("it is not escaped as it should be")
+	}
+	if err != nil {
+		return Key{}, fmt.Errorf("%q names no function: %w", text, err)
+	}
+	return k, nil
+}
+
+func parseKeyParts(text string) (k Key, err error) {
+	k.text = text
+	if file, found := strings.CutPrefix(text, mainPrefix); found {
+		if file == "" {
+			return k, errKeyPlace
+		}
+		return k, nil
+	}
+	if at, found := strings.CutPrefix(text, closurePrefix); found {
+		k.kind = ClosureKey
+		k.at, err = parsePlace(at)
+		return k, err
+	}
+	owner, member, found := strings.CutLast(text, scope)
+	if !found {
+		k.kind = FunctionKey
+		return k, checkName(text)
+	}
+	k.kind, k.member = MethodKey, member
+	if class, property, found := strings.CutLast(owner, scope); found && (member == hookGet || member == hookSet) {
+		if name, sigil := strings.CutPrefix(property, "$"); sigil && identifier(name) {
+			k.kind, k.member, owner = HookKey, text[len(class)+len(scope):], class
+		}
+	}
+	if k.kind == MethodKey && !identifier(member) {
+		return k, errKeyName
+	}
+	k.class.text = owner
+	if at, found := strings.CutPrefix(owner, anonymousPrefix); found {
+		k.class.at, err = parsePlace(at)
+		return k, err
+	}
+	return k, checkName(owner)
+}
+
+func parsePlace(text string) (at place, err error) {
+	file, lines, located := strings.CutLast(text, ":")
+	lines, rank, ranked := strings.Cut(lines, "#")
+	start, end, spanned := strings.Cut(lines, "-")
+	var sound [3]bool
+	at.file = file
+	at.start, sound[0] = parseNumber([]byte(start))
+	at.end, sound[1] = parseNumber([]byte(end))
+	at.ordinal, sound[2] = parseNumber([]byte(rank))
+	if file == "" || !located || !spanned || !sound[0] || !sound[1] || at.start == 0 || at.end < at.start ||
+		ranked && (!sound[2] || at.ordinal == 0) {
+		return at, errKeyPlace
+	}
+	return at, nil
+}
+
+func checkName(text string) error {
+	for part := range strings.SplitSeq(text, namespaceMark) {
+		if !identifier(part) {
+			return errKeyName
+		}
+	}
+	return nil
+}
+
+func identifier(name string) bool {
+	name = unescape(name)
+	for i := range len(name) {
+		c := name[i]
+		letter := c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
+		if !letter && (i == 0 || c < '0' || c > '9') {
+			return false
+		}
+	}
+	return name != ""
+}

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>opcov coverage</title><style>body{font-family:system-ui,sans-serif;margin:1rem;color:#1f2328;background:#fff}table{border-collapse:collapse}.summary td,.summary th{padding:.25rem .75rem;border-bottom:1px solid #d0d7de;text-align:left}.source{width:100%;font-family:ui-monospace,monospace;font-size:13px}.source td{padding:0 .5rem;white-space:pre;vertical-align:top}.source td.n,.source td.t,.source td.b{text-align:right;color:#57606a}.source td.o{color:#57606a}tr.covered td.s{background:#dafbe1}tr.uncovered td.s{background:#ffebe9}tr.partial td.s{background:#fff8c5}tr.outside td.s{background:#ddf4ff}@media (prefers-color-scheme:dark){body{color:#e6edf3;background:#0d1117}tr.covered td.s{background:#12361f}tr.uncovered td.s{background:#4b1d1d}tr.partial td.s{background:#3d3410}tr.outside td.s{background:#0c2d6b}}</style></head><body>
+<h1>opcov coverage</h1><p>Lines 8/9 (88%), branches 5/8 (62%), functions 3/4 (75%). Counts are numbers of tests; what ran outside every test (the bootstrap, data providers, class setup, between tests) is named beside its line and is not counted.</p>
+<table class="summary"><thead><tr><th>File</th><th>Lines</th><th>Branches</th><th>Functions</th></tr></thead><tbody>
+<tr><td><a href="#f0">app/Foo.php</a></td><td>8/9 (88%)</td><td>5/8 (62%)</td><td>3/4 (75%)</td></tr>
+</tbody></table>
+<section id="f0"><h2>app/Foo.php</h2><table class="source">
+<tr class="plain"><td class="n">1</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">&lt;?php</td></tr>
+<tr class="plain"><td class="n">2</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s"></td></tr>
+<tr class="plain"><td class="n">3</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">namespace App;</td></tr>
+<tr class="plain"><td class="n">4</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s"></td></tr>
+<tr class="plain"><td class="n">5</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">class Foo</td></tr>
+<tr class="plain"><td class="n">6</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">{</td></tr>
+<tr class="plain"><td class="n">7</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">    public function bar(?array $items, ?string $name): string</td></tr>
+<tr class="plain"><td class="n">8</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">    {</td></tr>
+<tr class="covered"><td class="n">9</td><td class="t">2</td><td class="b">2/2</td><td class="o">data providers of T\A, between tests</td><td class="s">        $label = $name ?? 'none';</td></tr>
+<tr class="covered"><td class="n">10</td><td class="t">2</td><td class="b">2/2</td><td class="o"></td><td class="s">        if ($items === null) {</td></tr>
+<tr class="covered"><td class="n">11</td><td class="t">1</td><td class="b"></td><td class="o"></td><td class="s">            return $label;</td></tr>
+<tr class="plain"><td class="n">12</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">        }</td></tr>
+<tr class="partial"><td class="n">13</td><td class="t">1</td><td class="b">1/4</td><td class="o"></td><td class="s">        foreach ($items as $item) {</td></tr>
+<tr class="covered"><td class="n">14</td><td class="t">1</td><td class="b"></td><td class="o"></td><td class="s">            $label .= $item;</td></tr>
+<tr class="plain"><td class="n">15</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">        }</td></tr>
+<tr class="covered"><td class="n">16</td><td class="t">1</td><td class="b"></td><td class="o"></td><td class="s">        return $label;</td></tr>
+<tr class="plain"><td class="n">17</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">    }</td></tr>
+<tr class="plain"><td class="n">18</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s"></td></tr>
+<tr class="plain"><td class="n">19</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">    public function baz(int $x): int</td></tr>
+<tr class="plain"><td class="n">20</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">    {</td></tr>
+<tr class="outside"><td class="n">21</td><td class="t">0</td><td class="b"></td><td class="o">data providers of T\A, between tests</td><td class="s">        return $x * 2;</td></tr>
+<tr class="plain"><td class="n">22</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">    }</td></tr>
+<tr class="plain"><td class="n">23</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">}</td></tr>
+<tr class="plain"><td class="n">24</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s"></td></tr>
+<tr class="plain"><td class="n">25</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">function helper(): int</td></tr>
+<tr class="plain"><td class="n">26</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">{</td></tr>
+<tr class="covered"><td class="n">27</td><td class="t">1</td><td class="b"></td><td class="o"></td><td class="s">    $f = fn (int $y): int =&gt; $y + 1;</td></tr>
+<tr class="covered"><td class="n">28</td><td class="t">1</td><td class="b"></td><td class="o"></td><td class="s">    return $f(1);</td></tr>
+<tr class="plain"><td class="n">29</td><td class="t"></td><td class="b"></td><td class="o"></td><td class="s">}</td></tr>
+</table></section>
+</body></html>
