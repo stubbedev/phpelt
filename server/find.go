@@ -107,7 +107,14 @@ func define(ctx context.Context, c *call, params protocol.DefinitionParams) (pro
 	if err != nil {
 		return nil, err
 	}
-	return p.places().declared(found)
+	if len(found) > 0 {
+		return p.places().declared(found)
+	}
+	names, err := p.namesAt(params.Position)
+	if err != nil {
+		return nil, err
+	}
+	return p.given(names)
 }
 
 // declare gives where a method is promised that a class implements, and else the definition.
@@ -225,13 +232,22 @@ func refer(ctx context.Context, c *call, params protocol.ReferenceParams) ([]pro
 		return nil, err
 	}
 	of, err := p.symbolsAt(params.Position)
-	if err != nil || len(of) == 0 {
+	if err != nil {
+		return nil, err
+	}
+	names, err := p.namesAt(params.Position)
+	if err != nil || len(of)+len(names) == 0 {
 		return nil, err
 	}
 	show := progress{c.Server, params.WorkDoneToken, params.PartialResultToken}
 	show.begin("Finding references")
 	defer show.end()
-	out, err := p.references(ctx, params.Context.IncludeDeclaration, of...)
+	var out protocol.Locations
+	if len(of) > 0 {
+		out, err = p.references(ctx, params.Context.IncludeDeclaration, of...)
+	} else {
+		out, err = p.using(ctx, params.Context.IncludeDeclaration, names)
+	}
 	if err != nil {
 		return nil, err
 	}

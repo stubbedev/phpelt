@@ -25,7 +25,11 @@ const (
 	propertyAdditionalEdits = "additionalTextEdits"
 )
 
-var completionTriggers = []string{">", ":", "$", "\\", "@", "'", "\"", "["}
+// nameSeparator is typed within the names of frameworks. Elsewhere it puts texts together, which
+// asks for no completion.
+const nameSeparator = "."
+
+var completionTriggers = []string{">", ":", "$", "\\", "@", "'", "\"", "[", nameSeparator}
 
 var completionKinds = map[session.SymbolKind]protocol.CompletionItemKind{
 	session.SymbolClass: protocol.CompletionItemKindClass, session.SymbolFunction: protocol.CompletionItemKindFunction,
@@ -87,6 +91,14 @@ func complete(ctx context.Context, c *call, params protocol.CompletionParams) (p
 	inside, err := of.docblock()
 	if err != nil {
 		return nil, err
+	}
+	if !inside {
+		if inside, err = of.names(); err != nil {
+			return nil, err
+		}
+	}
+	if !inside && params.Context != nil && params.Context.TriggerCharacter == nameSeparator {
+		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
 	}
 	if !inside && !of.keys() {
 		if err := of.symbols(); err != nil {

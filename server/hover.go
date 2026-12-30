@@ -28,9 +28,20 @@ func hover(ctx context.Context, c *call, params protocol.HoverParams) (*protocol
 	if err != nil {
 		return nil, err
 	}
+	names, err := p.namesAt(params.Position)
+	if err != nil {
+		return nil, err
+	}
 	offset := p.Offset(params.Position)
 	node, t := seen.TypeAt(offset)
 	var parts []string
+	for _, name := range names {
+		text, err := p.told(name)
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, text)
+	}
 	for _, symbol := range of {
 		p.Read(func(in session.Declarations) {
 			if d, ok := describe(in, symbol); ok {
