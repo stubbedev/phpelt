@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -238,7 +237,7 @@ func resolveAction(ctx context.Context, c *call, item protocol.CodeAction) (prot
 	return item, err
 }
 
-// completeInline offers what the fixes of an issue would write at the cursor.
+// completeInline offers what the code may go on with at the cursor.
 func completeInline(ctx context.Context, c *call, params protocol.InlineCompletionParams) (protocol.InlineCompletionResult, error) {
 	out := &protocol.InlineCompletionList{Items: []protocol.InlineCompletionItem{}}
 	p, err := c.at(ctx, params.TextDocument.URI)
@@ -252,52 +251,8 @@ func completeInline(ctx context.Context, c *call, params protocol.InlineCompleti
 	if err != nil {
 		return nil, err
 	}
-	offset := p.Offset(params.Position)
-	for _, issue := range seen.Issues() {
-		for _, fix := range fixes.For(p.Session, p.path, seen, issue) {
-			if text, ok := continues(p.Src, offset, fix.Edits); ok && fix.Path == p.path {
-				out.Items = append(out.Items, protocol.InlineCompletionItem{InsertText: protocol.String(text), Range: &protocol.Range{Start: params.Position, End: params.Position}})
-			}
-		}
-	}
-	if text, ok := p.overriding(seen, offset); ok {
+	for _, text := range fixes.Continuing(p.Session, p.path, seen, p.Offset(params.Position)) {
 		out.Items = append(out.Items, protocol.InlineCompletionItem{InsertText: protocol.String(text), Range: &protocol.Range{Start: params.Position, End: params.Position}})
 	}
 	return out, nil
-}
-
-// methodBegun is a declaration of a method up to its name, on a line of its own.
-var methodBegun = regexp.MustCompile(`(?m)^([ \t]*)((?:(?:public|protected|static|final)[ \t]+)*function[ \t]+&?(\w+)\(?)\z`)
-
-// overriding goes on writing the method that is begun at an offset as one that the class inherits.
-func (p *place) overriding(seen session.Inspection, offset uint32) (string, bool) {
-	begun := methodBegun.FindStringSubmatch(p.Src[:offset])
-	if line, _, _ := strings.Cut(p.Src[offset:], "\n"); begun == nil || strings.Trim(line, ") \t\r") != "" {
-		return "", false
-	}
-	text, ok := fixes.Overriding(p.Session, seen, offset, begun[3])
-	if !ok {
-		return "", false
-	}
-	text = strings.ReplaceAll(text, "\n", "\n"+begun[1])
-	return strings.CutPrefix(text[strings.Index(text, "function"):], begun[2][strings.Index(begun[2], "function"):])
-}
-
-// continues gives what is to be written at an offset for an edit that only adds something there,
-// when nothing but blanks is between the two.
-func continues(src string, offset uint32, edits ast.TextEdits) (string, bool) {
-	if len(edits) != 1 {
-		return "", false
-	}
-	e := edits[0]
-	if e.Span.Start > offset || offset > e.Span.End || strings.TrimSpace(e.Span.Text(src)) != "" {
-		return "", false
-	}
-	before, after := src[e.Span.Start:offset], src[offset:e.Span.End]
-	text, ok := strings.CutPrefix(e.Text, before)
-	if !ok {
-		// The cursor stands on a line that is begun, whose blanks take the place of those of the text.
-		text = strings.TrimLeft(e.Text, " \t\r\n")
-	}
-	return strings.TrimSuffix(text, after), strings.TrimSpace(text) != ""
 }
