@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"github.com/stubbedev/phpkit/composer"
-	"github.com/stubbedev/phpkit/hostfs"
 
 	"github.com/stubbedev/phpelt/document"
 )
@@ -107,13 +106,10 @@ func (w *Workspace) root(of string) string {
 			folder = dir
 		}
 	}
-	found := folder
-	for dir, last := of, ""; dir != last && (folder == "" || Under(folder, dir)); dir, last = filepath.Dir(dir), dir {
-		if _, err := hostfs.ReadFile(w.host.FS, filepath.Join(dir, composer.ManifestName)); err == nil {
-			found = dir
-		}
+	if found, ok := composer.Outermost(w.host.FS, folder, of); ok {
+		return found
 	}
-	return found
+	return folder
 }
 
 // Projects gives those that are open, by their directory.

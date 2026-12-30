@@ -2,11 +2,8 @@ package server
 
 import (
 	"context"
-	"encoding/json/v2"
 
 	"github.com/stubbedev/phpkit/ast"
-	"github.com/stubbedev/phpkit/composer"
-	"github.com/stubbedev/phpkit/hostfs"
 	"github.com/stubbedev/phpkit/links"
 	"github.com/stubbedev/phpkit/session"
 
@@ -94,7 +91,7 @@ func monikers(ctx context.Context, c *call, params protocol.MonikerParams) ([]pr
 		case at.Builtin():
 		default:
 			m.Scheme = schemeComposer
-			name, err := p.packageOf(at.Path)
+			name, err := p.Autoload.PackageOf(p.host.FS, at.Path)
 			if err != nil {
 				return nil, err
 			}
@@ -126,29 +123,4 @@ func identifier(of session.Symbol) string {
 	case session.SymbolClass, session.SymbolConstant:
 	}
 	return of.Name
-}
-
-// packageOf gives the Composer package that a file is of.
-func (v *view) packageOf(path string) (string, error) {
-	fsys := v.host.FS
-	if v.Ours(path) {
-		src, err := hostfs.ReadString(fsys, v.Autoload.Layout().Manifest)
-		if err != nil {
-			return "", nil
-		}
-		var manifest struct {
-			Name string `json:"name"`
-		}
-		return manifest.Name, json.Unmarshal([]byte(src), &manifest)
-	}
-	packages, err := composer.Installed(fsys, v.Autoload.VendorDir())
-	if err != nil {
-		return "", err
-	}
-	for _, p := range packages {
-		if _, inside := hostfs.Within(v.Autoload.Physical(p.Dir), path); inside {
-			return p.Name, nil
-		}
-	}
-	return "", nil
 }
