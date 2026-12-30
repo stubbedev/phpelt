@@ -5,28 +5,26 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/stubbedev/phpkit/format/style"
 	"github.com/stubbedev/phpkit/hostfs"
 
-	"github.com/stubbedev/phpelt/style"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
 const (
 	fromStdin    = "-"
 	phpExtension = ".php"
-	nodeModules  = "node_modules"
-	hidden       = "."
 )
 
 func (a *App) fmtCmd() *cobra.Command {
 	var of chosen
 	var tool, as string
 	check := false
-	tools := []string{string(style.Pint), string(style.Mago)}
+	tools := []string{style.Pint.String(), style.Mago.String()}
 	cmd := &cobra.Command{
 		Use:   "fmt [path]...",
 		Short: "Format the code as Pint or mago does",
@@ -39,7 +37,8 @@ With - as the path the code comes from standard input and goes to standard outpu
 		Aliases: []string{"format"},
 		GroupID: groupCode,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := style.Formatter(tool).Check(); err != nil {
+			var by style.Formatter
+			if err := by.UnmarshalText([]byte(tool)); err != nil {
 				return err
 			}
 			piped := len(args) == 1 && args[0] == fromStdin
@@ -57,14 +56,14 @@ With - as the path the code comes from standard input and goes to standard outpu
 			if err != nil {
 				return err
 			}
-			by, err := style.Load(&l, style.Formatter(tool))
+			formatter, err := style.Load(l.Styled(), by)
 			if err != nil {
 				return err
 			}
 			if piped {
-				return a.pipe(by, as, check)
+				return a.pipe(formatter, as, check)
 			}
-			return a.format(cmd.Context(), &l, by, in, check)
+			return a.format(cmd.Context(), &l, formatter, in, check)
 		},
 	}
 	of.project(cmd)
@@ -76,10 +75,11 @@ With - as the path the code comes from standard input and goes to standard outpu
 }
 
 func (a *App) format(ctx context.Context, l *workspace.Layout, by style.Tool, in scope, check bool) error {
-	paths, err := formattable(l, by, in)
+	paths, err := by.Files(l.Styled())
 	if err != nil {
 		return err
 	}
+	paths = slices.DeleteFunc(paths, func(path string) bool { return !in.has(path) })
 	if len(paths) == 0 {
 		return errNoFiles(l.Root.Dir)
 	}
@@ -108,25 +108,6 @@ func (a *App) format(ctx context.Context, l *workspace.Layout, by style.Tool, in
 		}
 	}
 	return errors.Join(errors.Join(failed...), a.finish(changed, len(paths), check, "formatted", "not formatted"))
-}
-
-// formattable gives the files of the project itself that the tool formats.
-func formattable(l *workspace.Layout, by style.Tool, in scope) (paths []string, err error) {
-	dir := l.Root.Dir
-	err = hostfs.Walk(l.Root.Host.FS, dir, func(path string, isDir bool) bool {
-		file, inside := hostfs.Within(dir, path)
-		base := filepath.Base(path)
-		switch {
-		case !inside:
-			return true
-		case isDir:
-			return !strings.HasPrefix(base, hidden) && base != nodeModules && l.Ours(filepath.Join(path, phpExtension))
-		case strings.HasSuffix(base, phpExtension) && in.has(path) && l.Ours(path) && by.Has(filepath.ToSlash(file)):
-			paths = append(paths, strings.Clone(path))
-		}
-		return true
-	})
-	return paths, err
 }
 
 func (a *App) pipe(by style.Tool, as string, check bool) error {

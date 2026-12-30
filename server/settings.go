@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/stubbedev/phpkit/format/style"
+
 	"github.com/stubbedev/phpelt/protocol"
-	"github.com/stubbedev/phpelt/style"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
@@ -35,9 +36,6 @@ func readSettings(raw protocol.LSPAny) (Settings, error) {
 	}
 	if err := json.Unmarshal(raw, &set, json.RejectUnknownMembers(true)); err != nil {
 		return Settings{}, fmt.Errorf("the settings: %w", err)
-	}
-	if err := set.Formatter.Check(); err != nil {
-		return Settings{}, err
 	}
 	return set, set.Check()
 }

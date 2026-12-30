@@ -13,6 +13,7 @@ import (
 
 	"github.com/stubbedev/phpkit/analyzer"
 	"github.com/stubbedev/phpkit/composer"
+	"github.com/stubbedev/phpkit/format/style"
 	"github.com/stubbedev/phpkit/hostfs"
 	"github.com/stubbedev/phpkit/plugins"
 	"github.com/stubbedev/phpkit/plugins/all"
@@ -320,6 +321,11 @@ func (o *Opened) Issues(path string, found []analyzer.Issue) []analyzer.Issue {
 // Ours tells whether a file is of the project itself, and neither of a dependency nor declared by PHP.
 func (l *Layout) Ours(path string) bool {
 	return !document.Virtual(path) && !l.Autoload.Vendored(path)
+}
+
+// Styled is the project as what formats it has it.
+func (l *Layout) Styled() style.Project {
+	return style.Project{FS: l.Root.Host.FS, Autoload: l.Autoload, Version: l.Version}
 }
 
 // ReadFile gives the source of a file as the project has it, or as it is on disk.

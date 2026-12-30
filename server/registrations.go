@@ -5,9 +5,9 @@ import (
 	"sync"
 
 	"github.com/stubbedev/phpkit/composer"
+	"github.com/stubbedev/phpkit/format/style"
 
 	"github.com/stubbedev/phpelt/protocol"
-	"github.com/stubbedev/phpelt/style"
 )
 
 const (

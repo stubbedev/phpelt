@@ -8,10 +8,10 @@ import (
 
 	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/format"
+	"github.com/stubbedev/phpkit/format/style"
 	"github.com/stubbedev/phpkit/hostfs"
 
 	"github.com/stubbedev/phpelt/protocol"
-	"github.com/stubbedev/phpelt/style"
 )
 
 // OnSave tells what is done to a document before it is saved.
@@ -30,7 +30,7 @@ func (p *place) formatter() (style.Tool, bool, error) {
 	if p.cell {
 		file += phpExtension
 	}
-	tool, err := style.Load(&p.Layout, p.settings.Formatter)
+	tool, err := style.Load(p.Styled(), p.settings.Formatter)
 	return tool, err == nil && tool.Has(file), err
 }
 
