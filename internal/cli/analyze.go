@@ -21,6 +21,8 @@ import (
 const codeSyntax = "syntax"
 
 const (
+	flagFormat = "format"
+
 	formatText   = "text"
 	formatJSON   = "json"
 	formatGitHub = "github"
@@ -101,8 +103,8 @@ Level, rules, paths and baselines are those of phpstan.neon or psalm.xml.`,
 	}
 	of.project(cmd)
 	of.rules(cmd)
-	cmd.Flags().StringVarP(&format, "format", "f", format, "how to report: "+strings.Join(reportFormats, ", "))
-	complete(cmd, "format", reportFormats)
+	cmd.Flags().StringVarP(&format, flagFormat, "f", format, "how to report: "+strings.Join(reportFormats, ", "))
+	complete(cmd, flagFormat, reportFormats)
 	return cmd
 }
 

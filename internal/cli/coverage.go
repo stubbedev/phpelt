@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/stubbedev/phpkit/hostfs"
 
 	"github.com/stubbedev/phpelt/coverage/report"
 )
@@ -23,7 +23,7 @@ each line, branch and loop the tests that ran it.`,
 		Args:    onlyCommands,
 		RunE:    showHelp,
 	}
-	cmd.AddCommand(a.coverageMergeCmd())
+	cmd.AddCommand(a.coverageMergeCmd(), a.coverageConvertCmd())
 	return cmd
 }
 
@@ -78,7 +78,7 @@ func (a *App) reports(paths ...string) (all []report.Input, done func(), err err
 		}
 	}
 	for _, path := range paths {
-		file, err := a.Host.FS.Open(hostfs.Name(a.absolute(path)))
+		file, err := os.Open(a.absolute(path))
 		if err != nil {
 			done()
 			return nil, nil, fmt.Errorf("%s: %w", path, err)

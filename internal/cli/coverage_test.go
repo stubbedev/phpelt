@@ -1,8 +1,12 @@
 package cli_test
 
 import (
+	"crypto/sha256"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -77,5 +81,75 @@ func TestCoverageMerge(t *testing.T) {
 				t.Errorf("got\n%s\nwant\n%s", out, tc.out)
 			}
 		})
+	}
+}
+
+const shop = "<?php\nnamespace App;\nclass Shop\n{\n    public function open(): int\n    {\n        return 1;\n    }\n}\n"
+
+// reportOf gives a report of the sources of a project, of each of which a test ran the seventh line.
+func reportOf(dir string, sources map[string]string) string {
+	var files []string
+	for _, path := range slices.Sorted(maps.Keys(sources)) {
+		files = append(files, fmt.Sprintf(`%q:{"sha256":"%x","lines":{"7":[0]},"functions":{"App\\Shop::open":{"span":[5,5,8,6],"outcomes":[],"loops":[]}}}`, path, sha256.Sum256([]byte(sources[path]))))
+	}
+	start, _, _ := strings.Cut(reportOfA, `"app/Foo.php"`)
+	return strings.Replace(start, "/srv/app", dir, 1) + strings.Join(files, ",") + "}}\n"
+}
+
+func TestCoverageConvert(t *testing.T) {
+	sources := map[string]string{"app/Shop.php": shop, "lib/Shop.php": shop}
+	const record = "FN:7,App\\Shop::open\nFNDA:1,App\\Shop::open\nFNF:1\nFNH:1\nBRF:0\nBRH:0\nDA:7,1\nLF:1\nLH:1\nend_of_record\n"
+	for _, tc := range []struct {
+		name, args, shop string
+		exit             int
+		err, out         string
+	}{
+		{name: "lcov", args: "--format lcov", out: "TN:\nSF:DIR/app/Shop.php\n" + record + "TN:\nSF:DIR/lib/Shop.php\n" + record},
+		{name: "one directory", args: "-f lcov --coverage-filter lib", out: "TN:\nSF:DIR/lib/Shop.php\n" + record},
+		{name: "a file", args: "-f lcov --coverage-filter lib -o out.info", out: "TN:\nSF:DIR/lib/Shop.php\n" + record},
+		{name: "a changed source", args: "-f lcov -o out.info", shop: shop + "\n", exit: 2, err: "report.json: DIR/app/Shop.php changed since the report was written"},
+		{name: "a changed source that is not read", args: "-f lcov --disable-coverage-ignore --coverage-filter lib", shop: shop + "\n", out: "TN:\nSF:DIR/lib/Shop.php\n" + record},
+		{name: "no format", exit: 2, err: `"format" not set`},
+		{name: "no such format", args: "-f cov", exit: 2, err: `no such format: "cov", only clover, `},
+		{name: "no such directory", args: "-f lcov --coverage-filter nope", exit: 2, err: "nope"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := project(t, maps.Clone(sources))
+			put := func(name, src string) {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put("report.json", reportOf(dir, sources))
+			if tc.shop != "" {
+				put("app/Shop.php", tc.shop)
+			}
+			exit, out, told := run(dir, "", false, append([]string{"coverage", "convert", "report.json"}, strings.Fields(tc.args)...)...)
+			if exit != tc.exit || !strings.Contains(told, strings.ReplaceAll(tc.err, "DIR", dir)) {
+				t.Errorf("exit %d: %s", exit, told)
+			}
+			_, to, given := strings.Cut(tc.args, " -o ")
+			if _, err := os.Stat(filepath.Join(dir, to)); given && (err == nil) != (exit == 0) {
+				t.Errorf("%s: %v", to, err)
+			}
+			if given && exit == 0 {
+				out = read(t, filepath.Join(dir, to))
+			}
+			if want := strings.ReplaceAll(tc.out, "DIR", dir); out != want {
+				t.Errorf("got\n%s\nwant\n%s", out, want)
+			}
+		})
+	}
+}
+
+func TestCoverageConvertReadsAnyName(t *testing.T) {
+	dir := project(t, map[string]string{"app/caf\xe9.php": shop})
+	document := strings.Replace(reportOf(dir, map[string]string{"app/cafe.php": shop}), "cafe", "caf%E9", 1)
+	if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exit, out, told := run(dir, "", false, "coverage", "convert", "report.json", "-f", "lcov")
+	if want := "SF:" + dir + "/app/caf\xe9.php\n"; exit != 0 || !strings.Contains(out, want) {
+		t.Errorf("exit %d: %s\nno %q in %s", exit, told, want, out)
 	}
 }
