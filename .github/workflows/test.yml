@@ -39,6 +39,24 @@ jobs:
           git diff --exit-code
       - name: Test
         run: go test -race -timeout 300s ./...
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.5"
+          coverage: none
+          tools: composer
+      - name: Test the runners with the extension opcov
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v0.8.4
+        run: |
+          mkdir "$RUNNER_TEMP/opcov"
+          cd "$RUNNER_TEMP/opcov"
+          archive="php_opcov-${VERSION}_php8.5-x86_64-linux-glibc-nts.tgz"
+          gh release download "$VERSION" --repo stubbedev/opcov --pattern "$archive" --pattern SHA256SUMS
+          sha256sum --check --ignore-missing SHA256SUMS
+          tar --extract --file "$archive"
+          cd "$GITHUB_WORKSPACE"
+          PHPELT_TEST_OPCOV="$(find "$RUNNER_TEMP/opcov" -name opcov.so)" go test -count=1 -run '^TestRunners$' ./coverage/run
       - name: Hold the limits
         run: go test -count=1 -run '^TestLimits' ./server ./coverage/...
 
