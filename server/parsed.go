@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
+	"github.com/stubbedev/phpkit/folding"
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/token"
 
@@ -20,166 +21,38 @@ import (
 
 // What is in this file goes by the text of a document alone, and does not wait for its project.
 
-var regionStart, regionEnd = regexp.MustCompile(`^(//|#)\s*#?region\b\s*(.*)`), regexp.MustCompile(`^(//|#)\s*#?endregion\b`)
-
-type folder struct {
-	text  document.Text
-	lines bool
-	found []protocol.FoldingRange
+var foldKinds = [...]protocol.FoldingRangeKind{
+	folding.Comment: protocol.FoldingRangeKindComment, folding.Imports: protocol.FoldingRangeKindImports, folding.Region: protocol.FoldingRangeKindRegion,
 }
-
-func (f *folder) add(at ast.Span, kind protocol.FoldingRangeKind, shown string) {
-	r := f.text.Range(at)
-	if f.lines && kind == "" && r.End.Line > r.Start.Line {
-		// The line of the closing bracket stays in sight.
-		r.End.Line--
-	}
-	if r.End.Line <= r.Start.Line {
-		return
-	}
-	fold := protocol.FoldingRange{StartLine: r.Start.Line, EndLine: r.End.Line, Kind: kind, CollapsedText: shown}
-	if !f.lines {
-		fold.StartCharacter, fold.EndCharacter = r.Start.Character, r.End.Character
-	}
-	f.found = append(f.found, fold)
-}
-
-var closing = map[byte]byte{'{': '}', '(': ')', '[': ']'}
 
 func fold(_ context.Context, c *call, params protocol.FoldingRangeParams) ([]protocol.FoldingRange, error) {
 	can := of(c.client.textDocument.FoldingRange)
-	f := &folder{lines: can.LineFoldingOnly, found: []protocol.FoldingRange{}}
+	found := []protocol.FoldingRange{}
 	err := c.parse(params.TextDocument.URI, func(text document.Text, tree *ast.File) {
-		f.text = text
-		f.tokens(tree)
-		f.imports(tree)
+		for _, part := range folding.Of(tree, text.Src) {
+			at, kind := text.Range(part.Span), foldKinds[part.Kind]
+			if can.LineFoldingOnly && kind == "" {
+				// The line of the closing bracket stays in sight.
+				at.End.Line = max(at.End.Line, 1) - 1
+			}
+			if at.End.Line <= at.Start.Line {
+				continue
+			}
+			shut := protocol.FoldingRange{StartLine: at.Start.Line, EndLine: at.End.Line, Kind: kind, CollapsedText: part.Name}
+			if !can.LineFoldingOnly {
+				shut.StartCharacter, shut.EndCharacter = at.Start.Character, at.End.Character
+			}
+			found = append(found, shut)
+		}
 	})
-	slices.SortStableFunc(f.found, func(x, y protocol.FoldingRange) int {
+	slices.SortStableFunc(found, func(x, y protocol.FoldingRange) int {
 		return cmp.Or(cmp.Compare(x.StartLine, y.StartLine), cmp.Compare(y.EndLine, x.EndLine))
 	})
-	f.found = slices.CompactFunc(f.found, func(x, y protocol.FoldingRange) bool { return f.lines && x.StartLine == y.StartLine })
-	if most := int(can.RangeLimit); most > 0 && len(f.found) > most {
-		f.found = f.found[:most]
+	found = slices.CompactFunc(found, func(x, y protocol.FoldingRange) bool { return can.LineFoldingOnly && x.StartLine == y.StartLine })
+	if most := int(can.RangeLimit); most > 0 && len(found) > most {
+		found = found[:most]
 	}
-	return f.found, err
-}
-
-// tokens folds what is between brackets, statements with a word for their end, comments, heredocs and regions.
-func (f *folder) tokens(tree *ast.File) {
-	type open struct {
-		at    uint32
-		close byte
-	}
-	type region struct {
-		at   uint32
-		name string
-	}
-	var stack []open
-	var regions []region
-	var comments ast.Span
-	flush := func() {
-		if comments.End > comments.Start {
-			f.add(comments, protocol.FoldingRangeKindComment, "")
-		}
-		comments = ast.Span{}
-	}
-	var heredoc uint32
-	for _, t := range tree.Tokens(nil, f.text.Src) {
-		text := t.Text(f.text.Src)
-		if text == "" {
-			continue
-		}
-		if t.Kind != token.Comment || !lineComment(text) {
-			flush()
-		}
-		switch t.Kind {
-		case token.DocComment:
-			f.add(ast.Span{Start: t.Start, End: t.End}, protocol.FoldingRangeKindComment, "")
-		case token.Comment:
-			line := strings.TrimRight(text, "\r\n")
-			end := t.Start + uint32(len(line))
-			if m := regionStart.FindStringSubmatch(line); m != nil {
-				flush()
-				regions = append(regions, region{t.Start, m[2]})
-			} else if regionEnd.MatchString(line) {
-				flush()
-				if n := len(regions); n > 0 {
-					f.add(ast.Span{Start: regions[n-1].at, End: end}, protocol.FoldingRangeKindRegion, regions[n-1].name)
-					regions = regions[:n-1]
-				}
-			} else if !lineComment(text) {
-				f.add(ast.Span{Start: t.Start, End: end}, protocol.FoldingRangeKindComment, "")
-			} else {
-				if comments.End == 0 {
-					comments.Start = t.Start
-				}
-				comments.End = end
-			}
-		case token.StartHeredoc:
-			heredoc = t.Start
-		case token.EndHeredoc:
-			f.add(ast.Span{Start: heredoc, End: t.End}, "", "")
-		case token.EndIf, token.EndFor, token.EndForeach, token.EndWhile, token.EndSwitch, token.EndDeclare:
-			f.block(tree, t)
-		default:
-			if t.Kind == token.ConstantString || t.Kind == token.EncapsedAndWhitespace || t.Kind == token.InlineHTML {
-				continue
-			}
-			last := text[len(text)-1]
-			if end, ok := closing[last]; ok {
-				stack = append(stack, open{t.End, end})
-			} else if n := len(stack); n > 0 && stack[n-1].close == last {
-				f.add(ast.Span{Start: stack[n-1].at, End: t.Start}, "", "")
-				stack = stack[:n-1]
-			}
-		}
-	}
-	flush()
-}
-
-// lineComment tells a comment that ends with its line from one with an end of its own.
-func lineComment(text string) bool {
-	return strings.HasPrefix(text, "//") || strings.HasPrefix(text, "#")
-}
-
-// block folds a statement with a word for its end from below the line that it begins on.
-func (f *folder) block(tree *ast.File, end lexer.Token) {
-	var whole ast.Span
-	ast.Covering(tree, ast.Span{Start: end.Start, End: end.End}, func(n ast.Node) bool {
-		whole = n.Span()
-		return true
-	})
-	if first := strings.IndexByte(whole.Text(f.text.Src), '\n'); first >= 0 && whole.Start+uint32(first) < end.Start {
-		f.add(ast.Span{Start: whole.Start + uint32(first), End: end.Start}, "", "")
-	}
-}
-
-func (f *folder) imports(tree *ast.File) {
-	var group ast.Span
-	flush := func() {
-		if group.End > 0 {
-			f.add(group, protocol.FoldingRangeKindImports, "")
-		}
-		group = ast.Span{}
-	}
-	var statements func(stmts ast.Nodes[ast.Stmt])
-	statements = func(stmts ast.Nodes[ast.Stmt]) {
-		for _, stmt := range stmts.All() {
-			if stmt.Kind() == ast.KindUse {
-				if group.End == 0 {
-					group.Start = stmt.Span().Start
-				}
-				group.End = stmt.Span().End
-				continue
-			}
-			flush()
-			if ns, ok := ast.As[ast.Namespace](stmt); ok {
-				statements(ns.Stmts())
-			}
-		}
-		flush()
-	}
-	statements(tree.Program().Stmts())
+	return found, err
 }
 
 func selectRanges(_ context.Context, c *call, params protocol.SelectionRangeParams) ([]protocol.SelectionRange, error) {
