@@ -72,7 +72,7 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 						continue
 					}
 					at := m.NameSpan()
-					of := memberSymbol(k.Name(), m.Kind(), m.Name())
+					of := session.SymbolOf(k, m)
 					if tests && strings.HasPrefix(m.Name(), "test") {
 						found = append(found, testLens(p, at, k.Name(), m.Name()))
 						continue
@@ -121,7 +121,7 @@ func resolveLens(ctx context.Context, c *call, l protocol.CodeLens) (protocol.Co
 	if data.Lens == lensImplementations {
 		word = "implementation"
 		var by []session.Symbol
-		v.Read(func(in session.Declarations) { by = implementations(in, data.symbol()) })
+		v.Read(func(in session.Declarations) { by = data.symbol().Implementations(in) })
 		if found, err = v.places().declared(by); err != nil {
 			return l, err
 		}

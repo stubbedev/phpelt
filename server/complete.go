@@ -14,6 +14,8 @@ import (
 	"github.com/stubbedev/phpkit/names"
 	"github.com/stubbedev/phpkit/phpdoc"
 	"github.com/stubbedev/phpkit/session"
+	"github.com/stubbedev/phpkit/signature"
+	"github.com/stubbedev/phpkit/token"
 	"github.com/stubbedev/phpkit/types"
 
 	"github.com/stubbedev/phpelt/document"
@@ -60,18 +62,10 @@ type completer struct {
 	// offset is where the cursor is, and start where the word begins that is typed.
 	offset, start uint32
 	typed         string
+	typing        cursor.Typing
 	replaced      protocol.Range
 	items         []protocol.CompletionItem
 	more          bool
-}
-
-// wordBefore gives where the name starts that ends at an offset, which may have namespaces.
-func wordBefore(src string, offset uint32) uint32 {
-	start := offset
-	for start > 0 && (lexer.IsLabelChar(src[start-1]) || src[start-1] == '\\') {
-		start--
-	}
-	return start
 }
 
 func complete(ctx context.Context, c *call, params protocol.CompletionParams) (protocol.CompletionResult, error) {
@@ -84,12 +78,8 @@ func complete(ctx context.Context, c *call, params protocol.CompletionParams) (p
 		return nil, err
 	}
 	offset := p.Offset(params.Position)
-	start := wordBefore(p.Src, offset)
-	if start > 0 && p.Src[start-1] == '$' {
-		start--
-	}
-	of := &completer{place: p, seen: seen, offset: offset, start: start, typed: p.Src[start:offset]}
-	of.replaced = p.Range(ast.Span{Start: start, End: offset})
+	typing := cursor.TypingAt(p.Src, offset)
+	of := &completer{place: p, seen: seen, offset: offset, start: typing.Span.Start, typed: typing.Span.Text(p.Src), typing: typing, replaced: p.Range(typing.Span)}
 	inside, err := of.docblock()
 	if err != nil {
 		return nil, err
@@ -122,31 +112,19 @@ func (c *completer) add(item protocol.CompletionItem, insert string) {
 
 // docblock offers what a docblock has a meaning for: its tags, and what a type can name.
 func (c *completer) docblock() (inside bool, err error) {
-	var comment string
-	for doc := range c.seen.Tree.Docs() {
-		if doc.Doc.Start < c.offset && c.offset < doc.Doc.End {
-			comment, inside = c.Src[doc.Doc.Start:c.offset], true
-		}
-	}
+	doc, inside := cursor.DocAt(c.seen.Tree, c.offset)
 	if !inside {
 		return false, nil
 	}
-	if partial, ok := cursor.DocTypeAt(comment); ok {
+	if partial, ok := cursor.DocTypeAt(c.Src[doc.Doc.Start:c.offset]); ok {
 		c.typed, c.start = partial, c.offset-uint32(len(partial))
 		c.replaced = c.Range(ast.Span{Start: c.start, End: c.offset})
 		c.words(phpdoc.TypeWords())
 		return true, c.symbols()
 	}
-	line := comment[strings.LastIndexByte(comment, '\n')+1:]
-	at := strings.LastIndexByte(line, '@')
-	if at < 0 || strings.ContainsAny(line[at:], " \t") {
-		return true, nil
-	}
-	c.replaced = c.Range(ast.Span{Start: c.offset - uint32(len(line)-at), End: c.offset})
-	for kind := phpdoc.TagParam; kind <= phpdoc.TagIfThisIs; kind++ {
-		if tag := kind.Written(); strings.HasPrefix(tag, line[at:]) {
-			c.add(protocol.CompletionItem{Label: tag, Kind: protocol.CompletionItemKindKeyword}, tag)
-		}
+	if at, ok := cursor.DocTagAt(c.seen.Tree, c.Src, c.offset); ok {
+		c.typed, c.replaced = at.Text(c.Src), c.Range(at)
+		c.words(slices.Collect(phpdoc.WrittenTags()))
 	}
 	return true, nil
 }
@@ -159,22 +137,9 @@ func (c *completer) keys() bool {
 	}
 	partial := uint32(len(dim.Partial))
 	c.replaced = c.Range(ast.Span{Start: c.offset - partial, End: c.offset})
-	t := c.seen.TypeOf(dim.Fetch.Array().ID())
-	if t.IsNil() {
-		return true
-	}
-	offered := map[string]bool{}
-	for atom := range t.Atoms() {
-		if atom.Kind() != types.KindShape {
-			continue
-		}
-		for item := range atom.Elems() {
-			key, ok := item.Key().StringValue()
-			if !ok || offered[key] || !strings.HasPrefix(key, dim.Partial) {
-				continue
-			}
-			offered[key] = true
-			c.add(protocol.CompletionItem{Label: key, Kind: protocol.CompletionItemKindField, Detail: item.Value().Describe()}, key)
+	for key := range types.KnownKeys(c.seen.TypeOf(dim.Fetch.Array().ID())) {
+		if strings.HasPrefix(key.Name, dim.Partial) {
+			c.add(protocol.CompletionItem{Label: key.Name, Kind: protocol.CompletionItemKindField, Detail: key.Value.Describe()}, key.Name)
 		}
 	}
 	return true
@@ -213,19 +178,16 @@ func (c *completer) symbol(in session.Declarations, importer fixes.Importer, f s
 		item.Label, insert, item.Kind = name+":", name+": ", protocol.CompletionItemKindField
 	case f.Symbol.Kind == session.SymbolVariable:
 		item.Label, insert = "$"+name, "$"+name
-	case f.Symbol.Kind == session.SymbolProperty && c.behindColons():
+	case f.Symbol.Kind == session.SymbolProperty && c.typing.Access == token.DoubleColon:
 		item.Label, insert = "$"+name, "$"+name
 	}
 	if f.Possibly {
 		item.LabelDetails = &protocol.CompletionItemLabelDetails{Description: "maybe"}
 	}
 	if of, ok := importable[f.Symbol.Kind]; ok {
-		written, imported := importer.Written(in, of, f.Symbol.Name)
-		if strings.Contains(c.typed, "\\") {
-			written, imported = c.qualified(f.Symbol.Name), true
-		}
+		written, imported := importer.Continued(in, of, f.Symbol.Name, c.typed)
 		insert = written
-		if space, ok := strings.CutSuffix(f.Symbol.Name, "\\"+name); ok {
+		if space := lexer.Namespace(f.Symbol.Name); space != "" {
 			item.LabelDetails = &protocol.CompletionItemLabelDetails{Description: space}
 		}
 		if !imported {
@@ -236,15 +198,15 @@ func (c *completer) symbol(in session.Declarations, importer fixes.Importer, f s
 			}
 		}
 	}
-	d, described := describe(in, f.Symbol)
-	if described && d.deprecated {
+	d, described := signature.Of(in, f.Symbol)
+	if described && d.Deprecated {
 		item.Tags = []protocol.CompletionItemTag{protocol.CompletionItemTagDeprecated}
 	}
-	if described && (f.Symbol.Kind == session.SymbolMethod || f.Symbol.Kind == session.SymbolFunction) && !c.followedByCall() {
+	if described && (f.Symbol.Kind == session.SymbolMethod || f.Symbol.Kind == session.SymbolFunction) && !c.typing.Called && !c.importing() {
 		insert = c.callOf(&item, d, insert)
 	}
 	if described && f.Symbol.Kind == session.SymbolClass {
-		item.Kind = classCompletions[d.kind]
+		item.Kind = classCompletions[d.Kind]
 	}
 	if data.Import && !c.resolvesLater(propertyAdditionalEdits) {
 		if edits, err := c.imported(importer.Import(importable[f.Symbol.Kind], f.Symbol.Name)); err == nil {
@@ -270,14 +232,14 @@ func (c *completer) inTemplate(in session.Declarations, f session.Completion) {
 		item.LabelDetails = &protocol.CompletionItemLabelDetails{Description: "maybe"}
 	}
 	insert := name
-	d, described := describe(in, f.Symbol)
-	if described && d.deprecated {
+	d, described := signature.Of(in, f.Symbol)
+	if described && d.Deprecated {
 		item.Tags = []protocol.CompletionItemTag{protocol.CompletionItemTagDeprecated}
 	}
 	switch {
 	case f.Argument:
 		item.Label, insert, item.Kind = name+":", name+": ", protocol.CompletionItemKindField
-	case described && f.Call && !c.followedByCall():
+	case described && f.Call && !c.typing.Called:
 		insert = c.callOf(&item, d, insert)
 	}
 	if raw, err := protocol.Marshal(completed{target: asTarget(f.Symbol, c.path)}); err == nil {
@@ -287,38 +249,14 @@ func (c *completer) inTemplate(in session.Declarations, f session.Completion) {
 	c.add(item, insert)
 }
 
-var classCompletions = map[protocol.SymbolKind]protocol.CompletionItemKind{
-	protocol.SymbolKindClass: protocol.CompletionItemKindClass, protocol.SymbolKindInterface: protocol.CompletionItemKindInterface,
-	protocol.SymbolKindStruct: protocol.CompletionItemKindModule, protocol.SymbolKindEnum: protocol.CompletionItemKindEnum,
+var classCompletions = map[signature.Kind]protocol.CompletionItemKind{
+	signature.Class: protocol.CompletionItemKindClass, signature.Interface: protocol.CompletionItemKindInterface,
+	signature.Trait: protocol.CompletionItemKindModule, signature.Enum: protocol.CompletionItemKindEnum,
 }
 
 func insertedWord(insert string) string {
 	word, _, _ := strings.Cut(insert, "(")
 	return word
-}
-
-// qualified gives a full name as somebody goes on writing it who began with a namespace.
-func (c *completer) qualified(name string) string {
-	if strings.HasPrefix(c.typed, "\\") {
-		return "\\" + name
-	}
-	first, rest, _ := strings.Cut(c.typed, "\\")
-	if full := c.seen.Names.Class(first, c.start); !strings.EqualFold(full, first) && rest != name {
-		if tail, ok := cutPrefixFold(name, full+"\\"); ok {
-			return first + "\\" + tail
-		}
-	}
-	if c.importing() {
-		return name
-	}
-	return "\\" + name
-}
-
-func cutPrefixFold(s, prefix string) (string, bool) {
-	if len(s) < len(prefix) || !strings.EqualFold(s[:len(prefix)], prefix) {
-		return s, false
-	}
-	return s[len(prefix):], true
 }
 
 // importing tells whether the name is in a use statement, where names are written in full.
@@ -327,22 +265,14 @@ func (c *completer) importing() bool {
 	return ok && slot.Kind == cursor.NameUse
 }
 
-func (c *completer) before(text string) bool { return strings.HasSuffix(c.Src[:c.start], text) }
-
-func (c *completer) behindColons() bool { return c.before("::") }
-
-func (c *completer) followedByCall() bool {
-	return strings.HasPrefix(strings.TrimLeft(c.Src[c.offset:], " "), "(") || c.importing()
-}
-
 // callOf writes the parentheses of a call, with the cursor between them if it takes arguments.
-func (c *completer) callOf(item *protocol.CompletionItem, d *declaration, name string) string {
+func (c *completer) callOf(item *protocol.CompletionItem, d signature.Signature, name string) string {
 	if !of(of(c.client.textDocument.Completion).CompletionItem).SnippetSupport {
 		return name
 	}
 	item.InsertTextFormat = protocol.InsertTextFormatSnippet
 	name = strings.ReplaceAll(strings.ReplaceAll(name, "\\", "\\\\"), "$", "\\$")
-	if len(d.params) == 0 {
+	if len(d.Params) == 0 {
 		return name + "()"
 	}
 	item.Command = &protocol.Command{Title: "Show the parameters", Command: "editor.action.triggerParameterHints"}
@@ -356,15 +286,14 @@ func (c *call) resolvesLater(property string) bool {
 
 // keywords offers the words of the language that may start an expression or a statement.
 func (c *completer) keywords() {
-	if c.typed == "" || strings.ContainsAny(c.typed, "$\\") || c.before("->") || c.before("::") {
-		return
+	if lexer.IsLabel(c.typed) && c.typing.Access == token.Invalid {
+		c.words(token.Words())
 	}
-	c.words(keywords[:])
 }
 
 func (c *completer) words(all []string) {
 	for _, word := range all {
-		if strings.HasPrefix(word, strings.ToLower(c.typed)) {
+		if token.HasPrefixFold(word, c.typed) {
 			c.add(protocol.CompletionItem{Label: word, Kind: protocol.CompletionItemKindKeyword}, word)
 		}
 	}
@@ -387,8 +316,8 @@ func resolveCompletion(ctx context.Context, c *call, item protocol.CompletionIte
 	if item.Documentation == nil {
 		var parts []string
 		v.Read(func(in session.Declarations) {
-			if d, ok := describe(in, symbol); ok {
-				parts = append(parts, code(d.text.String()))
+			if d, ok := signature.Of(in, symbol); ok {
+				parts = append(parts, code(d.Text))
 			}
 		})
 		if text := v.documentation(symbol); text != "" {
@@ -426,9 +355,4 @@ func (p *place) imported(edit ast.TextEdit) ([]protocol.TextEdit, error) {
 		edit = ast.TextEdit{Span: ast.Span{Start: at, End: at}, Text: strings.TrimSpace(edit.Text) + newline}
 	}
 	return p.Edits(ast.TextEdits{edit})
-}
-
-// keywords are those of the language.
-var keywords = [...]string{
-	"abstract", "and", "array", "as", "break", "callable", "case", "catch", "class", "clone", "const", "continue", "declare", "default", "do", "echo", "else", "elseif", "empty", "enum", "exit", "extends", "false", "final", "finally", "fn", "for", "foreach", "function", "global", "goto", "if", "implements", "include", "include_once", "instanceof", "insteadof", "interface", "isset", "list", "match", "namespace", "new", "null", "or", "parent", "print", "private", "protected", "public", "readonly", "require", "require_once", "return", "self", "static", "switch", "throw", "trait", "true", "try", "unset", "use", "var", "while", "xor", "yield",
 }

@@ -46,7 +46,7 @@ func handled() []route {
 		answers(protocol.TypeDefinitionRequest, defineType),
 		answers(protocol.ImplementationRequest, implement),
 		answers(protocol.ReferencesRequest, refer),
-		answers(protocol.DocumentHighlightRequest, highlight),
+		answers(protocol.DocumentHighlightRequest, highlightUses),
 		answers(protocol.DocumentSymbolRequest, outline),
 		answers(protocol.WorkspaceSymbolRequest, searchSymbols),
 		answers(protocol.WorkspaceSymbolResolveRequest, resolveSymbol),
@@ -57,7 +57,7 @@ func handled() []route {
 		answers(protocol.TypeHierarchySupertypesRequest, supertypes),
 		answers(protocol.TypeHierarchySubtypesRequest, subtypes),
 
-		answers(protocol.DocumentLinkRequest, links),
+		answers(protocol.DocumentLinkRequest, findLinks),
 		answers(protocol.DocumentLinkResolveRequest, resolveLink),
 		answers(protocol.MonikerRequest, monikers),
 

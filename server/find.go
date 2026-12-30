@@ -6,9 +6,7 @@ import (
 	"slices"
 
 	"github.com/stubbedev/phpkit/ast"
-	"github.com/stubbedev/phpkit/codex"
 	"github.com/stubbedev/phpkit/session"
-	"github.com/stubbedev/phpkit/token"
 	"github.com/stubbedev/phpkit/types"
 
 	"github.com/stubbedev/phpelt/document"
@@ -127,16 +125,10 @@ func declare(ctx context.Context, c *call, params protocol.DeclarationParams) (p
 	if err != nil {
 		return nil, err
 	}
-	var promised []session.Symbol
+	promised := make([]session.Symbol, len(found))
 	p.Read(func(in session.Declarations) {
-		for _, of := range found {
-			top := of
-			if look, ok := lookup(in, of); ok && of.Kind == session.SymbolMethod {
-				for above := range look.Overridden() {
-					top.Class = above.Declaring().Name()
-				}
-			}
-			promised = append(promised, top)
+		for i, of := range found {
+			promised[i] = of.Promised(in)
 		}
 	})
 	return p.places().declared(promised)
@@ -157,36 +149,10 @@ func defineType(ctx context.Context, c *call, params protocol.TypeDefinitionPara
 		_, t = seen.TypeAt(offset - 1)
 	}
 	var classes []session.Symbol
-	classesIn(t, func(name string) { classes = append(classes, session.Symbol{Kind: session.SymbolClass, Name: name}) })
+	for name := range types.ClassesIn(t) {
+		classes = append(classes, session.Symbol{Kind: session.SymbolClass, Name: name})
+	}
 	return p.places().declared(classes)
-}
-
-// classesIn gives the classes of the objects that a value of a type may be or hold.
-func classesIn(t types.Type, use func(string)) {
-	if t.IsNil() {
-		return
-	}
-	for atom := range t.Atoms() {
-		switch atom.Kind() {
-		case types.KindNamed, types.KindEnumCase, types.KindClassStringLit:
-			use(atom.Class())
-		case types.KindArray, types.KindList, types.KindIterable:
-			classesIn(atom.Value(), use)
-		case types.KindShape:
-			for item := range atom.Elems() {
-				classesIn(item.Value(), use)
-			}
-			classesIn(atom.Value(), use)
-		case types.KindIntersection:
-			for part := range atom.Elems() {
-				classesIn(part, use)
-			}
-		case types.KindTemplate:
-			classesIn(atom.Bound(), use)
-		case types.KindClassString:
-			classesIn(atom.Of(), use)
-		}
-	}
 }
 
 func implement(ctx context.Context, c *call, params protocol.ImplementationParams) (protocol.ImplementationResult, error) {
@@ -201,29 +167,10 @@ func implement(ctx context.Context, c *call, params protocol.ImplementationParam
 	var by []session.Symbol
 	p.Read(func(in session.Declarations) {
 		for _, of := range found {
-			by = append(by, implementations(in, of)...)
+			by = append(by, of.Implementations(in)...)
 		}
 	})
 	return p.places().declared(by)
-}
-
-// implementations gives the classes below one, and the methods that do what a method promises.
-func implementations(in session.Declarations, of session.Symbol) (by []session.Symbol) {
-	switch of.Kind {
-	case session.SymbolClass:
-		below, _ := in.Below(of.Name)
-		for _, k := range below {
-			by = append(by, session.Symbol{Kind: of.Kind, Name: k.Name()})
-		}
-	case session.SymbolMethod:
-		overrides, _ := in.Overrides(of.Class, of.Name)
-		for _, look := range overrides {
-			if !look.Abstract() {
-				by = append(by, session.Symbol{Kind: of.Kind, Class: look.Declaring().Name(), Name: look.Name()})
-			}
-		}
-	}
-	return by
 }
 
 func refer(ctx context.Context, c *call, params protocol.ReferenceParams) ([]protocol.Location, error) {
@@ -277,7 +224,7 @@ func (v *view) references(ctx context.Context, declared bool, of ...session.Symb
 	return out, v.stable()
 }
 
-func highlight(ctx context.Context, c *call, params protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error) {
+func highlightUses(ctx context.Context, c *call, params protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error) {
 	p, err := c.at(ctx, params.TextDocument.URI)
 	if err != nil {
 		return nil, err
@@ -290,18 +237,13 @@ func highlight(ctx context.Context, c *call, params protocol.DocumentHighlightPa
 	if err != nil {
 		return nil, err
 	}
-	seen, err := p.InspectUses(p.path)
-	if err != nil {
-		return nil, err
-	}
-	counted := counted(seen.Tree)
 	out := []protocol.DocumentHighlight{}
 	for _, r := range found {
 		kind := protocol.DocumentHighlightKindRead
 		switch {
 		case r.Kind == session.ReferenceMayName, !p.Has(r.Span):
 			continue
-		case r.Value != 0 || counted[r.Span.End]:
+		case r.Writes:
 			kind = protocol.DocumentHighlightKindWrite
 		case r.Kind == session.ReferenceDeclares:
 			kind = protocol.DocumentHighlightKindText
@@ -309,31 +251,4 @@ func highlight(ctx context.Context, c *call, params protocol.DocumentHighlightPa
 		out = append(out, protocol.DocumentHighlight{Range: p.Range(r.Span), Kind: kind})
 	}
 	return out, nil
-}
-
-// around gives the function or method whose code holds an offset of a file, or none for code
-// outside of them.
-func around(file *codex.File, offset uint32) (session.Symbol, codex.Member, bool) {
-	class, member := file.Around(offset)
-	switch {
-	case member == codex.Member{}:
-		return session.Symbol{}, member, false
-	case class == codex.ClassLike{}:
-		return session.Symbol{Kind: session.SymbolFunction, Name: member.Name()}, member, true
-	}
-	return memberSymbol(class.Name(), member.Kind(), member.Name()), member, true
-}
-
-// counted gives where the names end of what ++ and -- write.
-func counted(tree *ast.File) map[uint32]bool {
-	ends := map[uint32]bool{}
-	ast.Walk(tree.Program(), func(n ast.Node) bool {
-		if of, ok := ast.As[ast.Postfix](n); ok {
-			ends[of.Operand().Span().End] = true
-		} else if of, ok := ast.As[ast.Unary](n); ok && (of.Op() == token.Increment || of.Op() == token.Decrement) {
-			ends[of.Operand().Span().End] = true
-		}
-		return true
-	})
-	return ends
 }

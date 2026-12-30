@@ -4,13 +4,14 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/codex"
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/names"
+	"github.com/stubbedev/phpkit/search"
 	"github.com/stubbedev/phpkit/session"
+	"github.com/stubbedev/phpkit/signature"
 	"github.com/stubbedev/phpkit/symbols"
 
 	"github.com/stubbedev/phpelt/document"
@@ -80,17 +81,14 @@ func outlined(text document.Text, table *symbols.Table) protocol.DocumentSymbols
 		if _, _, anonymous := codex.ParseAnonymousClassName(k.Name()); anonymous {
 			name = "class@anonymous"
 		}
-		add(&found, name, "", classKinds[k.Kind()], k.Span(), k.NameSpan())
+		add(&found, name, "", symbolKinds[signature.OfClass(k.Kind())], k.Span(), k.NameSpan())
 		children := protocol.DocumentSymbols{}
 		for m := range k.Members() {
-			kind, detail, written := memberSymbols[m.Kind()], m.Type(), m.Name()
-			switch {
-			case m.Kind() == symbols.Property:
+			written := m.Name()
+			if m.Kind() == symbols.Property {
 				written = "$" + written
-			case strings.EqualFold(written, "__construct"):
-				kind = protocol.SymbolKindConstructor
 			}
-			add(&children, written, detail, kind, m.Span(), m.NameSpan())
+			add(&children, written, m.Type(), symbolKinds[signature.OfMember(m.Kind(), m.Name())], m.Span(), m.NameSpan())
 		}
 		found[len(found)-1].Children = children
 	}
@@ -104,37 +102,6 @@ func outlined(text document.Text, table *symbols.Table) protocol.DocumentSymbols
 		return cmp.Or(cmp.Compare(x.Range.Start.Line, y.Range.Start.Line), cmp.Compare(x.Range.Start.Character, y.Range.Start.Character))
 	})
 	return found
-}
-
-var memberSymbols = map[symbols.MemberKind]protocol.SymbolKind{
-	symbols.Method: protocol.SymbolKindMethod, symbols.Property: protocol.SymbolKindProperty,
-	symbols.Constant: protocol.SymbolKindConstant, symbols.Case: protocol.SymbolKindEnumMember,
-}
-
-// rank tells how well a name fits what is looked for: less is better, and negative is not at all.
-func rank(name, query string) int {
-	short := lexer.LastSegment(name)
-	lower, query := strings.ToLower(short), strings.ToLower(query)
-	switch {
-	case query == "" || lower == query:
-		return 0
-	case strings.HasPrefix(lower, query):
-		return 1
-	case strings.Contains(lower, query):
-		return 2
-	case strings.Contains(strings.ToLower(name), query):
-		return 3
-	}
-	at := 0
-	for i := range len(lower) {
-		if at < len(query) && lower[i] == query[at] {
-			at++
-		}
-	}
-	if at == len(query) {
-		return 4
-	}
-	return -1
 }
 
 // target is a symbol as a client carries it from one request to the next.
@@ -172,30 +139,22 @@ func (c *call) resolve(ctx context.Context, data protocol.LSPAny) (*view, target
 	return v, t, err
 }
 
-type ranked struct {
-	rank   int
-	symbol session.Symbol
-	kind   protocol.SymbolKind
-	path   string
-}
-
 func searchSymbols(ctx context.Context, c *call, params protocol.WorkspaceSymbolParams) (protocol.WorkspaceSymbolResult, error) {
-	var found []ranked
+	var found []search.Found
+	query := search.For(params.Query)
 	for _, project := range c.work.Projects() {
 		v, err := c.view(ctx, project)
 		if err != nil {
 			return nil, err
 		}
-		v.Read(func(in session.Declarations) { found = append(found, v.fitting(ctx, in, params.Query)...) })
+		v.Read(func(in session.Declarations) { found = append(found, search.Declarations(ctx, in, query, v.Ours)...) })
 	}
-	slices.SortStableFunc(found, func(x, y ranked) int {
-		return cmp.Or(cmp.Compare(x.rank, y.rank), cmp.Compare(len(x.symbol.Name), len(y.symbol.Name)), cmp.Compare(x.symbol.Name, y.symbol.Name), cmp.Compare(x.symbol.Class, y.symbol.Class), cmp.Compare(x.path, y.path))
-	})
+	slices.SortStableFunc(found, search.Found.Compare)
 	out := protocol.WorkspaceSymbols{}
 	for _, f := range found[:min(len(found), mostSymbols)] {
 		out = append(out, protocol.WorkspaceSymbol{
-			Name: f.symbol.Name, Kind: f.kind, ContainerName: f.symbol.Class, Data: targetOf(f.symbol, f.path),
-			Location: &protocol.LocationURIOnly{URI: c.uriOf(f.path)},
+			Name: f.Name, Kind: symbolKinds[f.Kind], ContainerName: f.Class, Data: targetOf(f.Symbol, f.Path),
+			Location: &protocol.LocationURIOnly{URI: c.uriOf(f.Path)},
 		})
 	}
 	if of(c.client.workspace.Symbol).ResolveSupport != nil {
@@ -209,41 +168,6 @@ func searchSymbols(ctx context.Context, c *call, params protocol.WorkspaceSymbol
 		out[i] = resolved
 	}
 	return out, ctx.Err()
-}
-
-// fitting gives the names of a project that fit a query: of its dependencies those that stand by themselves.
-func (v *view) fitting(ctx context.Context, in session.Declarations, query string) (found []ranked) {
-	add := func(path string, of session.Symbol, kind protocol.SymbolKind) {
-		if r := rank(of.Name, query); r >= 0 {
-			found = append(found, ranked{r, of, kind, path})
-		}
-	}
-	for file := range in.Files() {
-		path := file.Path()
-		if ctx.Err() != nil || (session.Location{Path: path}).Builtin() {
-			continue
-		}
-		ours := v.Ours(path)
-		for k := range file.Classes() {
-			if _, _, anonymous := codex.ParseAnonymousClassName(k.Name()); anonymous {
-				continue
-			}
-			add(path, session.Symbol{Kind: session.SymbolClass, Name: k.Name()}, classKinds[k.Kind()])
-			if !ours || query == "" {
-				continue
-			}
-			for m := range k.Members(codex.Unnoted{}) {
-				add(path, memberSymbol(k.Name(), m.Kind(), m.Name()), memberSymbols[m.Kind()])
-			}
-		}
-		for f := range file.Functions() {
-			add(path, session.Symbol{Kind: session.SymbolFunction, Name: f.Name()}, protocol.SymbolKindFunction)
-		}
-		for c := range file.Constants() {
-			add(path, session.Symbol{Kind: session.SymbolConstant, Name: c.Name()}, protocol.SymbolKindConstant)
-		}
-	}
-	return found
 }
 
 func resolveSymbol(ctx context.Context, c *call, s protocol.WorkspaceSymbol) (protocol.WorkspaceSymbol, error) {

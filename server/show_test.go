@@ -64,11 +64,11 @@ $book parameter
 price method
 count parameter
 Item class.abstract
-make method.static
+make method.static.deprecated
 Book class
 LIMIT property.readonly.static
 strlen function.defaultLibrary
-PHP_EOL variable.readonly
+PHP_EOL variable.readonly.defaultLibrary
 $a parameter
 $a parameter
 $ü variable`

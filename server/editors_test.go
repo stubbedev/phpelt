@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding"
 	"encoding/json/v2"
 	"maps"
 	"os"
@@ -11,12 +12,12 @@ import (
 	"testing"
 
 	"github.com/stubbedev/phpkit/analyzer"
+	"github.com/stubbedev/phpkit/format/style"
 	"github.com/stubbedev/phpkit/plugins"
 	"github.com/stubbedev/phpkit/plugins/all"
 
 	"github.com/stubbedev/phpelt/document"
 	"github.com/stubbedev/phpelt/protocol"
-	"github.com/stubbedev/phpelt/style"
 )
 
 const (
@@ -52,6 +53,9 @@ func readEditorFile[T any](t *testing.T, path string) T {
 
 func settingType(t *testing.T, of reflect.Type) any {
 	t.Helper()
+	if of.Implements(reflect.TypeFor[encoding.TextMarshaler]()) {
+		return "string"
+	}
 	switch of.Kind() {
 	case reflect.Pointer:
 		return []any{settingType(t, of.Elem()), jsonNull}
@@ -116,7 +120,7 @@ func TestSettingsOfVSCode(t *testing.T) {
 		t.Errorf("the levels are not 0 to %d", analyzer.MaxLevel)
 	}
 	for _, formatter := range got[name+".formatter"].Enum {
-		if err := style.Formatter(formatter).Check(); err != nil {
+		if err := new(style.Formatter).UnmarshalText([]byte(formatter)); err != nil {
 			t.Error(err)
 		}
 	}

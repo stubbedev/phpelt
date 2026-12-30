@@ -99,7 +99,7 @@ The client gives them as the section `phpelt`, or as `initializationOptions`.
 | `proof` | `false` | rules that ask for a proof that nothing fails |
 | `inferUndeclared` | `true` | read types that are not declared from the code |
 | `ownSettings` | `false` | leave `phpstan.neon` and `psalm.xml` unread |
-| `formatter` | what the project uses | `pint`, `mago` or `none` |
+| `formatter` | `auto` | what the project uses, `pint`, `mago` or `none` |
 | `onSave.format` | `false` | format before a file is saved |
 | `hints.parameterNames`, `hints.parameterTypes`, `hints.returnTypes` | `true` | what is shown within a line |
 | `onSave.organizeImports` | `false` | sort imports before a file is saved |

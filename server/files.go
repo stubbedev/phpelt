@@ -8,13 +8,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/phpkit/codex"
 	"github.com/stubbedev/phpkit/format"
-	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/refactor"
 	"github.com/stubbedev/phpkit/session"
 
 	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
 func willSave(*Server, protocol.WillSaveTextDocumentParams) error { return nil }
@@ -63,8 +62,7 @@ func created(ctx context.Context, c *call, params protocol.CreateFilesParams) (*
 	out := &protocol.WorkspaceEdit{Changes: map[protocol.DocumentURI][]protocol.TextEdit{}}
 	for _, file := range params.Files {
 		path := c.pathOf(file.URI)
-		name, isPHP := strings.CutSuffix(filepath.Base(path), phpExtension)
-		if !isPHP || !lexer.IsLabel(name) {
+		if filepath.Ext(path) != phpExtension {
 			continue
 		}
 		if src, err := c.readFile(path); err == nil && src != "" {
@@ -74,36 +72,14 @@ func created(ctx context.Context, c *call, params protocol.CreateFilesParams) (*
 		if err != nil {
 			return nil, err
 		}
-		namespace, ok := v.namespace(path)
-		if !ok {
-			continue
+		if src, ok := refactor.NewFile(v.Autoload.Root(), path, v.Version); ok {
+			out.Changes[file.URI] = []protocol.TextEdit{{NewText: src}}
 		}
-		src := "<?php\n\n"
-		if namespace != "" {
-			src += "namespace " + namespace + ";\n\n"
-		}
-		out.Changes[file.URI] = []protocol.TextEdit{{NewText: src + "class " + name + "\n{\n}\n"}}
 	}
 	if len(out.Changes) == 0 {
 		return nil, nil
 	}
 	return out, nil
-}
-
-// namespace gives that of the classes in a file for which the autoloader looks there.
-func (v *view) namespace(path string) (string, bool) {
-	root, dir := v.Autoload.Root(), filepath.Dir(path)
-	namespace, ok := root.Autoload.Namespace(dir)
-	if !ok {
-		namespace, ok = root.AutoloadDev.Namespace(dir)
-	}
-	return strings.Trim(namespace, "\\"), ok
-}
-
-// below gives the path that is left of one in a directory, or of the directory itself.
-func below(dir, path string) (string, bool) {
-	rest, ok := strings.CutPrefix(path, dir)
-	return rest, ok && (rest == "" || rest[0] == filepath.Separator)
 }
 
 // following finds what to change for classes to be found by the autoloader when files and folders
@@ -115,23 +91,12 @@ func (c *call) following(ctx context.Context, files []protocol.FileRename) (v *v
 	if v, err = c.view(ctx, c.projectOf(c.pathOf(files[0].OldURI))); err != nil {
 		return nil, found, err
 	}
-	var moving []refactor.Moving
-	for _, path := range v.Files() {
-		if !v.Ours(path) {
-			continue
-		}
-		for _, f := range files {
-			rest, moves := below(c.pathOf(f.OldURI), path)
-			if !moves {
-				continue
-			}
-			to := c.pathOf(f.NewURI) + rest
-			if namespace, ok := v.namespace(to); ok && filepath.Ext(to) == phpExtension {
-				moving = append(moving, refactor.Moving{From: path, To: to, Namespace: namespace})
-			}
-			break
-		}
+	renamed := make([]refactor.Renamed, len(files))
+	for i, f := range files {
+		renamed[i] = refactor.Renamed{From: c.pathOf(f.OldURI), To: c.pathOf(f.NewURI)}
 	}
+	ours := slices.DeleteFunc(v.Files(), func(path string) bool { return !v.Ours(path) })
+	moving := refactor.Follow(v.Autoload.Root(), ours, renamed)
 	if len(moving) == 0 {
 		return v, found, nil
 	}
@@ -176,48 +141,10 @@ func (c *call) renamedAlready(ctx context.Context, files []protocol.FileRename) 
 	return c.applied(ctx, "Rename what the files declare", edit)
 }
 
-// usedBesides gives the names of what files declare that code outside of these uses.
-func usedBesides(ctx context.Context, v *view, gone func(path string) bool) ([]string, error) {
-	var declared []session.Symbol
-	v.Read(func(in session.Declarations) {
-		for file := range in.Files() {
-			if !gone(file.Path()) {
-				continue
-			}
-			for k := range file.Classes() {
-				if _, _, anonymous := codex.ParseAnonymousClassName(k.Name()); !anonymous {
-					declared = append(declared, session.Symbol{Kind: session.SymbolClass, Name: k.Name()})
-				}
-			}
-			for f := range file.Functions() {
-				declared = append(declared, session.Symbol{Kind: session.SymbolFunction, Name: f.Name()})
-			}
-		}
-	})
-	var used []string
-	for _, of := range declared {
-		found, err := v.References(ctx, of)
-		if err != nil {
-			return nil, err
-		}
-		places := 0
-		for _, r := range found {
-			if !gone(r.Path) && r.Kind != session.ReferenceMayName {
-				places++
-			}
-		}
-		if places > 0 {
-			used = append(used, fmt.Sprintf("%s (%d)", of.Name, places))
-		}
-	}
-	return used, nil
-}
-
 func (s *Server) within(files []protocol.FileDelete) func(string) bool {
 	return func(path string) bool {
 		return slices.ContainsFunc(files, func(f protocol.FileDelete) bool {
-			_, in := below(s.pathOf(f.URI), path)
-			return in
+			return workspace.Under(s.pathOf(f.URI), path)
 		})
 	}
 }
@@ -230,9 +157,13 @@ func willDelete(ctx context.Context, c *call, params protocol.DeleteFilesParams)
 		if err != nil {
 			return nil, err
 		}
-		used, err := usedBesides(ctx, v, gone)
+		missed, err := refactor.Missed(ctx, v.Session, gone)
 		if err != nil {
 			return nil, err
+		}
+		used := make([]string, len(missed))
+		for i, of := range missed {
+			used[i] = fmt.Sprintf("%s (%d)", of.Name, of.Places)
 		}
 		if len(used) > 0 {
 			c.show(protocol.MessageTypeWarning, "Still used: "+strings.Join(used, ", "))

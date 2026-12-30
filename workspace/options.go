@@ -7,7 +7,6 @@ import (
 
 	"github.com/stubbedev/phpkit/analyzer"
 	"github.com/stubbedev/phpkit/composer"
-	"github.com/stubbedev/phpkit/hostfs"
 	"github.com/stubbedev/phpkit/settings"
 	"github.com/stubbedev/phpkit/token"
 )
@@ -84,16 +83,5 @@ func (o Options) version(host composer.Host, layout composer.Layout, set *settin
 	if o.PHPVersion != "" {
 		return token.ParseVersion(o.PHPVersion)
 	}
-	if set.HasVersion {
-		return set.Version, nil
-	}
-	manifest, err := hostfs.ReadFile(host.FS, layout.Manifest)
-	if err != nil {
-		return token.Latest, nil
-	}
-	version, err := composer.PHPVersion(manifest)
-	if errors.Is(err, composer.ErrNoRelease) {
-		return token.Latest, nil
-	}
-	return version, err
+	return set.PHP(host.FS, layout.Manifest)
 }

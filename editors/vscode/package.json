@@ -157,14 +157,14 @@
           "phpelt.formatter": {
             "type": "string",
             "enum": [
-              "",
+              "auto",
               "pint",
               "mago",
               "none"
             ],
-            "default": "",
+            "default": "auto",
             "scope": "window",
-            "markdownDescription": "The tool whose style is used. Empty for the one that the project uses."
+            "markdownDescription": "The tool whose style is used. `auto` is the one that the project uses."
           },
           "phpelt.telemetry": {
             "type": "boolean",
