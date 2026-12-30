@@ -142,6 +142,28 @@ func TestCoverageConvert(t *testing.T) {
 	}
 }
 
+func TestCoverageConvertOfIgnoredLines(t *testing.T) {
+	ignored := strings.Replace(shop, "return 1;", "return 1; // @codeCoverageIgnore", 1)
+	for _, tc := range []struct {
+		shop, args string
+		exit       int
+		out, err   string
+	}{
+		{shop: ignored, exit: 2, err: "app/Shop.php has code that is not to be counted, which cannot be found yet"},
+		{shop: ignored, args: "--disable-coverage-ignore", out: "DA:7,1\n"},
+	} {
+		sources := map[string]string{"app/Shop.php": tc.shop}
+		dir := project(t, maps.Clone(sources))
+		if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(reportOf(dir, sources)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		exit, out, told := run(dir, "", false, append([]string{"coverage", "convert", "report.json", "-f", "lcov"}, strings.Fields(tc.args)...)...)
+		if exit != tc.exit || !strings.Contains(out, tc.out) || !strings.Contains(told, tc.err) {
+			t.Errorf("%s: exit %d: %s\n%s", tc.args, exit, told, out)
+		}
+	}
+}
+
 func TestCoverageConvertReadsAnyName(t *testing.T) {
 	dir := project(t, map[string]string{"app/caf\xe9.php": shop})
 	document := strings.Replace(reportOf(dir, map[string]string{"app/cafe.php": shop}), "cafe", "caf%E9", 1)
