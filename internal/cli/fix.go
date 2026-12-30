@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 
 	"github.com/spf13/cobra"
@@ -142,7 +143,11 @@ type rewrite struct{ path, src string }
 func (a *App) finish(changed []rewrite, files int, check bool, done, could string) error {
 	for _, r := range changed {
 		if !check {
-			if err := replace(r.path, r.src); err != nil {
+			err := write(r.path, func(out io.Writer) error {
+				_, err := io.WriteString(out, r.src)
+				return err
+			})
+			if err != nil {
 				return err
 			}
 		}

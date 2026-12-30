@@ -16,6 +16,7 @@ go install github.com/stubbedev/phpelt@latest
 | `phpelt analyze [path]...` | report what is wrong, as `text`, `json` or `github` annotations |
 | `phpelt fix [path]...` | fix the issues that have one safe fix, or only those of a `--rule` |
 | `phpelt fmt [path]...` | format as Pint or mago does; `-` is standard input |
+| `phpelt coverage merge <report>...` | make one report of the parts of a parallel run |
 | `phpelt lsp` | run the language server |
 | `phpelt completion <shell>` | write the completions for a shell |
 
@@ -25,7 +26,7 @@ Without a path a command takes the whole project, which begins at the closest
 | Exit code | |
 |---|---|
 | 0 | all is well |
-| 1 | something was found, or `--check` has something to change |
+| 1 | something was found, `--check` has something to change, or reports do not fit together |
 | 2 | the command could not do its work |
 
 What the project says comes from `phpstan.neon` with its baselines, else from
