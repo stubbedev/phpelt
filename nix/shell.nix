@@ -15,6 +15,9 @@
         gh
         php
         phpPackages.composer
+        nodejs_24
+        rustup
+        neovim
       ];
 
       env = {

@@ -1,0 +1,16 @@
+id = "phpelt"
+name = "phpelt"
+description = "PHP Extended Language Tools: analysis, completion, navigation, refactoring and formatting of PHP and its templates."
+version = "0.1.0"
+schema_version = 1
+authors = ["stubbedev"]
+repository = "https://github.com/stubbedev/phpelt"
+
+[language_servers.phpelt]
+name = "phpelt"
+languages = ["PHP", "Blade", "Twig"]
+
+[language_servers.phpelt.language_ids]
+"PHP" = "php"
+"Blade" = "blade"
+"Twig" = "twig"
