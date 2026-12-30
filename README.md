@@ -40,19 +40,15 @@ phpelt lsp --socket 9000
 phpelt lsp --pipe /tmp/phpelt.sock
 ```
 
-Neovim:
+### Editors
 
-```lua
-vim.lsp.config("phpelt", {
-  cmd = { "phpelt", "lsp" },
-  filetypes = { "php" },
-  root_markers = { "composer.json", ".git" },
-})
-vim.lsp.enable("phpelt")
-```
+- [VS Code](editors/vscode): an extension that carries the server.
+- [Neovim](docs/editors.md#neovim) 0.11 and later: a configuration to copy.
+- [Zed](docs/editors.md#zed): an extension that finds or downloads the server.
 
-Blade templates work like PHP files, as the language `blade` or by their name:
-add `"blade"` to `filetypes`. They are not formatted by Pint, and have no fixes.
+[docs/editors.md](docs/editors.md) has the set-up of each and of any other client.
+Blade templates work like PHP files, as the language `blade` or by their name. They
+are not formatted by Pint, and have no fixes.
 
 ### Settings
 
@@ -88,6 +84,9 @@ The client gives them as the section `phpelt`, or as `initializationOptions`.
 - `nix develop` has the tools. `just check` runs all checks, and
   `just generate` writes `protocol/` again from the meta model of the
   specification.
+- `just smoke` tries the server in headless Neovim, and `just dist` builds the
+  release binaries. Building and publishing the extensions is described for
+  [VS Code](docs/vscode-publishing.md) and [Zed](docs/zed-publishing.md).
 - `PHPELT_PLAY=/path/to/project go test -run TypingInAProject ./server` types the
   files of a project into the server.
 
