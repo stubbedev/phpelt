@@ -1,4 +1,4 @@
-# phpkit-lsp
+# phpls
 
 A PHP language server built on [phpkit](https://github.com/stubbedev/phpkit). It is to implement
 every message of the Language Server Protocol 3.18.
