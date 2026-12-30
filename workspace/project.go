@@ -67,6 +67,22 @@ type Layout struct {
 	Unread   error
 }
 
+// Unfollowed tells what of the project's own settings is not followed, each thing once.
+func (l *Layout) Unfollowed() (told []string) {
+	if l.Unread != nil {
+		told = append(told, l.Unread.Error())
+	}
+	if l.Settings.OwnRules && !l.Settings.HasLevel {
+		told = append(told, l.Settings.Path+": has no level, only rules that the project wrote itself, which cannot be run here: choose a level to have those of PHPStan")
+	}
+	for _, unread := range l.Settings.Unread {
+		if !slices.Contains(told, unread) {
+			told = append(told, unread)
+		}
+	}
+	return told
+}
+
 // Listener is told what happens to projects. It must not block.
 type Listener interface {
 	Opening(p *Project)

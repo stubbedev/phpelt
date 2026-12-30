@@ -96,8 +96,8 @@ func (a *App) fail(err error) {
 	fmt.Fprintf(a.Stderr, "%s %v\n", a.err.Paint("error:", ui.Bold, ui.Red), err)
 }
 
-func (a *App) warn(format string, args ...any) {
-	fmt.Fprintf(a.Stderr, "%s %s\n", a.err.Paint("warning:", ui.Bold, ui.Yellow), fmt.Sprintf(format, args...))
+func (a *App) warn(of string) {
+	fmt.Fprintf(a.Stderr, "%s %s\n", a.err.Paint("warning:", ui.Bold, ui.Yellow), of)
 }
 
 func (a *App) root() *cobra.Command {

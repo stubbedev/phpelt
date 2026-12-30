@@ -78,11 +78,7 @@ Level, rules, paths and baselines are those of phpstan.neon or psalm.xml.`,
 			if err != nil {
 				return err
 			}
-			l, err := a.read(&of)
-			if err != nil {
-				return err
-			}
-			project, err := l.Open()
+			project, err := a.open(&of)
 			if err != nil {
 				return err
 			}
@@ -91,7 +87,7 @@ Level, rules, paths and baselines are those of phpstan.neon or psalm.xml.`,
 				return err
 			}
 			if files == 0 {
-				return errNoFiles(l.Root.Dir)
+				return errNoFiles(project.Root.Dir)
 			}
 			if err := report(a, found); err != nil {
 				return err

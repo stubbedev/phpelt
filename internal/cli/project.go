@@ -81,17 +81,19 @@ func (a *App) read(c *chosen) (workspace.Layout, error) {
 	if err != nil {
 		return workspace.Layout{}, err
 	}
-	l, err := workspace.Read(a.Host, dir, c.options)
+	return workspace.Read(a.Host, dir, c.options)
+}
+
+// open reads the project that the flags are about, with its code.
+func (a *App) open(c *chosen) (*workspace.Opened, error) {
+	l, err := a.read(c)
 	if err != nil {
-		return l, err
+		return nil, err
 	}
-	if l.Unread != nil {
-		a.warn("the settings of the project are not followed: %v", l.Unread)
+	for _, part := range l.Unfollowed() {
+		a.warn(part)
 	}
-	for _, part := range l.Settings.Unread {
-		a.warn("%s: %s", a.shown(l.Settings.Path), part)
-	}
-	return l, nil
+	return l.Open()
 }
 
 func (a *App) directory(given string) (string, error) {

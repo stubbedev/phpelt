@@ -21,6 +21,8 @@ const (
 	fixed    = "<?php\nnamespace App;\nfinal class Cart {\n    public function total(string $a): string\n    {\n        return $a;\n    }\n}\n"
 	pretty   = "<?php\n\nnamespace App;\n\nfinal class Cart\n{\n    public function total(string $a): string\n    {\n        return (string) $a;\n    }\n}\n"
 	clean    = "<?php\n\nnamespace App;\n\nfinal class Shop\n{\n}\n"
+	wrong    = "<?php\n(new DateTime())->nope();\n"
+	ownRules = "parameters:\n\tcustomRulesetUsed: true\n"
 	broken   = "<?php\nfunction (\n"
 )
 
@@ -59,13 +61,15 @@ func TestCommands(t *testing.T) {
 		is       map[string]string
 	}{
 		{name: "nothing wrong", args: "analyze", files: map[string]string{"src/Shop.php": clean}, err: "nothing found in 1 file\n"},
-		{name: "a method that is not there", args: "analyze", files: map[string]string{"src/Shop.php": "<?php\n(new DateTime())->nope();\n"}, exit: 1, out: "src/Shop.php:2:1: error: method DateTime::nope() does not exist [non-existent-method]\n", err: "1 error in 1 file\n"},
-		{name: "in colour", args: "analyze", color: true, files: map[string]string{"src/Shop.php": "<?php\n(new DateTime())->nope();\n"}, exit: 1, out: "\x1b[1msrc/Shop.php\x1b[0m:2:1: \x1b[1;31merror:\x1b[0m "},
+		{name: "a method that is not there", args: "analyze", files: map[string]string{"src/Shop.php": wrong}, exit: 1, out: "src/Shop.php:2:1: error: method DateTime::nope() does not exist [non-existent-method]\n", err: "1 error in 1 file\n"},
+		{name: "in colour", args: "analyze", color: true, files: map[string]string{"src/Shop.php": wrong}, exit: 1, out: "\x1b[1msrc/Shop.php\x1b[0m:2:1: \x1b[1;31merror:\x1b[0m "},
 		{name: "from below", in: "src", args: "analyze .", files: map[string]string{"src/Shop.php": broken, "app.php": broken}, exit: 1, out: "Shop.php:3:1: error: "},
 		{name: "code that does not parse", args: "analyze", files: map[string]string{"src/Shop.php": broken}, exit: 1, out: "[syntax]\n"},
 		{name: "json", args: "analyze --format json", files: map[string]string{"src/Shop.php": clean}, out: "[]\n"},
-		{name: "annotations", args: "analyze --format github", files: map[string]string{"src/Shop.php": "<?php\n(new DateTime())->nope();\n"}, exit: 1, out: "::error file=src/Shop.php,line=2,endLine=2,col=1,title=non-existent-method::method DateTime::nope() does not exist\n"},
+		{name: "annotations", args: "analyze --format github", files: map[string]string{"src/Shop.php": wrong}, exit: 1, out: "::error file=src/Shop.php,line=2,endLine=2,col=1,title=non-existent-method::method DateTime::nope() does not exist\n"},
 		{name: "a level", args: "analyze --level 0", files: map[string]string{"src/Shop.php": "<?php\nfunction f(int $a): string { return $a; }\n"}, err: "nothing found"},
+		{name: "rules of the project only", args: "analyze", files: map[string]string{"phpstan.neon": ownRules, "src/Shop.php": wrong}, out: "", err: "choose a level"},
+		{name: "a level over rules of the project only", args: "analyze --level 5", files: map[string]string{"phpstan.neon": ownRules, "src/Shop.php": wrong}, exit: 1, err: "1 error in 1 file\n"},
 		{name: "no such level", args: "analyze --level 11", exit: 2, err: "error: no such level: 11 is above 10\n"},
 		{name: "no such format", args: "analyze --format xml", exit: 2, err: "no such format"},
 		{name: "no such command", args: "nope", exit: 2, err: `error: no such command: "nope"` + "\n"},

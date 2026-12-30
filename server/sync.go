@@ -150,7 +150,7 @@ func (s *Server) Opened(p *workspace.Project, now *workspace.Opened, took time.D
 	if now.Unread != nil {
 		s.show(protocol.MessageTypeWarning, fmt.Sprintf("%s: %v", name, now.Unread))
 	}
-	for _, unread := range now.Settings.Unread {
+	for _, unread := range now.Unfollowed() {
 		s.log(protocol.MessageTypeInfo, unread)
 	}
 }

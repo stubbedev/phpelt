@@ -44,17 +44,13 @@ project or in some of its files and directories.`,
 			if err != nil {
 				return err
 			}
-			l, err := a.read(&of)
-			if err != nil {
-				return err
-			}
-			project, err := l.Open()
+			project, err := a.open(&of)
 			if err != nil {
 				return err
 			}
 			paths := wanted(project, in)
 			if len(paths) == 0 {
-				return errNoFiles(l.Root.Dir)
+				return errNoFiles(project.Root.Dir)
 			}
 			changed, err := fixing{project, rules}.all(cmd.Context(), paths)
 			if err != nil {
