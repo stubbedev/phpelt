@@ -1,0 +1,5 @@
+{
+    "require": {"php": "^8.4"},
+    "autoload": {"psr-4": {"Shop\\": "src/"}, "files": ["src/helpers.php"]},
+    "autoload-dev": {"psr-4": {"Shop\\Tests\\": "tests/"}}
+}

@@ -1,0 +1,16 @@
+## Uses
+
+1 member used by 1 other, and 0 uses not known.
+
+### Used (1)
+
+| Member | Change | Lines |
+| --- | --- | --- |
+| `method App\Services\Report::render` | body changed | `app/Services/Report.php:20-23` |
+
+### Used by (1)
+
+| Member | Lines | Depth | Certainty | Uses |
+| --- | --- | --- | --- | --- |
+| `method App\Uses\Receivers::run` | `app/Uses/Receivers.php:13-24` | 1 | certain | line 15: `App\Services\Report::render`, written<br>line 16: `App\Services\Report::render`, written<br>line 17: `App\Services\Report::render`, written<br>line 19: `App\Services\Report::render`, written<br>line 21: `App\Services\Report::render`, written |
+

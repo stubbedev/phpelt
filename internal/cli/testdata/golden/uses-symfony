@@ -1,0 +1,16 @@
+uses of:
+  src/Controller/Status.php:7-10 method App\Controller\Status::index
+used by:
+  config/routes.yaml:1-10 file config/routes.yaml [depth 1, certain]
+    line 1: App\Controller\Status::index, route App\Controller\Status::index, certain
+    line 6: App\Controller\Status::__invoke, route App\Controller\Status::__invoke, certain
+  src/Controller/PostController.php:30-38 method App\Controller\PostController::pay [depth 1, certain]
+    line 37: App\Controller\Status::index, route, certain
+  src/Controller/Status.php:12-15 method App\Controller\Status::__invoke [depth 1, certain]
+    line 14: App\Controller\Status::index, written, certain
+  tests/PostTest.php:9-15 method App\Tests\PostTest::testShow [depth 1, certain]
+    line 13: App\Controller\Status::index, route GET /status/json, certain
+    line 14: App\Controller\PostController::pay, route POST /posts/7/pay, certain
+may be used by, as it is not known what is used there:
+  src/EventListener/Subscriber.php:14 method App\EventListener\Subscriber::getSubscribedEvents may use method App\Controller\Status::index: callable from elsewhere
+1 member used by 4 others, and 1 use not known, in 16 files

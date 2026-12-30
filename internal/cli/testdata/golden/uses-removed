@@ -1,0 +1,20 @@
+## Uses
+
+1 member used by 0 others, and 1 use not known.
+
+### Used (1)
+
+| Member | Change | Lines |
+| --- | --- | --- |
+| `method Shop\Cart::isEmpty` | removed | `src/Cart.php:26-29` |
+
+### Gone, and used before by (1)
+
+| Member | Lines | Depth | Certainty | Uses |
+| --- | --- | --- | --- | --- |
+| `method Shop\Tests\CartTest::testStartsEmpty` | `tests/CartTest.php:9-12` | 1 | certain | line 11: `Shop\Cart::isEmpty`, written |
+
+### Not known what is used (1)
+
+- `src/Printer.php:19` in `method Shop\Printer::call` may use `method Shop\Cart::isEmpty`: computed name
+

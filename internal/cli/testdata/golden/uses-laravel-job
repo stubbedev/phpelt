@@ -1,0 +1,7 @@
+uses of:
+  app/Jobs/SendDigest.php:12-14 method App\Jobs\SendDigest::handle
+used by:
+  app/Uses/Framework.php:13-22 method App\Uses\Framework::run [depth 1, certain]
+    line 17: App\Jobs\SendDigest::handle, job, certain
+    line 18: App\Jobs\SendDigest::handle, job, certain
+1 member used by 1 other, and 0 uses not known, in 30 files

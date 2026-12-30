@@ -16,6 +16,7 @@ go install github.com/stubbedev/phpelt@latest
 | `phpelt analyze [path]...` | report what is wrong, as `text`, `json` or `github` annotations |
 | `phpelt fix [path]...` | fix the issues that have one safe fix, or only those of a `--rule` |
 | `phpelt fmt [path]...` | format as Pint or mago does; `-` is standard input |
+| `phpelt uses [member \| file[:line]]...` | find what uses some code, or what changed, as `text`, `json`, `markdown` or `files` |
 | `phpelt coverage run -- <command>...` | run the tests and write the report of what each of them ran |
 | `phpelt coverage gate <revision>` | tell what a change leaves untested, as `text`, `json` or `markdown` |
 | `phpelt coverage merge <report>...` | make one report of the parts of a parallel run |
@@ -40,6 +41,21 @@ Without a path a command takes the whole project, which begins at the closest
 Coverage reports are those of the PHP extension
 [opcov](https://github.com/stubbedev/opcov), which say of each line, branch and
 loop the tests that ran it.
+
+### What uses it
+
+```sh
+phpelt uses 'App\Cart::total'             # what uses a member
+phpelt uses src/Cart.php:42 --depth 0     # and what uses that in turn, to the end
+phpelt uses --base main -f markdown       # what uses all that changed, for a review
+git diff -U0 | phpelt uses --diff -
+```
+
+A use may be written, implied by PHP, or made by a framework, as a route that runs its
+action, and is `certain`, `possible` or `by name`. A use of which it is not known what it
+is of is listed apart, with the reason. What changed is what git has as different: new
+files too, and with `--head` between two commits that need no checkout. A member that is
+gone is listed with what used it before.
 
 ### Run the tests
 

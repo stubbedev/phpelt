@@ -1,0 +1,174 @@
+package cli_test
+
+import (
+	"flag"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var update = flag.Bool("update", false, "write the expected output again")
+
+// edit is one change of a file: a text in it that becomes another, a new text for all of it, or none.
+type edit struct {
+	path     string
+	from, to string
+	gone     bool
+}
+
+// repository copies a project of testdata into a repository of git with one commit.
+func repository(t *testing.T, name string) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = filepath.Join(dir, "project")
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", name))); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "init", "--quiet")
+	commit(t, dir)
+	return dir
+}
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return string(out)
+}
+
+func commit(t *testing.T, dir string) {
+	t.Helper()
+	git(t, dir, "add", "--all", "--force")
+	git(t, dir, "commit", "--quiet", "--message", "one")
+}
+
+func apply(t *testing.T, dir string, edits ...edit) {
+	t.Helper()
+	for _, e := range edits {
+		path := filepath.Join(dir, filepath.FromSlash(e.path))
+		if e.gone {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		text := e.to
+		if e.from != "" {
+			text = changed(t, read(t, path), e.from, e.to)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// golden compares an output with testdata/golden.
+func golden(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join("testdata", "golden", name)
+	if *update {
+		if err := os.WriteFile(path, []byte(got), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if want := read(t, path); got != want {
+		t.Errorf("%s: got\n%s\nand not\n%s", name, got, want)
+	}
+}
+
+func TestUses(t *testing.T) {
+	vat := edit{path: "src/Vat.php", from: "self::PERCENT, 100", to: "self::PERCENT, 100) + (0"}
+	report := edit{path: "app/Services/Report.php", from: "return '';\n    }\n}\n\nclass Inheriting", to: "return ' ';\n    }\n}\n\nclass Inheriting"}
+	for _, c := range []struct {
+		name, project string
+		edits         []edit
+		args          []string
+	}{
+		{"member", "plain", nil, []string{"Shop\\Cart::total()", "--depth", "0"}},
+		{"line", "plain", nil, []string{"src/Cart.php:20"}},
+		{"file", "plain", nil, []string{"src/Vat.php", "--format", "files"}},
+		{"function", "plain", nil, []string{"Shop\\cents", "--format", "json"}},
+		{"nothing", "plain", nil, nil},
+		{"body", "plain", []edit{vat}, []string{"--depth", "2"}},
+		{"body-below", "plain", []edit{vat}, []string{"--depth", "0", "--path", "tests"}},
+		{"removed", "plain", []edit{{path: "src/Cart.php", from: "    public function isEmpty(): bool\n    {\n        return $this->items === [];\n    }\n"}}, []string{"--format", "markdown"}},
+		{"unknown", "plain", []edit{{path: "README.md", to: "Two shops.\n"}, {path: "src/New.php", to: "<?php\n\nnamespace Shop;\n\nfinal class Fresh\n{\n}\n"}}, nil},
+		{"laravel", "laravel", nil, []string{"App\\Services\\Report::render", "--depth", "2"}},
+		{"laravel-job", "laravel", nil, []string{"App\\Jobs\\SendDigest::handle", "--depth", "0"}},
+		{"laravel-change", "laravel", []edit{report}, []string{"--format", "markdown"}},
+		{"symfony", "symfony", nil, []string{"App\\Controller\\Status::index", "--depth", "0"}},
+		{"symfony-route", "symfony", []edit{{path: "src/Controller/PostController.php", from: "$this->bus->dispatch(new SendInvoice($id));", to: "$this->bus->dispatch(new SendInvoice(1));"}}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := repository(t, c.project)
+			apply(t, dir, c.edits...)
+			exit, out, told := run(dir, "", false, append([]string{"uses"}, c.args...)...)
+			if exit != 0 || told != "" {
+				t.Fatalf("exit %d: %s", exit, told)
+			}
+			golden(t, "uses-"+c.name, out)
+		})
+	}
+}
+
+func TestUsesOfAChange(t *testing.T) {
+	dir := repository(t, "plain")
+	base := strings.TrimSpace(git(t, dir, "rev-parse", "HEAD"))
+	vat := edit{path: "src/Vat.php", from: "* self::PERCENT", to: "* 2 * self::PERCENT"}
+	apply(t, dir, vat)
+	_, want, _ := run(dir, "", false, "uses")
+	if !strings.Contains(want, "method Shop\\Vat::of [body changed]") {
+		t.Fatal(want)
+	}
+	diff := git(t, dir, "diff", "-U0")
+	same := func(name string, stdin string, args ...string) {
+		t.Helper()
+		exit, out, told := run(dir, stdin, false, append([]string{"uses"}, args...)...)
+		if exit != 0 || out != want {
+			t.Errorf("%s: exit %d: %s%s", name, exit, told, out)
+		}
+	}
+	same("a diff", diff, "--diff", "-")
+	same("a diff without prefixes", strings.NewReplacer("a/src", "src", "b/src", "src").Replace(diff), "--diff", "-", "--strip", "0")
+	commit(t, dir)
+	same("a base", "", "--base", base)
+	head := strings.TrimSpace(git(t, dir, "rev-parse", "HEAD"))
+	git(t, dir, "checkout", "--quiet", base)
+	same("a base and a head", "", "--base", base, "--head", head)
+	apply(t, dir, edit{path: "src/Cart.php", gone: true})
+	same("a head beside other files", "", "--base", base, "--head", head)
+	same("a base with no change of its own", "", "--head", head, "--base", base)
+}
+
+func TestUsesOfWhatIsNotThere(t *testing.T) {
+	dir := repository(t, "plain")
+	for _, c := range []struct {
+		args []string
+		told string
+	}{
+		{[]string{"Shop\\Cart::gone"}, "the project has no Shop\\Cart::gone"},
+		{[]string{"src/Cart.php:900"}, "the file has no such line"},
+		{[]string{"src"}, "is a directory"},
+		{[]string{"README.md"}, "is no code of the project itself"},
+		{[]string{"--base", "nowhere"}, "\"nowhere\" is no revision"},
+		{[]string{"--base", "--output=x"}, "\"--output=x\" is no revision"},
+		{[]string{"Shop\\Cart", "--base", "HEAD"}, "not looked for together"},
+		{[]string{"Shop\\Cart", "--format", "xml"}, "no such format"},
+	} {
+		if exit, out, told := run(dir, "", false, append([]string{"uses"}, c.args...)...); exit != 2 || !strings.Contains(told, c.told) {
+			t.Errorf("%v: exit %d: %s%s", c.args, exit, out, told)
+		}
+	}
+}

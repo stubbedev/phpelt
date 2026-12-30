@@ -1,0 +1,5 @@
+uses of:
+  src/New.php:5-7 class Shop\Fresh [added]
+changed, and not known what that does:
+  README.md: it is no PHP, and nothing here reads it
+1 member used by 0 others, and 0 uses not known, in 11 files

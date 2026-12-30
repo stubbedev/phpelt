@@ -1,0 +1,8 @@
+uses of:
+  src/Vat.php:9-12 method Shop\Vat::of [body changed]
+used by:
+  tests/CartTest.php:14-19 method Shop\Tests\CartTest::testAddsVat [depth 2, possible]
+    line 18: Shop\Cart::total, written, certain
+  tests/PrinterTest.php:9-12 method Shop\Tests\PrinterTest::testReceipt [depth 3, possible]
+    line 11: Shop\Printer::receipt, written, certain
+1 member used by 2 others, and 0 uses not known, in 10 files

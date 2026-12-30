@@ -1,0 +1,14 @@
+uses of:
+  src/Vat.php:9-12 method Shop\Vat::of [body changed]
+used by:
+  src/Cart.php:19-24 method Shop\Cart::total [depth 1, possible]
+    line 23: Shop\Vat::of, written, possible
+  src/Printer.php:7-10 method Shop\Printer::receipt [depth 2, possible, not followed]
+    line 9: Shop\Cart::total, written, certain
+  src/Printer.php:12-15 method Shop\Printer::label [depth 2, by name, not followed]
+    line 14: Shop\Cart::total, written, by name
+  tests/CartTest.php:14-19 method Shop\Tests\CartTest::testAddsVat [depth 2, possible, not followed]
+    line 18: Shop\Cart::total, written, certain
+may be used by, as it is not known what is used there:
+  src/Printer.php:19 method Shop\Printer::call may use method Shop\Vat::of: computed name
+1 member used by 4 others, and 1 use not known, in 10 files

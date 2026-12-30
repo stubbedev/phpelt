@@ -1,0 +1,8 @@
+uses of:
+  src/Controller/PostController.php:30-38 method App\Controller\PostController::pay [body changed]
+used by:
+  tests/PostTest.php:9-15 method App\Tests\PostTest::testShow [depth 1, certain, not followed]
+    line 14: App\Controller\PostController::pay, route POST /posts/7/pay, certain
+may be used by, as it is not known what is used there:
+  src/EventListener/Subscriber.php:14 method App\EventListener\Subscriber::getSubscribedEvents may use method App\Controller\PostController::pay: callable from elsewhere
+1 member used by 1 other, and 1 use not known, in 16 files

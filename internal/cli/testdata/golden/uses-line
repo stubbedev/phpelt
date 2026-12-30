@@ -1,0 +1,12 @@
+uses of:
+  src/Cart.php:19-24 method Shop\Cart::total
+used by:
+  src/Printer.php:7-10 method Shop\Printer::receipt [depth 1, certain, not followed]
+    line 9: Shop\Cart::total, written, certain
+  src/Printer.php:12-15 method Shop\Printer::label [depth 1, by name, not followed]
+    line 14: Shop\Cart::total, written, by name
+  tests/CartTest.php:14-19 method Shop\Tests\CartTest::testAddsVat [depth 1, certain, not followed]
+    line 18: Shop\Cart::total, written, certain
+may be used by, as it is not known what is used there:
+  src/Printer.php:19 method Shop\Printer::call may use method Shop\Cart::total: computed name
+1 member used by 3 others, and 1 use not known, in 10 files
