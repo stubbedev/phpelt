@@ -2,3 +2,5 @@
 *.test
 /.direnv
 /bin/
+/go.work
+/go.work.sum

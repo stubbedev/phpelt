@@ -1,0 +1,283 @@
+// Package workspace keeps the projects open that a client works in.
+package workspace
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"sync"
+
+	"github.com/stubbedev/phpkit/composer"
+	"github.com/stubbedev/phpkit/hostfs"
+	"github.com/stubbedev/phpkit/plugins"
+	"github.com/stubbedev/phpkit/plugins/all"
+	"github.com/stubbedev/phpkit/project"
+	"github.com/stubbedev/phpkit/session"
+	"github.com/stubbedev/phpkit/token"
+)
+
+// ErrClosed is given to who asks a project that is no longer worked in.
+var ErrClosed = errors.New("the project is closed")
+
+// Project is a folder that is analysed together. Changes are taken at once and applied beside, in
+// their order: who asks waits for those that were there before.
+type Project struct {
+	Dir  string
+	host composer.Host
+	hear Listener
+
+	lock    sync.Mutex
+	moved   chan struct{}
+	set     map[string]string
+	removed map[string]bool
+	reopen  bool
+	closed  bool
+	options Options
+	taken   uint64
+	applied uint64
+	opened  *Opened
+	failed  error
+	// turns count for each file how often something else may have been found in it.
+	turns map[string]uint64
+	all   uint64
+}
+
+// Opened is a project that was read.
+type Opened struct {
+	*session.Session
+	Autoload *composer.Autoload
+	Options  Options
+	Version  token.Version
+}
+
+// Listener is told what happens to projects. It must not block.
+type Listener interface {
+	Opening(p *Project)
+	// Opened has an error when the project could not be read.
+	Opened(p *Project, err error)
+	// Changed has the analysed files in which something else than before may be found.
+	// All is set after the project was read anew.
+	Changed(p *Project, files []string, all bool)
+	Failed(p *Project, err error)
+}
+
+func newProject(host composer.Host, dir string, options Options, hear Listener) *Project {
+	p := &Project{
+		Dir: dir, host: host, hear: hear, options: options, moved: make(chan struct{}), reopen: true, taken: 1,
+		set: map[string]string{}, removed: map[string]bool{}, turns: map[string]uint64{},
+	}
+	return p
+}
+
+// change notes something to be done. The lock is held.
+func (p *Project) change(note func()) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	note()
+	p.taken++
+	p.wake()
+}
+
+func (p *Project) wake() {
+	close(p.moved)
+	p.moved = make(chan struct{})
+}
+
+func (p *Project) Set(path, src string) {
+	p.change(func() {
+		delete(p.removed, path)
+		p.set[path] = src
+	})
+}
+
+func (p *Project) Remove(path string) {
+	p.change(func() {
+		delete(p.set, path)
+		p.removed[path] = true
+	})
+}
+
+// Reopen reads the project again, with other options. It answers as it was until that is done.
+func (p *Project) Reopen(options Options, sources map[string]string) {
+	p.change(func() {
+		p.options, p.reopen = options, true
+		maps.Copy(p.set, sources)
+	})
+}
+
+func (p *Project) close() { p.change(func() { p.closed = true }) }
+
+// Taken numbers the changes so far, for At.
+func (p *Project) Taken() uint64 {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	return p.taken
+}
+
+// Applied numbers the changes that are in what At gives now.
+func (p *Project) Applied() uint64 {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	return p.applied
+}
+
+// At gives the project with at least the changes up to a number, and that of those it has.
+func (p *Project) At(ctx context.Context, taken uint64) (*Opened, uint64, error) {
+	for {
+		p.lock.Lock()
+		opened, failed, closed, applied, moved := p.opened, p.failed, p.closed, p.applied, p.moved
+		p.lock.Unlock()
+		switch {
+		case closed:
+			return nil, 0, fmt.Errorf("%s: %w", p.Dir, ErrClosed)
+		case applied >= taken && opened != nil:
+			return opened, applied, nil
+		case applied >= taken && failed != nil:
+			return nil, 0, failed
+		}
+		select {
+		case <-moved:
+		case <-ctx.Done():
+			return nil, 0, context.Cause(ctx)
+		}
+	}
+}
+
+// Turn numbers what is found in a file: it is the same as long as nothing else can be found.
+func (p *Project) Turn(path string) uint64 {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	return p.all + p.turns[path]
+}
+
+type work struct {
+	set     map[string]string
+	remove  []string
+	reopen  bool
+	options Options
+	taken   uint64
+}
+
+func (p *Project) next(ctx context.Context) (work, bool) {
+	for {
+		p.lock.Lock()
+		if p.closed {
+			p.lock.Unlock()
+			return work{}, false
+		}
+		if p.applied < p.taken {
+			w := work{p.set, slices.Sorted(maps.Keys(p.removed)), p.reopen, p.options, p.taken}
+			p.set, p.removed, p.reopen = map[string]string{}, map[string]bool{}, false
+			p.lock.Unlock()
+			return w, true
+		}
+		moved := p.moved
+		p.lock.Unlock()
+		select {
+		case <-moved:
+		case <-ctx.Done():
+			return work{}, false
+		}
+	}
+}
+
+// run applies what is noted until the project is closed.
+func (p *Project) run(ctx context.Context) {
+	for {
+		w, ok := p.next(ctx)
+		if !ok {
+			return
+		}
+		p.apply(w)
+	}
+}
+
+func (p *Project) apply(w work) {
+	p.lock.Lock()
+	opened, failed := p.opened, p.failed
+	p.lock.Unlock()
+	if w.reopen {
+		p.hear.Opening(p)
+		next, err := open(p.host, p.Dir, w.options)
+		p.hear.Opened(p, err)
+		if err == nil {
+			opened, failed = next, nil
+		} else {
+			failed = err
+		}
+	}
+	var changed []string
+	if opened != nil {
+		var err error
+		if changed, err = opened.update(w); err != nil {
+			p.hear.Failed(p, err)
+		}
+	}
+	p.lock.Lock()
+	p.opened, p.failed, p.applied = opened, failed, w.taken
+	if w.reopen {
+		p.all++
+	}
+	for _, path := range changed {
+		p.turns[path]++
+	}
+	p.wake()
+	p.lock.Unlock()
+	if w.reopen && opened != nil {
+		changed = opened.Files()
+	}
+	p.hear.Changed(p, changed, w.reopen && opened != nil)
+}
+
+func (o *Opened) update(w work) ([]string, error) {
+	if len(w.set)+len(w.remove) == 0 {
+		return nil, nil
+	}
+	sources := make([]plugins.Source, 0, len(w.set))
+	for _, path := range slices.Sorted(maps.Keys(w.set)) {
+		physical := o.Autoload.Physical(path)
+		if was, err := o.Source(physical); err != nil || was != w.set[path] {
+			sources = append(sources, plugins.Source{Path: physical, Src: w.set[path]})
+		}
+	}
+	for i, path := range w.remove {
+		w.remove[i] = o.Autoload.Physical(path)
+	}
+	change, err := o.Update(sources, w.remove)
+	return change.Files, err
+}
+
+func open(host composer.Host, dir string, options Options) (*Opened, error) {
+	autoload, err := composer.Load(host, dir)
+	if err != nil {
+		return nil, err
+	}
+	version, err := options.version(host, autoload.Layout())
+	if err != nil {
+		return nil, err
+	}
+	s, err := session.Open(project.Root{Host: host, Dir: dir, Version: version}, options.config(), all.Plugins()...)
+	if err != nil {
+		return nil, err
+	}
+	return &Opened{Session: s, Autoload: autoload, Options: options, Version: version}, nil
+}
+
+// Ours tells whether a file is of the project itself and not of a dependency.
+func (o *Opened) Ours(path string) bool { return !o.Autoload.Vendored(path) }
+
+// ReadFile gives the source of a file as the project has it, or as it is on disk.
+func (o *Opened) ReadFile(path string) (string, error) {
+	if src, err := o.Source(path); err == nil {
+		return src, nil
+	}
+	return hostfs.ReadString(hostfs.OS(), path)
+}
+
+func under(dir, path string) bool {
+	_, below := hostfs.Within(dir, path)
+	return below || filepath.Clean(dir) == filepath.Clean(path)
+}

@@ -1,0 +1,231 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"sync"
+
+	"github.com/stubbedev/phpkit/analyzer"
+	"github.com/stubbedev/phpkit/ast"
+
+	"github.com/stubbedev/phpls/document"
+	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpls/workspace"
+)
+
+const (
+	rulesPage = "https://github.com/stubbedev/phpkit/blob/main/docs/rules.md"
+	// partOfWorkspace is how many files are sent in one part of the reports of a workspace.
+	partOfWorkspace = 64
+)
+
+var severities = [...]protocol.DiagnosticSeverity{
+	analyzer.Info: protocol.DiagnosticSeverityInformation, analyzer.Warning: protocol.DiagnosticSeverityWarning, analyzer.Error: protocol.DiagnosticSeverityError,
+}
+
+var tags = func() map[analyzer.Code][]protocol.DiagnosticTag {
+	of := map[analyzer.Code][]protocol.DiagnosticTag{}
+	for _, c := range []analyzer.Code{analyzer.DeprecatedUsage, analyzer.DeprecatedSyntax, analyzer.LaterDeprecated} {
+		of[c] = []protocol.DiagnosticTag{protocol.DiagnosticTagDeprecated}
+	}
+	for _, c := range []analyzer.Code{
+		analyzer.UnreachableCode, analyzer.UnusedVariable, analyzer.UnusedParameter, analyzer.UnusedPragma, analyzer.UnusedAssignment,
+		analyzer.OverwrittenAssignment, analyzer.UnusedExpression, analyzer.UnusedAssignmentFlow, analyzer.UnreadVariable,
+		analyzer.RedundantAssignment, analyzer.UnusedStep, analyzer.UnusedStepFlow, analyzer.UnusedForeachValue, analyzer.UnusedForeachValueFlow,
+		analyzer.UnusedForeachKey, analyzer.UnusedForeachKeyFlow, analyzer.UnusedCaughtFlow, analyzer.UnusedArrayItem, analyzer.UnusedArrayItemFlow,
+		analyzer.UnusedLabel, analyzer.UselessCast, analyzer.UnusedMethod, analyzer.UnusedClassConstant, analyzer.UnusedConstructor,
+		analyzer.UnusedLocalParameter, analyzer.UnusedLocalParameterFlow, analyzer.UnusedConstructorParameter, analyzer.UnusedConstructorParameterFlow,
+		analyzer.UnusedClosureUse, analyzer.UnusedClosureUseFlow, analyzer.UnusedClosureParameter, analyzer.UnnecessaryNullsafe,
+		analyzer.UnnecessaryVarAnnotation, analyzer.UnnecessaryCoalesce, analyzer.DeadCatch,
+	} {
+		of[c] = []protocol.DiagnosticTag{protocol.DiagnosticTagUnnecessary}
+	}
+	return of
+}()
+
+func diagnosticOf(text document.Text, issue analyzer.Issue) protocol.Diagnostic {
+	return protocol.Diagnostic{
+		Range: text.Range(issue.Focus()), Severity: severities[issue.Severity], Code: protocol.String(issue.Code.String()),
+		CodeDescription: &protocol.CodeDescription{Href: rulesPage}, Source: name,
+		Message: protocol.String(issue.Message()), Tags: tags[issue.Code],
+	}
+}
+
+// diagnostics gives what is wrong in the file: what PHP does not parse, and else what the analyzer finds.
+func (p *place) diagnostics() ([]protocol.Diagnostic, error) {
+	if !p.Ours(p.path) {
+		return []protocol.Diagnostic{}, nil
+	}
+	seen, err := p.inspect()
+	if err != nil {
+		return nil, err
+	}
+	return reported(p.Text, seen.Tree, seen.Issues()), nil
+}
+
+// reported gives the reports of a file for what PHP does not parse and what the analyzer finds.
+func reported(text document.Text, tree *ast.File, issues []analyzer.Issue) []protocol.Diagnostic {
+	found := make([]protocol.Diagnostic, 0, len(tree.Errors)+len(tree.Warnings)+len(issues))
+	for _, e := range tree.Errors {
+		found = append(found, syntaxError(text, e, protocol.DiagnosticSeverityError))
+	}
+	for _, e := range tree.Warnings {
+		found = append(found, syntaxError(text, e, protocol.DiagnosticSeverityWarning))
+	}
+	for _, issue := range issues {
+		found = append(found, diagnosticOf(text, issue))
+	}
+	return found
+}
+
+func syntaxError(text document.Text, e ast.Error, severity protocol.DiagnosticSeverity) protocol.Diagnostic {
+	return protocol.Diagnostic{Range: text.Range(e.Span), Severity: severity, Source: name, Message: protocol.String(e.Message)}
+}
+
+func resultID(turn uint64) string { return strconv.FormatUint(turn, 10) }
+
+func diagnose(ctx context.Context, c *call, params protocol.DocumentDiagnosticParams) (protocol.DocumentDiagnosticReport, error) {
+	p, err := c.at(ctx, params.TextDocument.URI)
+	if err != nil {
+		return nil, err
+	}
+	id := resultID(p.project.Turn(p.path))
+	if id == params.PreviousResultID {
+		return &protocol.RelatedUnchangedDocumentDiagnosticReport{ResultID: id}, nil
+	}
+	found, err := p.diagnostics()
+	if err != nil {
+		return nil, err
+	}
+	return &protocol.RelatedFullDocumentDiagnosticReport{ResultID: id, Items: found}, nil
+}
+
+func diagnoseWorkspace(ctx context.Context, c *call, params protocol.WorkspaceDiagnosticParams) (protocol.WorkspaceDiagnosticReport, error) {
+	report := protocol.WorkspaceDiagnosticReport{Items: []protocol.WorkspaceDocumentDiagnosticReport{}}
+	before := make(map[protocol.DocumentURI]string, len(params.PreviousResultIds))
+	for _, id := range params.PreviousResultIds {
+		before[id.URI] = id.Value
+	}
+	show := progress{c.Server, params.WorkDoneToken, params.PartialResultToken}
+	show.begin("Analysing the workspace")
+	defer show.end()
+	send := func(least int) {
+		if len(report.Items) >= least && show.part(report) {
+			report.Items = []protocol.WorkspaceDocumentDiagnosticReport{}
+		}
+	}
+	for _, project := range c.work.Projects() {
+		v, err := c.view(ctx, project)
+		if err != nil {
+			return report, err
+		}
+		turns := map[string]string{}
+		changed := false
+		for _, path := range v.Files() {
+			turns[path] = resultID(project.Turn(path))
+			changed = changed || before[v.uri(path)] != turns[path]
+		}
+		if !changed {
+			for path, id := range turns {
+				report.Items = append(report.Items, &protocol.WorkspaceUnchangedDocumentDiagnosticReport{URI: v.uri(path), Version: v.version(path), ResultID: id})
+			}
+			continue
+		}
+		err = v.Check(ctx, func(path, src string, issues []analyzer.Issue) {
+			if !v.Ours(path) {
+				return
+			}
+			_, tree, err := v.Tree(path)
+			if err != nil {
+				return
+			}
+			items := reported(document.NewText(src, c.client.encoding), tree, issues)
+			report.Items = append(report.Items, &protocol.WorkspaceFullDocumentDiagnosticReport{URI: v.uri(path), Version: v.version(path), ResultID: turns[path], Items: items})
+			send(partOfWorkspace)
+		})
+		if err != nil {
+			return report, err
+		}
+	}
+	send(1)
+	return report, nil
+}
+
+// version gives that of an open document.
+func (v *view) version(path string) *int32 {
+	if d, ok := v.byPath[path]; ok {
+		return &d.Version
+	}
+	return nil
+}
+
+// reporter sends the reports of open documents to a client that does not ask for them.
+type reporter struct {
+	lock    sync.Mutex
+	pending map[*workspace.Project]map[string]bool
+}
+
+func (r *reporter) changed(s *Server, p *workspace.Project, files []string) {
+	if s.client.pulls() || len(files) == 0 {
+		return
+	}
+	r.lock.Lock()
+	defer r.lock.Unlock()
+	waiting, running := r.pending[p]
+	if waiting == nil {
+		waiting = map[string]bool{}
+	}
+	for _, path := range files {
+		waiting[path] = true
+	}
+	if r.pending == nil {
+		r.pending = map[*workspace.Project]map[string]bool{}
+	}
+	r.pending[p] = waiting
+	if !running {
+		s.aside(func(ctx context.Context) { r.run(ctx, s, p) })
+	}
+}
+
+func (r *reporter) run(ctx context.Context, s *Server, p *workspace.Project) {
+	for {
+		v, err := s.call().view(ctx, p)
+		r.lock.Lock()
+		waiting := r.pending[p]
+		var next string
+		for path := range waiting {
+			if err == nil && v.byPath[path] != nil && (next == "" || path < next) {
+				next = path
+			}
+		}
+		if next == "" {
+			delete(r.pending, p)
+			r.lock.Unlock()
+			return
+		}
+		delete(waiting, next)
+		r.lock.Unlock()
+		r.publish(s, v, next)
+	}
+}
+
+func (r *reporter) publish(s *Server, v *view, path string) {
+	d := v.byPath[path]
+	at := &place{view: v, Text: d.Text, path: path, uri: d.URI}
+	found, err := at.diagnostics()
+	if err != nil {
+		if coded(err) == nil || v.stable() == nil {
+			s.log(protocol.MessageTypeError, fmt.Sprintf("%s: %v", path, err))
+		}
+		return
+	}
+	notify(s, protocol.PublishDiagnosticsNotification, protocol.PublishDiagnosticsParams{URI: d.URI, Version: d.Version, Diagnostics: found})
+}
+
+// clear takes the reports of a document away that is closed.
+func (r *reporter) clear(s *Server, uri protocol.DocumentURI) {
+	if !s.client.pulls() {
+		notify(s, protocol.PublishDiagnosticsNotification, protocol.PublishDiagnosticsParams{URI: uri, Diagnostics: []protocol.Diagnostic{}})
+	}
+}
