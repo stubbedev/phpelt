@@ -36,7 +36,7 @@ func TestQuickFixes(t *testing.T) {
 func TestActionsOfTheKindsAskedFor(t *testing.T) {
 	e := edit(t, changing(), shopFiles())
 	at := e.spot("src/here.php", "<?php\nnamespace App;\nnew Bo|ok(1);\n")
-	for kind, want := range map[protocol.CodeActionKind]bool{protocol.CodeActionKindQuickFix: true, protocol.CodeActionKindSource: false} {
+	for kind, want := range map[protocol.CodeActionKind]bool{protocol.CodeActionKindQuickFix: true, protocol.CodeActionKindSource: true, protocol.CodeActionKindRefactorExtract: false} {
 		found := request(e, protocol.CodeActionRequest, protocol.CodeActionParams{TextDocument: at.TextDocument, Range: protocol.Range{Start: at.Position, End: at.Position}, Context: protocol.CodeActionContext{Only: []protocol.CodeActionKind{kind}}})
 		if len(found) > 0 != want {
 			t.Errorf("%s: %d", kind, len(found))
@@ -124,4 +124,24 @@ func TestSuppressing(t *testing.T) {
 		}
 	}
 	t.Error("no action writes a comment")
+}
+
+func TestFixingAll(t *testing.T) {
+	e := edit(t, changing(), shopFiles())
+	at := e.spot("src/here.php", "<?php\nnamespace App;\nfunction f(int $a = null, string $b = null): void {}|\n")
+	if got := e.acted(at, "Fix all that has one safe fix")["src/here.php"]; !strings.Contains(got, "f(?int $a = null, ?string $b = null)") {
+		t.Error(got)
+	}
+}
+
+// TestFixingAnotherFile has a method written into the class that lacks it.
+func TestFixingAnotherFile(t *testing.T) {
+	e := edit(t, changing(), shopFiles())
+	at := e.spot("src/here.php", "<?php\nnamespace App;\n(new Other())->mis|sing(1);\n")
+	for _, one := range request(e, protocol.CodeActionRequest, protocol.CodeActionParams{TextDocument: at.TextDocument, Range: protocol.Range{Start: at.Position, End: at.Position}}) {
+		if a := one.(*protocol.CodeAction); strings.Contains(e.after(a.Edit)["src/Other.php"], "function missing(int ") {
+			return
+		}
+	}
+	t.Error("no action writes the method into the other file")
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/stubbedev/phpls/protocol"
 )
 
-var actionKinds = []protocol.CodeActionKind{protocol.CodeActionKindQuickFix, protocol.CodeActionKindRefactor}
+var actionKinds = []protocol.CodeActionKind{protocol.CodeActionKindQuickFix, protocol.CodeActionKindRefactor, protocol.CodeActionKindSourceOrganizeImports, protocol.CodeActionKindSourceFixAll}
 
 // styleTriggers end what is formatted while it is typed.
 var styleTriggers = []string{"}", ";"}

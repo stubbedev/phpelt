@@ -118,13 +118,18 @@ func (v *view) pint() (pint.Config, error) {
 	return cfg, nil
 }
 
-func (p *place) formatted() (string, error) {
+// formattedAs formats a text as the document that it is to become.
+func (p *place) formattedAs(src string) (string, error) {
 	tool, err := p.formatter()
 	if err != nil || tool == nil {
-		return p.alone.Src, err
+		return src, err
 	}
-	after, err := tool(p.path, p.alone.Src)
-	if err != nil || !p.cell {
+	return tool(p.path, src)
+}
+
+func (p *place) formatted() (string, error) {
+	after, err := p.formattedAs(p.alone.Src)
+	if err != nil || !p.cell || after == p.alone.Src {
 		return after, err
 	}
 	// A cell is no file, so that nothing is wanted around it.

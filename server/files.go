@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/phpkit/codex"
+	"github.com/stubbedev/phpkit/format"
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/refactor"
 	"github.com/stubbedev/phpkit/session"
@@ -19,14 +20,34 @@ import (
 func willSave(*Server, protocol.WillSaveTextDocumentParams) error { return nil }
 
 func beforeSave(ctx context.Context, c *call, params protocol.WillSaveTextDocumentParams) ([]protocol.TextEdit, error) {
-	if !c.settings.OnSave.Format || params.Reason != protocol.TextDocumentSaveReasonManual {
+	on := c.settings.OnSave
+	if !on.Format && !on.OrganizeImports || params.Reason != protocol.TextDocumentSaveReasonManual {
 		return []protocol.TextEdit{}, nil
 	}
 	p, err := c.at(ctx, params.TextDocument.URI)
 	if err != nil {
 		return nil, err
 	}
-	return p.format()
+	if _, tree, err := p.Tree(p.path); err != nil || !tree.Clean() {
+		return []protocol.TextEdit{}, err
+	}
+	if !on.OrganizeImports || p.cell || !p.Ours(p.path) {
+		return p.format()
+	}
+	edits, err := p.organized()
+	if err != nil {
+		return nil, err
+	}
+	after, err := edits.Apply(p.Src)
+	if err != nil {
+		return nil, err
+	}
+	if on.Format {
+		if after, err = p.formattedAs(after); err != nil {
+			return nil, err
+		}
+	}
+	return p.Edits(format.Edits(p.Src, after))
 }
 
 // phpFiles are the files and folders whose changes the client tells of before they are made.

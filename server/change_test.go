@@ -146,3 +146,39 @@ func TestContentOfWhatPHPDeclares(t *testing.T) {
 		t.Error(got, text)
 	}
 }
+
+func TestOrganizingImports(t *testing.T) {
+	const src = "<?php\nnamespace App;\nuse Shop\\Priced;\nuse Shop\\Unused;\nuse Shop\\Book;\nfunction f(Book $b,Priced $p): void {}\n"
+	const sorted = "use Shop\\Book;\nuse Shop\\Priced;\nfunction f(Book $b,Priced $p)"
+	e := edit(t, changing(), shopFiles())
+	at := e.spot("src/here.php", src+"|")
+	if got := e.acted(at, "Organize imports")["src/here.php"]; !strings.Contains(got, sorted) {
+		t.Error(got)
+	}
+	set := func(settings string) {
+		e.configure(settings)
+		say(e, protocol.DidChangeConfigurationNotification, protocol.DidChangeConfigurationParams{})
+	}
+	save := func() string {
+		return e.apply("src/here.php", request(e, protocol.WillSaveTextDocumentWaitUntilRequest, protocol.WillSaveTextDocumentParams{TextDocument: at.TextDocument, Reason: protocol.TextDocumentSaveReasonManual}))
+	}
+	for settings, want := range map[string]string{
+		`{"formatter": "none", "onSave": {"organizeImports": true}}`:                 sorted,
+		`{"formatter": "pint", "onSave": {"format": true, "organizeImports": true}}`: "use Shop\\Book;\nuse Shop\\Priced;\n\nfunction f(Book $b, Priced $p)",
+	} {
+		set(settings)
+		got := ""
+		for range 100 {
+			if got = save(); strings.Contains(got, want) {
+				break
+			}
+		}
+		if !strings.Contains(got, want) {
+			t.Errorf("%s: %s", settings, got)
+		}
+	}
+	e.open("src/broken.php", strings.Replace(src, "{}", "{", 1))
+	if edits := request(e, protocol.WillSaveTextDocumentWaitUntilRequest, protocol.WillSaveTextDocumentParams{TextDocument: e.id("src/broken.php"), Reason: protocol.TextDocumentSaveReasonManual}); len(edits) > 0 {
+		t.Errorf("%+v", edits)
+	}
+}

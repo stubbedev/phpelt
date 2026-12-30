@@ -74,6 +74,17 @@ func (p *place) actions(span ast.Span, only []protocol.CodeActionKind) (found []
 			return nil, err
 		}
 	}
+	if wants(only, protocol.CodeActionKindSourceOrganizeImports) {
+		edits, err := p.organized()
+		if err != nil {
+			return nil, err
+		}
+		found = p.whole(found, protocol.CodeActionKindSourceOrganizeImports, "Organize imports", edits)
+	}
+	if wants(only, protocol.CodeActionKindSourceFixAll) {
+		known := func(issue analyzer.Issue) bool { return len(p.Issues(p.path, []analyzer.Issue{issue})) > 0 }
+		found = p.whole(found, protocol.CodeActionKindSourceFixAll, "Fix all that has one safe fix", fixes.All(p.Session, p.path, seen, known))
+	}
 	if !wants(only, protocol.CodeActionKindRefactor) && !slices.ContainsFunc(only, refactors) {
 		return found, nil
 	}
@@ -85,6 +96,24 @@ func (p *place) actions(span ast.Span, only []protocol.CodeActionKind) (found []
 	return found, nil
 }
 
+// whole adds an action for the whole file if it has something to do.
+func (p *place) whole(found []action, kind protocol.CodeActionKind, title string, edits ast.TextEdits) []action {
+	if len(edits) == 0 {
+		return found
+	}
+	return append(found, action{kind: kind, title: title, todo: changes{edits: map[string]ast.TextEdits{p.path: edits}}})
+}
+
+// organized gives the edits that sort the use statements and leave out the unused, of which there
+// are none in code that PHP does not parse.
+func (p *place) organized() (ast.TextEdits, error) {
+	seen, err := p.inspect()
+	if err != nil || !seen.Tree.Clean() {
+		return nil, err
+	}
+	return refactor.OrganizeImports(p.path, seen)
+}
+
 func (p *place) quickFixes(seen session.Inspection, span ast.Span) (found []action, err error) {
 	for _, issue := range p.Issues(p.path, seen.Issues()) {
 		if at := issue.Focus(); at.End < span.Start || span.End < at.Start {
@@ -93,8 +122,8 @@ func (p *place) quickFixes(seen session.Inspection, span ast.Span) (found []acti
 		fixed := fixes.For(p.Session, p.path, seen, issue)
 		for _, fix := range fixed {
 			found = append(found, action{
-				kind: protocol.CodeActionKindQuickFix, title: fix.Title, issue: &issue, preferred: len(fixed) == 1,
-				todo: changes{edits: map[string]ast.TextEdits{p.path: fix.Edits}},
+				kind: protocol.CodeActionKindQuickFix, title: fix.Title, issue: &issue, preferred: len(fixed) == 1 && !fix.Unfinished,
+				todo: changes{edits: map[string]ast.TextEdits{fix.Path: fix.Edits}},
 			})
 		}
 		if fix, ok := fixes.Suppress(seen, issue); ok {
@@ -218,7 +247,7 @@ func completeInline(ctx context.Context, c *call, params protocol.InlineCompleti
 	offset := p.Offset(params.Position)
 	for _, issue := range seen.Issues() {
 		for _, fix := range fixes.For(p.Session, p.path, seen, issue) {
-			if text, ok := continues(p.Src, offset, fix.Edits); ok {
+			if text, ok := continues(p.Src, offset, fix.Edits); ok && fix.Path == p.path {
 				out.Items = append(out.Items, protocol.InlineCompletionItem{InsertText: protocol.String(text), Range: &protocol.Range{Start: params.Position, End: params.Position}})
 			}
 		}
