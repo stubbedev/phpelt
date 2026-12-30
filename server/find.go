@@ -35,13 +35,9 @@ func (v *view) places() places { return places{v, map[string][]part{}} }
 
 // in gives the part of a file that has a span.
 func (p places) in(path string, span ast.Span) (part, error) {
-	parts, ok := p.texts[path]
-	if !ok {
-		var err error
-		if parts, err = p.parts(path); err != nil {
-			return part{}, err
-		}
-		p.texts[path] = parts
+	parts, err := p.of(path)
+	if err != nil {
+		return part{}, err
 	}
 	for _, one := range parts {
 		if one.Has(span) {
@@ -49,6 +45,31 @@ func (p places) in(path string, span ast.Span) (part, error) {
 		}
 	}
 	return part{}, fmt.Errorf("%s: %w", path, document.ErrOutside)
+}
+
+// taking gives the part of a file that an edit is of, and the edit as one of that.
+func (p places) taking(path string, e ast.TextEdit) (part, ast.TextEdit, error) {
+	parts, err := p.of(path)
+	if err != nil {
+		return part{}, e, err
+	}
+	for _, one := range parts {
+		if taken, ok := one.Taking(e); ok {
+			return one, taken, nil
+		}
+	}
+	return part{}, e, fmt.Errorf("%s: %w", path, document.ErrOutside)
+}
+
+func (p places) of(path string) ([]part, error) {
+	if parts, ok := p.texts[path]; ok {
+		return parts, nil
+	}
+	parts, err := p.parts(path)
+	if err == nil {
+		p.texts[path] = parts
+	}
+	return parts, err
 }
 
 func (p places) location(path string, span ast.Span) (protocol.Location, error) {

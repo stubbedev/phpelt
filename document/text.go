@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
 
@@ -85,6 +86,19 @@ func (t Text) Span(r protocol.Range) ast.Span {
 
 // All is the range of the whole text.
 func (t Text) All() protocol.Range { return t.Range(t.part) }
+
+// Taking gives an edit as one of the text, if it can be. What is written as a line after the last
+// one is written behind that.
+func (t Text) Taking(e ast.TextEdit) (ast.TextEdit, bool) {
+	if t.Has(e.Span) {
+		return e, true
+	}
+	line, whole := strings.CutSuffix(e.Text, "\n")
+	if !whole || e.Span.Start != e.Span.End || e.Span.Start != t.part.End+1 || t.Src[t.part.End] != '\n' {
+		return e, false
+	}
+	return ast.TextEdit{Span: ast.Span{Start: t.part.End, End: t.part.End}, Text: "\n" + line}, true
+}
 
 // Edits gives what a client has to do for some edits of the text.
 func (t Text) Edits(edits ast.TextEdits) ([]protocol.TextEdit, error) {

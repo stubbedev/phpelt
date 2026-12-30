@@ -84,9 +84,11 @@ func complete(ctx context.Context, c *call, params protocol.CompletionParams) (p
 	}
 	of := &completer{place: p, seen: seen, offset: offset, start: start, typed: p.Src[start:offset]}
 	of.replaced = p.Range(ast.Span{Start: start, End: offset})
-	switch {
-	case of.docTags(), of.keys():
-	default:
+	inside, err := of.docblock()
+	if err != nil {
+		return nil, err
+	}
+	if !inside && !of.keys() {
 		if err := of.symbols(); err != nil {
 			return nil, err
 		}
@@ -101,19 +103,27 @@ func (c *completer) add(item protocol.CompletionItem, insert string) {
 	c.items = append(c.items, item)
 }
 
-// docTags offers the tags that a docblock has a meaning for.
-func (c *completer) docTags() bool {
-	inside := false
+// docblock offers what a docblock has a meaning for: its tags, and what a type can name.
+func (c *completer) docblock() (inside bool, err error) {
+	var comment string
 	for doc := range c.seen.Tree.Docs() {
-		inside = inside || doc.Doc.Start < c.offset && c.offset < doc.Doc.End
+		if doc.Doc.Start < c.offset && c.offset < doc.Doc.End {
+			comment, inside = c.Src[doc.Doc.Start:c.offset], true
+		}
 	}
 	if !inside {
-		return false
+		return false, nil
 	}
-	line := c.Src[strings.LastIndexByte(c.Src[:c.offset], '\n')+1 : c.offset]
+	if partial, ok := cursor.DocTypeAt(comment); ok {
+		c.typed, c.start = partial, c.offset-uint32(len(partial))
+		c.replaced = c.Range(ast.Span{Start: c.start, End: c.offset})
+		c.words(phpdoc.TypeWords())
+		return true, c.symbols()
+	}
+	line := comment[strings.LastIndexByte(comment, '\n')+1:]
 	at := strings.LastIndexByte(line, '@')
 	if at < 0 || strings.ContainsAny(line[at:], " \t") {
-		return true
+		return true, nil
 	}
 	c.replaced = c.Range(ast.Span{Start: c.offset - uint32(len(line)-at), End: c.offset})
 	for kind := phpdoc.TagParam; kind <= phpdoc.TagIfThisIs; kind++ {
@@ -121,7 +131,7 @@ func (c *completer) docTags() bool {
 			c.add(protocol.CompletionItem{Label: tag, Kind: protocol.CompletionItemKindKeyword}, tag)
 		}
 	}
-	return true
+	return true, nil
 }
 
 // keys offers the keys that an array is known to have.
@@ -299,7 +309,11 @@ func (c *completer) keywords() {
 	if c.typed == "" || strings.ContainsAny(c.typed, "$\\") || c.before("->") || c.before("::") {
 		return
 	}
-	for _, word := range keywords {
+	c.words(keywords[:])
+}
+
+func (c *completer) words(all []string) {
+	for _, word := range all {
 		if strings.HasPrefix(word, strings.ToLower(c.typed)) {
 			c.add(protocol.CompletionItem{Label: word, Kind: protocol.CompletionItemKindKeyword}, word)
 		}

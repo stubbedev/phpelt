@@ -33,7 +33,7 @@ func (v *view) edit(todo changes) (out *protocol.WorkspaceEdit, complete bool, e
 			return nil, false, err
 		}
 		for _, e := range sorted {
-			in, err := at.in(path, e.Span)
+			in, e, err := at.taking(path, e)
 			if err != nil {
 				return nil, false, err
 			}

@@ -76,6 +76,24 @@ func TestNotebooks(t *testing.T) {
 	}
 }
 
+func TestActionsOfANotebook(t *testing.T) {
+	e := edit(t, changing(), shopFiles())
+	e.openNotebook("use Shop\\Priced;\nuse Shop\\Book;", "function f(Book $b, Priced $p): void {}")
+	for kind, want := range map[protocol.CodeActionKind]int{protocol.CodeActionKindNotebook: 1, protocol.CodeActionKindSourceOrganizeImports: 0} {
+		found := request(e, protocol.CodeActionRequest, protocol.CodeActionParams{TextDocument: protocol.TextDocumentIdentifier{URI: cell("1")}, Context: protocol.CodeActionContext{Only: []protocol.CodeActionKind{kind}}})
+		if len(found) != want {
+			t.Errorf("%s: %d actions, want %d", kind, len(found), want)
+			continue
+		}
+		for _, f := range found {
+			edits := f.(*protocol.CodeAction).Edit.DocumentChanges
+			if at := edits[0].(*protocol.TextDocumentEdit).TextDocument.URI; len(edits) != 1 || at != cell("0") {
+				t.Errorf("%s changes %s", kind, at)
+			}
+		}
+	}
+}
+
 func TestNotebooksChange(t *testing.T) {
 	e := edit(t, changing(), shopFiles())
 	e.openNotebook("$a = 1;", "if(rand(0, $a)) {\n}")

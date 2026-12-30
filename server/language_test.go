@@ -129,6 +129,7 @@ func TestWhereNamesLead(t *testing.T) {
 		{define, "|;", ""},
 		{declare, "$book->pr|ice();", "shop.php:12 price"},
 		{typed, "$bo|ok;", "shop.php:34 Book"},
+		{define, "/** {@see Book::pr|ice()} */ function f() {}", "shop.php:36 price"},
 		{typed, "$x = [Item::make()]; $|x;", "shop.php:34 Book"},
 		{implemented, "$priced->pr|ice();", "shop.php:36 price, shop.php:22 price"},
 		{implemented, "Pri|ced::class;", "shop.php:34 Book, shop.php:15 Item"},
@@ -334,6 +335,17 @@ func TestCompletion(t *testing.T) {
 	got = e.complete("src/free.php", "<?php\nnamespace Free;\n\nnew \\Shop\\Bo|\n", "Book")
 	if want := "<?php\nnamespace Free;\n\nnew \\Shop\\Book\n"; got != want {
 		t.Error(got)
+	}
+	for _, c := range []struct{ typed, label, want string }{
+		{"list<non-empty-str|>", "non-empty-string", "list<non-empty-string>"},
+		{"list<Boo|>", "Book", "list<Book>"},
+	} {
+		of := func(result string) string {
+			return "<?php\nnamespace Shop;\n/**\n * @return " + result + "\n */\nfunction f() {}\n"
+		}
+		if got := e.complete("src/free.php", of(c.typed), c.label); got != of(c.want) {
+			t.Errorf("%s: %s", c.typed, got)
+		}
 	}
 	got = e.complete("src/free.php", "<?php\n/**\n * @para|\n */\nfunction f(int $a) {}\n", "@param")
 	if want := "<?php\n/**\n * @param\n */\nfunction f(int $a) {}\n"; got != want {

@@ -74,16 +74,16 @@ func (p *place) actions(span ast.Span, only []protocol.CodeActionKind) (found []
 			return nil, err
 		}
 	}
-	if wants(only, protocol.CodeActionKindSourceOrganizeImports) {
+	if kind := p.wholeKind(protocol.CodeActionKindSourceOrganizeImports); wants(only, kind) {
 		edits, err := p.organized()
 		if err != nil {
 			return nil, err
 		}
-		found = p.whole(found, protocol.CodeActionKindSourceOrganizeImports, "Organize imports", edits)
+		found = p.whole(found, kind, "Organize imports", edits)
 	}
-	if wants(only, protocol.CodeActionKindSourceFixAll) {
+	if kind := p.wholeKind(protocol.CodeActionKindSourceFixAll); wants(only, kind) {
 		known := func(issue analyzer.Issue) bool { return len(p.Issues(p.path, []analyzer.Issue{issue})) > 0 }
-		found = p.whole(found, protocol.CodeActionKindSourceFixAll, "Fix all that has one safe fix", fixes.All(p.Session, p.path, seen, known))
+		found = p.whole(found, kind, "Fix all that has one safe fix", fixes.All(p.Session, p.path, seen, known))
 	}
 	if !wants(only, protocol.CodeActionKindRefactor) && !slices.ContainsFunc(only, refactors) {
 		return found, nil
@@ -94,6 +94,14 @@ func (p *place) actions(span ast.Span, only []protocol.CodeActionKind) (found []
 		}
 	}
 	return found, nil
+}
+
+// wholeKind gives the kind of an action for the whole file, which in a cell is all of the notebook.
+func (p *place) wholeKind(kind protocol.CodeActionKind) protocol.CodeActionKind {
+	if p.cell {
+		return protocol.CodeActionKindNotebook + "." + kind
+	}
+	return kind
 }
 
 // whole adds an action for the whole file if it has something to do.
