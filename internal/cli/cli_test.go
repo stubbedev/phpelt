@@ -1,0 +1,114 @@
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stubbedev/phpkit/composer"
+
+	"github.com/stubbedev/phpelt/internal/cli"
+	"github.com/stubbedev/phpelt/internal/ui"
+)
+
+const (
+	manifest = `{"require": {"php": "^8.4"}, "autoload": {"psr-4": {"App\\": "src/"}}}`
+	cart     = "<?php\nnamespace App;\nfinal class Cart {\n    public function total(string $a): string\n    {\n        return (string) $a;\n    }\n}\n"
+	fixed    = "<?php\nnamespace App;\nfinal class Cart {\n    public function total(string $a): string\n    {\n        return $a;\n    }\n}\n"
+	pretty   = "<?php\n\nnamespace App;\n\nfinal class Cart\n{\n    public function total(string $a): string\n    {\n        return (string) $a;\n    }\n}\n"
+	clean    = "<?php\n\nnamespace App;\n\nfinal class Shop\n{\n}\n"
+	broken   = "<?php\nfunction (\n"
+)
+
+type sink struct{ *bytes.Buffer }
+
+func (sink) Close() error { return nil }
+
+// project writes files into a directory of their own.
+func project(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["composer.json"] = manifest
+	for name, src := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestCommands(t *testing.T) {
+	for _, tc := range []struct {
+		name, in, args, stdin string
+		files                 map[string]string
+		color                 bool
+		exit                  int
+		// out and err are parts of what is written, and is what a file has then.
+		out, err string
+		is       map[string]string
+	}{
+		{name: "nothing wrong", args: "analyze", files: map[string]string{"src/Shop.php": clean}, err: "nothing found in 1 file\n"},
+		{name: "a method that is not there", args: "analyze", files: map[string]string{"src/Shop.php": "<?php\n(new DateTime())->nope();\n"}, exit: 1, out: "src/Shop.php:2:1: error: method DateTime::nope() does not exist [non-existent-method]\n", err: "1 error in 1 file\n"},
+		{name: "in colour", args: "analyze", color: true, files: map[string]string{"src/Shop.php": "<?php\n(new DateTime())->nope();\n"}, exit: 1, out: "\x1b[1msrc/Shop.php\x1b[0m:2:1: \x1b[1;31merror:\x1b[0m "},
+		{name: "from below", in: "src", args: "analyze .", files: map[string]string{"src/Shop.php": broken, "app.php": broken}, exit: 1, out: "Shop.php:3:1: error: "},
+		{name: "code that does not parse", args: "analyze", files: map[string]string{"src/Shop.php": broken}, exit: 1, out: "[syntax]\n"},
+		{name: "json", args: "analyze --format json", files: map[string]string{"src/Shop.php": clean}, out: "[]\n"},
+		{name: "annotations", args: "analyze --format github", files: map[string]string{"src/Shop.php": "<?php\n(new DateTime())->nope();\n"}, exit: 1, out: "::error file=src/Shop.php,line=2,endLine=2,col=1,title=non-existent-method::method DateTime::nope() does not exist\n"},
+		{name: "a level", args: "analyze --level 0", files: map[string]string{"src/Shop.php": "<?php\nfunction f(int $a): string { return $a; }\n"}, err: "nothing found"},
+		{name: "no such level", args: "analyze --level 11", exit: 2, err: "error: no such level: 11 is above 10\n"},
+		{name: "no such format", args: "analyze --format xml", exit: 2, err: "no such format"},
+		{name: "no such command", args: "nope", exit: 2, err: `error: no such command: "nope"` + "\n"},
+		{name: "no such file", args: "analyze nope.php", exit: 2, err: "nope.php"},
+		{name: "no files", args: "analyze", exit: 2, err: "no PHP files"},
+		{name: "fix", args: "fix --strict", files: map[string]string{"src/Cart.php": cart}, out: "src/Cart.php\n", err: "1 of 1 file fixed\n", is: map[string]string{"src/Cart.php": fixed}},
+		{name: "fixes to make", args: "fix --strict --check", files: map[string]string{"src/Cart.php": cart}, exit: 1, out: "src/Cart.php\n", is: map[string]string{"src/Cart.php": cart}},
+		{name: "fix another rule", args: "fix --strict --rule unused-label", files: map[string]string{"src/Cart.php": cart}, err: "0 of 1 file fixed\n", is: map[string]string{"src/Cart.php": cart}},
+		{name: "a rule without fixes", args: "fix --rule nope", exit: 2, err: `no rule "nope" has fixes`},
+		{name: "format", args: "fmt", files: map[string]string{"src/Cart.php": cart, "vendor/a/a.php": cart, "node_modules/a/a.php": cart}, out: "src/Cart.php\n", err: "1 of 1 file formatted\n", is: map[string]string{"src/Cart.php": pretty, "vendor/a/a.php": cart, "node_modules/a/a.php": cart}},
+		{name: "files to format", args: "fmt --check", files: map[string]string{"src/Cart.php": cart}, exit: 1, out: "src/Cart.php\n", err: "1 of 1 file not formatted\n", is: map[string]string{"src/Cart.php": cart}},
+		{name: "format around broken code", args: "fmt", files: map[string]string{"src/Cart.php": cart, "src/Shop.php": broken}, exit: 2, err: "Shop.php:3:1: ", is: map[string]string{"src/Cart.php": pretty, "src/Shop.php": broken}},
+		{name: "format standard input", args: "fmt - --as src/Cart.php", stdin: cart, out: pretty},
+		{name: "a path for nothing", args: "fmt --as src/Cart.php", exit: 2, err: "--as is for code from standard input"},
+		{name: "two connections", args: "lsp --socket 1 --pipe a", exit: 2, err: "socket"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.files == nil {
+				tc.files = map[string]string{}
+			}
+			dir := project(t, tc.files)
+			var out, err bytes.Buffer
+			got := cli.New(cli.Machine{
+				Stdin: io.NopCloser(strings.NewReader(tc.stdin)), Stdout: sink{&out}, Stderr: &err,
+				Out: ui.NewStyle(tc.color), Err: ui.NewStyle(tc.color),
+				Host: composer.OSHost(), Dir: filepath.Join(dir, tc.in), Version: "test",
+			}).Run(context.Background(), strings.Fields(tc.args))
+			if got != tc.exit || !strings.Contains(out.String(), tc.out) || !strings.Contains(err.String(), tc.err) {
+				t.Errorf("exit %d, want %d\nout:\n%s\nwant:\n%s\nerr:\n%s\nwant:\n%s", got, tc.exit, &out, tc.out, &err, tc.err)
+			}
+			for name, want := range tc.is {
+				path := filepath.Join(dir, filepath.FromSlash(name))
+				src, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(src) != want {
+					t.Errorf("%s is\n%s\nwant:\n%s", name, src, want)
+				}
+				if at, err := os.Stat(path); err != nil || at.Mode().Perm() != 0o640 {
+					t.Errorf("%s has mode %v, %v", name, at.Mode(), err)
+				}
+			}
+		})
+	}
+}

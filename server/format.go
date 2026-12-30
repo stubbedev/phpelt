@@ -3,18 +3,15 @@ package server
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"path/filepath"
 	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
-	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/format"
-	"github.com/stubbedev/phpkit/format/mago"
-	"github.com/stubbedev/phpkit/format/pint"
 	"github.com/stubbedev/phpkit/hostfs"
 
 	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/style"
 )
 
 // OnSave tells what is done to a document before it is saved.
@@ -23,108 +20,27 @@ type OnSave struct {
 	OrganizeImports bool `json:"organizeImports"`
 }
 
-type formatter func(path, src string) (string, error)
-
-func exists(fsys fs.FS, path string) bool {
-	_, err := fs.Stat(fsys, hostfs.Name(path))
-	return err == nil
-}
-
-// style gives the tool that the project uses: that which it has a configuration for, or else
-// Pint, with its rules for PER where the project does not require Pint.
-func (v *view) style() Formatter {
-	if chosen := v.settings.Formatter; chosen != FormatterAuto {
-		return chosen
-	}
-	dir := v.project.Dir
-	if !exists(v.host.FS, filepath.Join(dir, pint.FileName)) {
-		for _, name := range []string{mago.FileName, mago.DistFileName} {
-			for _, kind := range []string{".toml", ".yaml", ".yml", ".json"} {
-				if exists(v.host.FS, filepath.Join(dir, name+kind)) {
-					return FormatterMago
-				}
-			}
-		}
-	}
-	return FormatterPint
-}
-
 // formatter gives what formats a file, or none for a file that the project leaves out.
-func (p *place) formatter() (formatter, error) {
-	dir := p.project.Dir
-	file, inside := hostfs.Within(dir, p.path)
+func (p *place) formatter() (style.Tool, bool, error) {
+	file, inside := hostfs.Within(p.project.Dir, p.path)
 	if !inside || !p.Ours(p.path) {
-		return nil, nil
+		return style.Tool{}, false, nil
 	}
 	file = filepath.ToSlash(file)
 	if p.cell {
 		file += phpExtension
 	}
-	switch p.style() {
-	case FormatterMago:
-		cfg, err := mago.Load(p.host.FS, dir)
-		if err != nil {
-			return nil, err
-		}
-		files, err := cfg.Files()
-		if err != nil || len(cfg.Source.Paths) > 0 && !files.Has(file) {
-			return nil, err
-		}
-		tool := cfg.Formatter()
-		return func(path, src string) (string, error) {
-			out, err := tool.Format(path, src)
-			return out, err
-		}, nil
-	case FormatterPint, FormatterAuto:
-		cfg, err := p.pint()
-		if err != nil {
-			return nil, err
-		}
-		files, err := cfg.Files()
-		if err != nil || !files.Has(file) {
-			return nil, err
-		}
-		tool, err := cfg.Formatter(p.Version)
-		if err != nil {
-			return nil, err
-		}
-		return func(path, src string) (string, error) {
-			out, err := tool.Format(path, src)
-			return out.Source, err
-		}, nil
-	case FormatterNone:
-	}
-	return nil, nil
-}
-
-const pintPackage = "laravel/pint"
-
-func (v *view) pint() (pint.Config, error) {
-	dir := v.project.Dir
-	cfg, err := pint.Load(v.host.FS, dir)
-	if err != nil || exists(v.host.FS, filepath.Join(dir, pint.FileName)) {
-		return cfg, err
-	}
-	installed, err := composer.Installed(v.host.FS, v.Autoload.VendorDir())
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return cfg, err
-	}
-	for _, p := range installed {
-		if p.Name == pintPackage {
-			return cfg, nil
-		}
-	}
-	cfg.Preset = pint.PresetPER
-	return cfg, nil
+	tool, err := style.Load(&p.Layout, p.settings.Formatter)
+	return tool, err == nil && tool.Has(file), err
 }
 
 // formattedAs formats a text as the document that it is to become.
 func (p *place) formattedAs(src string) (string, error) {
-	tool, err := p.formatter()
-	if err != nil || tool == nil {
+	tool, formats, err := p.formatter()
+	if err != nil || !formats {
 		return src, err
 	}
-	return tool(p.path, src)
+	return tool.Format(p.path, src)
 }
 
 func (p *place) formatted() (string, error) {

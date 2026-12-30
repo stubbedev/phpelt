@@ -1,30 +1,56 @@
 # phpelt
 
-A PHP language server that implements every message of the Language Server
-Protocol 3.18. It reads PHP with [phpkit](https://github.com/stubbedev/phpkit)
-and never runs the project's code to answer.
-
-## Run
+Analyzes, fixes and formats PHP in the terminal, and is a language server with
+every message of the Language Server Protocol 3.18. It reads PHP with
+[phpkit](https://github.com/stubbedev/phpkit) and never runs the project's code.
 
 ```sh
 go install github.com/stubbedev/phpelt@latest
-phpelt            # standard input and output
-phpelt -socket 9000
-phpelt -pipe /tmp/phpelt.sock
+```
+
+## Commands
+
+| Command | |
+|---|---|
+| `phpelt analyze [path]...` | report what is wrong, as `text`, `json` or `github` annotations |
+| `phpelt fix [path]...` | fix the issues that have one safe fix, or only those of a `--rule` |
+| `phpelt fmt [path]...` | format as Pint or mago does; `-` is standard input |
+| `phpelt lsp` | run the language server |
+| `phpelt completion <shell>` | write the completions for a shell |
+
+Without a path a command takes the whole project, which begins at the closest
+`composer.json` above. `fix` and `fmt` change nothing with `--check`.
+
+| Exit code | |
+|---|---|
+| 0 | all is well |
+| 1 | something was found, or `--check` has something to change |
+| 2 | the command could not do its work |
+
+What the project says comes from `phpstan.neon` with its baselines, else from
+`psalm.xml`, and the PHP version from there or from `composer.json`. The style
+is that of `pint.json` or `mago.toml`. `NO_COLOR` and `FORCE_COLOR` are obeyed.
+
+## Language server
+
+```sh
+phpelt lsp                 # standard input and output
+phpelt lsp --socket 9000
+phpelt lsp --pipe /tmp/phpelt.sock
 ```
 
 Neovim:
 
 ```lua
 vim.lsp.config("phpelt", {
-  cmd = { "phpelt" },
+  cmd = { "phpelt", "lsp" },
   filetypes = { "php" },
   root_markers = { "composer.json", ".git" },
 })
 vim.lsp.enable("phpelt")
 ```
 
-## Settings
+### Settings
 
 The client gives them as the section `phpelt`, or as `initializationOptions`.
 
@@ -43,10 +69,7 @@ The client gives them as the section `phpelt`, or as `initializationOptions`.
 | `hints.variableTypes` | `false` | the types of variables as well |
 | `telemetry` | `false` | tell the client how long opening a project took |
 
-What the project says comes from `phpstan.neon` with its baselines, else from
-`psalm.xml`, and the PHP version from there or from `composer.json`.
-
-## Commands
+### Editor commands
 
 | Command | |
 |---|---|

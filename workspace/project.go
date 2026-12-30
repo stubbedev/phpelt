@@ -50,9 +50,15 @@ type Project struct {
 	all   uint64
 }
 
-// Opened is a project that was read.
+// Opened is a project that is analysed.
 type Opened struct {
 	*session.Session
+	Layout
+}
+
+// Layout is what a project says of itself: where its code is and how to look at it.
+type Layout struct {
+	Root     project.Root
 	Autoload *composer.Autoload
 	Options  Options
 	Version  token.Version
@@ -260,22 +266,34 @@ func (o *Opened) update(w work) ([]string, error) {
 }
 
 func open(host composer.Host, dir string, options Options) (*Opened, error) {
+	l, err := Read(host, dir, options)
+	if err != nil {
+		return nil, err
+	}
+	return l.Open()
+}
+
+// Read reads the configuration of the project in a directory, and none of its code.
+func Read(host composer.Host, dir string, options Options) (Layout, error) {
 	root := project.Root{Host: host, Dir: dir}
 	autoload, err := root.Autoload()
 	if err != nil {
-		return nil, err
+		return Layout{}, err
 	}
 	set, unread := options.settings(host, dir)
-	version, err := options.version(host, autoload.Layout(), &set)
+	if root.Version, err = options.version(host, autoload.Layout(), &set); err != nil {
+		return Layout{}, err
+	}
+	return Layout{Root: root, Autoload: autoload, Options: options, Version: root.Version, Settings: set, Unread: unread}, nil
+}
+
+// Open reads the code of the project for the analyzer.
+func (l Layout) Open() (*Opened, error) {
+	s, err := session.Open(l.Root, l.Options.config(&l.Settings), all.Plugins()...)
 	if err != nil {
 		return nil, err
 	}
-	root.Version = version
-	s, err := session.Open(root, options.config(&set), all.Plugins()...)
-	if err != nil {
-		return nil, err
-	}
-	return &Opened{Session: s, Autoload: autoload, Options: options, Version: version, Settings: set, Unread: unread}, nil
+	return &Opened{Session: s, Layout: l}, nil
 }
 
 // Issues gives those of what the analyzer finds in a file that the project wants to know of.
@@ -284,8 +302,8 @@ func (o *Opened) Issues(path string, found []analyzer.Issue) []analyzer.Issue {
 }
 
 // Ours tells whether a file is of the project itself, and neither of a dependency nor declared by PHP.
-func (o *Opened) Ours(path string) bool {
-	return !document.Virtual(path) && !o.Autoload.Vendored(path)
+func (l *Layout) Ours(path string) bool {
+	return !document.Virtual(path) && !l.Autoload.Vendored(path)
 }
 
 // ReadFile gives the source of a file as the project has it, or as it is on disk.

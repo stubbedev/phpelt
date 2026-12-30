@@ -52,7 +52,7 @@ type Server struct {
 	reports reporter
 	tokens  progressTokens
 	painted painted
-	style   style
+	style   offeredStyle
 	// mirror and homeless are settled by initialize, the latter for a client that names no folder.
 	mirror   mirror
 	homeless bool

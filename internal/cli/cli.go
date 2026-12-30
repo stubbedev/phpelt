@@ -1,0 +1,134 @@
+// Package cli is the command line of phpelt.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/spf13/cobra"
+	"github.com/stubbedev/phpkit/composer"
+
+	"github.com/stubbedev/phpelt/internal/ui"
+)
+
+const (
+	name = "phpelt"
+
+	exitOK      = 0
+	exitFound   = 1
+	exitFailure = 2
+
+	groupCode   = "code"
+	groupEditor = "editor"
+)
+
+// errFound is what a command gives when it did its work and has something to complain of, which it
+// has told already.
+var errFound = errors.New("something was found")
+
+// Machine is what a command knows of where it runs.
+type Machine struct {
+	Stdin  io.ReadCloser
+	Stdout io.WriteCloser
+	Stderr io.Writer
+	// Out and Err paint what goes to Stdout and Stderr.
+	Out, Err ui.Style
+	Host     composer.Host
+	// Dir is the directory that paths are relative to.
+	Dir string
+	// Cache is a directory for what can be made again, or empty where there is none.
+	Cache   string
+	Version string
+}
+
+// App has what the commands share.
+type App struct {
+	Machine
+	out, err ui.Style
+}
+
+// Main runs the command line of the process and gives its exit code: 0 for all is well, 1 for
+// something was found, and 2 for the command could not do its work.
+func Main(version string) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	at := Machine{
+		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
+		Out: ui.NewStyle(ui.DetectColor(os.Stdout, os.Getenv)), Err: ui.NewStyle(ui.DetectColor(os.Stderr, os.Getenv)),
+		Host: composer.OSHost(), Version: version,
+	}
+	if cache, err := os.UserCacheDir(); err == nil {
+		at.Cache = cache
+	}
+	a := New(at)
+	var err error
+	if a.Dir, err = os.Getwd(); err != nil {
+		a.fail(err)
+		return exitFailure
+	}
+	return a.Run(ctx, os.Args[1:])
+}
+
+// New gives the command line on a machine.
+func New(at Machine) *App { return &App{Machine: at, out: at.Out, err: at.Err} }
+
+// Run runs one command line and gives its exit code.
+func (a *App) Run(ctx context.Context, args []string) int {
+	root := a.root()
+	root.SetArgs(args)
+	switch err := root.ExecuteContext(ctx); {
+	case err == nil:
+		return exitOK
+	case errors.Is(err, errFound):
+		return exitFound
+	default:
+		a.fail(err)
+		return exitFailure
+	}
+}
+
+func (a *App) fail(err error) {
+	fmt.Fprintf(a.Stderr, "%s %v\n", a.err.Paint("error:", ui.Bold, ui.Red), err)
+}
+
+func (a *App) warn(format string, args ...any) {
+	fmt.Fprintf(a.Stderr, "%s %s\n", a.err.Paint("warning:", ui.Bold, ui.Yellow), fmt.Sprintf(format, args...))
+}
+
+func (a *App) root() *cobra.Command {
+	root := &cobra.Command{
+		Use:   name,
+		Short: "Analyze, fix and format PHP, in the terminal and in the editor",
+		Long: `phpelt analyzes, fixes and formats PHP, and is a language server for editors.
+
+It reads the configuration that a project has for PHPStan, Psalm, Pint or mago,
+and never runs the code of the project.
+
+Exit codes:
+  0  all is well
+  1  something was found
+  2  the command could not do its work`,
+		Version:       a.Version,
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return fmt.Errorf("no such command: %q", args[0])
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+	a.installHelp(root)
+	root.SetIn(a.Stdin)
+	root.SetOut(a.Stdout)
+	root.SetErr(a.Stderr)
+	root.AddGroup(&cobra.Group{ID: groupCode, Title: "Code:"}, &cobra.Group{ID: groupEditor, Title: "Editor:"})
+	root.AddCommand(a.analyzeCmd(), a.fixCmd(), a.fmtCmd(), a.lspCmd())
+	return root
+}

@@ -7,6 +7,7 @@ import (
 	"github.com/stubbedev/phpkit/composer"
 
 	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/style"
 )
 
 const (
@@ -59,7 +60,7 @@ func (s *Server) registrations() (wanted []protocol.Registration, err error) {
 
 // style is the formatting that a client can be offered and denied while it runs, so that another
 // server formats when the user wants none of this one.
-type style struct {
+type offeredStyle struct {
 	lock    sync.Mutex
 	offered bool
 }
@@ -77,7 +78,7 @@ func (s *Server) offerStyle(ctx context.Context) {
 	s.style.lock.Lock()
 	defer s.style.lock.Unlock()
 	s.lock.Lock()
-	wanted := s.settings.Formatter != FormatterNone
+	wanted := s.settings.Formatter != style.None
 	s.lock.Unlock()
 	if wanted == s.style.offered {
 		return

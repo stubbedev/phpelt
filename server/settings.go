@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/style"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
@@ -15,7 +16,7 @@ type Settings struct {
 	workspace.Options `json:",inline"`
 	// Formatter names the tool whose style is used. It is that whose configuration the project
 	// has when it is empty.
-	Formatter Formatter `json:"formatter"`
+	Formatter style.Formatter `json:"formatter"`
 	// Telemetry lets the server tell the client how long opening a project took, which is all.
 	Telemetry bool   `json:"telemetry"`
 	Hints     Hints  `json:"hints"`
@@ -27,24 +28,6 @@ func defaults() Settings {
 	return Settings{Hints: Hints{ParameterNames: true, ReturnTypes: true, ParameterTypes: true}}
 }
 
-// Formatter is a tool that has a style.
-type Formatter string
-
-const (
-	FormatterAuto Formatter = ""
-	FormatterPint Formatter = "pint"
-	FormatterMago Formatter = "mago"
-	FormatterNone Formatter = "none"
-)
-
-func (f Formatter) check() error {
-	switch f {
-	case FormatterAuto, FormatterPint, FormatterMago, FormatterNone:
-		return nil
-	}
-	return fmt.Errorf("no such formatter: %q", f)
-}
-
 func readSettings(raw protocol.LSPAny) (Settings, error) {
 	set := defaults()
 	if len(raw) == 0 {
@@ -53,7 +36,7 @@ func readSettings(raw protocol.LSPAny) (Settings, error) {
 	if err := json.Unmarshal(raw, &set, json.RejectUnknownMembers(true)); err != nil {
 		return Settings{}, fmt.Errorf("the settings: %w", err)
 	}
-	if err := set.Formatter.check(); err != nil {
+	if err := set.Formatter.Check(); err != nil {
 		return Settings{}, err
 	}
 	return set, set.Check()
