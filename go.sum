@@ -1,2 +1,12 @@
-github.com/stubbedev/phpkit v0.0.0-20261230131517-3cde209166ec h1:N8RiX2tcmCxGnqCKS2ar4uUz53evmK3lbIF3ZINV9Io=
-github.com/stubbedev/phpkit v0.0.0-20261230131517-3cde209166ec/go.mod h1:rvvfKfecBhlvmfTPevNxDB6w8nYRoeiNqRSRiCk3C38=
+github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
+github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
+github.com/ajitpratap0/GoSQLX v1.19.0 h1:GEif1QAm+AAdYruJL6bq/8XHdiJaTqHNMtCu1SIFHIE=
+github.com/ajitpratap0/GoSQLX v1.19.0/go.mod h1:BMU6fUHK20tfgMY2e975lpELVOpmuQQ5KGDErBMlECs=
+github.com/stubbedev/memory-go v0.10.0 h1:7lySaxWqaTMtVESVrHMCSVoLLRIJFuOHN+ZBdoJNsAI=
+github.com/stubbedev/memory-go v0.10.0/go.mod h1:xFfvhQ09d56u2cwLypPpEZS/iPQcZ3zW1XAUM8lp66Y=
+github.com/stubbedev/phpkit v0.0.0-20261230140927-0c793d79d566 h1:MaVPV08I377+cMY9C6DN3WL30/DAOfhVJfNS7rcJHAg=
+github.com/stubbedev/phpkit v0.0.0-20261230140927-0c793d79d566/go.mod h1:rvvfKfecBhlvmfTPevNxDB6w8nYRoeiNqRSRiCk3C38=
+go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
+go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
+golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
+golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
