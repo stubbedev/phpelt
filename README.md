@@ -18,6 +18,7 @@ go install github.com/stubbedev/phpelt@latest
 | `phpelt fmt [path]...` | format as Pint or mago does; `-` is standard input |
 | `phpelt coverage merge <report>...` | make one report of the parts of a parallel run |
 | `phpelt coverage convert <report>` | write a report as `clover`, `cobertura`, `html` or `lcov` |
+| `phpelt coverage doctor` | tell whether PHP can write reports, or with `--report` whether one is sound |
 | `phpelt lsp` | run the language server |
 | `phpelt completion <shell>` | write the completions for a shell |
 
@@ -29,6 +30,10 @@ Without a path a command takes the whole project, which begins at the closest
 | 0 | all is well |
 | 1 | something was found, `--check` has something to change, or reports do not fit together |
 | 2 | the command could not do its work |
+
+Coverage reports are those of the PHP extension
+[opcov](https://github.com/stubbedev/opcov), which say of each line, branch and
+loop the tests that ran it.
 
 What the project says comes from `phpstan.neon` with its baselines, else from
 `psalm.xml`, and the PHP version from there or from `composer.json`. The style

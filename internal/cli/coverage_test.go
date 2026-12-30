@@ -153,3 +153,45 @@ func TestCoverageConvertReadsAnyName(t *testing.T) {
 		t.Errorf("exit %d: %s\nno %q in %s", exit, told, want, out)
 	}
 }
+
+func TestCoverageDoctor(t *testing.T) {
+	sources := map[string]string{"app/A.php": shop, "app/B.php": shop, "app/C.php": shop}
+	dir := project(t, maps.Clone(sources))
+	document := reportOf(dir, sources)
+	broken := changed(t, document, `"7":[0]`, `"7":[1]`)
+	evaluated := changed(t, document, `"app/B.php":`, `"app/A.php(3) : eval()'d code":{"sha256":"`+strings.Repeat("a", 64)+`","lines":{},"functions":{}},"app/B.php":`)
+	for name, src := range map[string]string{
+		"sound.json": document, "broken.json": broken, "newer.json": changed(t, document, "report/2", "report/3"), "eval.json": evaluated,
+		"php": "#!/bin/sh\necho '{\"loaded\":false,\"php\":\"8.5.1\"}' > \"$6\"\necho printed\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(args string, exit int, out, err string) {
+		t.Helper()
+		got, to, told := run(dir, "", false, append([]string{"coverage", "doctor"}, strings.Fields(args)...)...)
+		if got != exit || to != out || !strings.Contains(told, err) {
+			t.Errorf("%s: exit %d\n%s\nwant\n%s\n%s", args, got, to, out, told)
+		}
+	}
+	check("--report sound.json", 0, "1 test, 3 files\n", "no problems\n")
+	check("--report sound.json -f json", 0, `{"files":3,"tests":1,"evaluated":0,"findings":[]}`+"\n", "")
+	check("--report eval.json", 0, "1 test, 4 files, of which 1 from eval and not looked at\n", "no problems\n")
+	check("--report broken.json", 1, "1 test, 0 files\nerror: broken.json: app/A.php: lines: line 7: a hit of test 1 in a table of 1 [unsound-report]\n", "1 problem\n")
+	check("--report newer.json", 1, "0 tests, 0 files\nerror: newer.json: the report is opcov-report/3, and the newest version that is known here is opcov-report/2 [newer-report]\n", "1 problem\n")
+	check("--report nope.json", 2, "", "nope.json")
+	check("--report sound.json --php php", 2, "", "none of the others can be")
+	check("--format github", 2, "", "no such format")
+	check("--php nope-php", 2, "", "nope-php")
+	check("--php "+dir+"/php", 1, "error: "+dir+"/php does not load the extension opcov [extension-not-loaded]\n  add extension=opcov, or the full path of opcov.so, to an INI file that this PHP reads: php --ini lists them\n"+
+		"  https://github.com/stubbedev/opcov/blob/main/docs/troubleshooting.md#extension-not-loaded\nPHP printed:\n  printed\n", "1 problem\n")
+
+	if err := os.WriteFile(filepath.Join(dir, "app/A.php"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "app/C.php")); err != nil {
+		t.Fatal(err)
+	}
+	check("--report sound.json", 1, "1 test, 3 files\napp/A.php: error: the source changed since the report was written [source-changed]\napp/C.php: error: the source is gone [source-missing]\n", "2 problems\n")
+}
