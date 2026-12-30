@@ -3,14 +3,12 @@ package server
 import (
 	"cmp"
 	"context"
-	"fmt"
-	"math"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
+	"github.com/stubbedev/phpkit/csscolor"
 	"github.com/stubbedev/phpkit/folding"
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/token"
@@ -94,67 +92,20 @@ func wordAt(src string, offset uint32) ast.Span {
 	return at
 }
 
-var colour = regexp.MustCompile(`#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b|rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(\d*\.?\d+)\s*)?\)`)
-
 func colours(_ context.Context, c *call, params protocol.DocumentColorParams) ([]protocol.ColorInformation, error) {
 	found := []protocol.ColorInformation{}
 	err := c.parse(params.TextDocument.URI, func(text document.Text, tree *ast.File) {
-		for _, t := range tree.Tokens(nil, text.Src) {
-			switch t.Kind {
-			case token.ConstantString, token.EncapsedAndWhitespace, token.InlineHTML:
-			default:
-				continue
-			}
-			for _, m := range colour.FindAllStringSubmatchIndex(t.Text(text.Src), -1) {
-				part := func(i int) string {
-					if m[2*i] < 0 {
-						return ""
-					}
-					return t.Text(text.Src)[m[2*i]:m[2*i+1]]
-				}
-				at := ast.Span{Start: t.Start + uint32(m[0]), End: t.Start + uint32(m[1])}
-				found = append(found, protocol.ColorInformation{Range: text.Range(at), Color: colourOf(part)})
-			}
+		for at, color := range csscolor.In(tree, text.Src) {
+			found = append(found, protocol.ColorInformation{Range: text.Range(at), Color: protocol.Color(color)})
 		}
 	})
 	return found, err
 }
 
-func colourOf(part func(int) string) protocol.Color {
-	text := part(0)
-	channel := func(s string, base int) float64 {
-		n, _ := strconv.ParseUint(s, base, 32)
-		return min(float64(n)/math.MaxUint8, 1)
-	}
-	if hex, ok := strings.CutPrefix(text, "#"); ok {
-		if len(hex) < 6 {
-			var twice strings.Builder
-			for i := range len(hex) {
-				twice.WriteString(hex[i:i+1] + hex[i:i+1])
-			}
-			hex = twice.String()
-		}
-		hex += "ff"
-		return protocol.Color{Red: channel(hex[:2], 16), Green: channel(hex[2:4], 16), Blue: channel(hex[4:6], 16), Alpha: channel(hex[6:8], 16)}
-	}
-	alpha := 1.0
-	if part(4) != "" {
-		alpha, _ = strconv.ParseFloat(part(4), 64)
-	}
-	return protocol.Color{Red: channel(part(1), 10), Green: channel(part(2), 10), Blue: channel(part(3), 10), Alpha: min(alpha, 1)}
-}
-
 func colourPresentations(_ context.Context, _ *call, params protocol.ColorPresentationParams) ([]protocol.ColorPresentation, error) {
-	c := params.Color
-	of := func(v float64) int { return int(math.Round(v * math.MaxUint8)) }
-	hex := fmt.Sprintf("#%02x%02x%02x", of(c.Red), of(c.Green), of(c.Blue))
-	rgb := fmt.Sprintf("rgb(%d, %d, %d)", of(c.Red), of(c.Green), of(c.Blue))
-	if c.Alpha < 1 {
-		hex += fmt.Sprintf("%02x", of(c.Alpha))
-		rgb = fmt.Sprintf("rgba(%d, %d, %d, %s)", of(c.Red), of(c.Green), of(c.Blue), strconv.FormatFloat(math.Round(c.Alpha*100)/100, 'f', -1, 64))
-	}
+	color := csscolor.Color(params.Color)
 	out := []protocol.ColorPresentation{}
-	for _, text := range []string{hex, rgb} {
+	for _, text := range []string{color.Hex(), color.RGB()} {
 		out = append(out, protocol.ColorPresentation{Label: text, TextEdit: &protocol.TextEdit{Range: params.Range, NewText: text}})
 	}
 	return out, nil
