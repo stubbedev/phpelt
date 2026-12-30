@@ -110,13 +110,13 @@ func TestSettings(t *testing.T) {
 	e := edit(t, everything(), files())
 	e.open("src/x.php", "<?php\nfunction f($a) { return $a; }\n")
 	diagnosticsOf(e, "src/x.php", "")
-	e.settings = `{"level": 6}`
+	e.configure(`{"level": 6}`)
 	say(e, protocol.DidChangeConfigurationNotification, protocol.DidChangeConfigurationParams{})
 	until(e, protocol.DiagnosticRefreshRequest, func(protocol.Null) bool {
 		found, _ := diagnosticsOf(e, "src/x.php", "")
 		return found == "missing-parameter-type, missing-return-type" || found == "missing-return-type, missing-parameter-type"
 	})
-	e.settings = `{"level": 99}`
+	e.configure(`{"level": 99}`)
 	say(e, protocol.DidChangeConfigurationNotification, protocol.DidChangeConfigurationParams{})
 	until(e, protocol.ShowMessageNotification, func(p protocol.ShowMessageParams) bool { return p.Type == protocol.MessageTypeError })
 }

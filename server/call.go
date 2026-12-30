@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/stubbedev/phpkit/ast"
+	"github.com/stubbedev/phpkit/hostfs"
 	"github.com/stubbedev/phpkit/session"
 
 	"github.com/stubbedev/phpls/document"
@@ -132,6 +132,5 @@ func (p *place) inspect() (session.Inspection, error) {
 	return seen, err
 }
 
-func (p *place) location(span ast.Span) protocol.Location {
-	return protocol.Location{URI: p.uri, Range: p.Range(span)}
-}
+// readFile gives a file as it is on disk.
+func (s *Server) readFile(path string) (string, error) { return hostfs.ReadString(s.host.FS, path) }

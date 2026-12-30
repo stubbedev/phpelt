@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -188,25 +190,27 @@ func (r *reporter) changed(s *Server, p *workspace.Project, files []string) {
 	}
 }
 
+// run takes what is waiting before it looks at the project, so that a change after that is waiting again.
 func (r *reporter) run(ctx context.Context, s *Server, p *workspace.Project) {
 	for {
-		v, err := s.call().view(ctx, p)
 		r.lock.Lock()
 		waiting := r.pending[p]
-		var next string
-		for path := range waiting {
-			if err == nil && v.byPath[path] != nil && (next == "" || path < next) {
-				next = path
-			}
-		}
-		if next == "" {
+		if len(waiting) == 0 {
 			delete(r.pending, p)
 			r.lock.Unlock()
 			return
 		}
-		delete(waiting, next)
+		r.pending[p] = map[string]bool{}
 		r.lock.Unlock()
-		r.publish(s, v, next)
+		v, err := s.call().view(ctx, p)
+		if err != nil {
+			continue
+		}
+		for _, path := range slices.Sorted(maps.Keys(v.byPath)) {
+			if waiting[path] || waiting[v.byPath[path].Path] {
+				r.publish(s, v, path)
+			}
+		}
 	}
 }
 

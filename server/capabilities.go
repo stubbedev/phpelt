@@ -24,6 +24,27 @@ func handled() []route {
 
 		answers(protocol.DocumentDiagnosticRequest, diagnose),
 		answers(protocol.WorkspaceDiagnosticRequest, diagnoseWorkspace),
+
+		answers(protocol.DefinitionRequest, define),
+		answers(protocol.DeclarationRequest, declare),
+		answers(protocol.TypeDefinitionRequest, defineType),
+		answers(protocol.ImplementationRequest, implement),
+		answers(protocol.ReferencesRequest, refer),
+		answers(protocol.DocumentHighlightRequest, highlight),
+		answers(protocol.DocumentSymbolRequest, outline),
+		answers(protocol.WorkspaceSymbolRequest, searchSymbols),
+		answers(protocol.WorkspaceSymbolResolveRequest, resolveSymbol),
+		answers(protocol.CallHierarchyPrepareRequest, prepareCalls),
+		answers(protocol.CallHierarchyIncomingCallsRequest, incoming),
+		answers(protocol.CallHierarchyOutgoingCallsRequest, outgoing),
+		answers(protocol.TypeHierarchyPrepareRequest, prepareTypes),
+		answers(protocol.TypeHierarchySupertypesRequest, supertypes),
+		answers(protocol.TypeHierarchySubtypesRequest, subtypes),
+
+		answers(protocol.HoverRequest, hover),
+		answers(protocol.SignatureHelpRequest, help),
+		answers(protocol.CompletionRequest, complete),
+		answers(protocol.CompletionResolveRequest, resolveCompletion),
 	}
 }
 
@@ -35,6 +56,14 @@ func capabilities(c client) protocol.ServerCapabilities {
 			WorkspaceFolders: &protocol.WorkspaceFoldersServerCapabilities{Supported: true, ChangeNotifications: protocol.Boolean(true)},
 		},
 	}
+	yes := protocol.Boolean(true)
+	offered.DefinitionProvider, offered.DeclarationProvider, offered.TypeDefinitionProvider = yes, yes, yes
+	offered.ImplementationProvider, offered.ReferencesProvider, offered.DocumentHighlightProvider = yes, yes, yes
+	offered.DocumentSymbolProvider, offered.CallHierarchyProvider, offered.TypeHierarchyProvider = yes, yes, yes
+	offered.WorkspaceSymbolProvider = &protocol.WorkspaceSymbolOptions{ResolveProvider: true}
+	offered.HoverProvider = yes
+	offered.SignatureHelpProvider = &protocol.SignatureHelpOptions{TriggerCharacters: signatureTriggers}
+	offered.CompletionProvider = &protocol.CompletionOptions{TriggerCharacters: completionTriggers, ResolveProvider: true}
 	if c.pulls() {
 		offered.DiagnosticProvider = &protocol.DiagnosticOptions{Identifier: name, InterFileDependencies: true, WorkspaceDiagnostics: true, WorkDoneProgress: true}
 	}

@@ -47,6 +47,7 @@ func (s *Server) take(d *document.Document) {
 	if d.PHP() && !document.Virtual(d.Path) {
 		p := s.work.Of(d.Path)
 		p.Set(d.Path, d.Src)
+		s.reports.changed(s, p, []string{d.Path})
 	}
 }
 

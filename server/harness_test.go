@@ -54,6 +54,8 @@ func (e *editor) Requested(ctx context.Context, method string, params jsontext.V
 	return func(context.Context) (any, error) {
 		switch method {
 		case protocol.ConfigurationRequest.Method():
+			e.lock.Lock()
+			defer e.lock.Unlock()
 			return jsontext.Value("[" + e.settings + "]"), nil
 		case protocol.ApplyWorkspaceEditRequest.Method():
 			return protocol.ApplyWorkspaceEditResult{Applied: true}, nil
@@ -109,6 +111,12 @@ func edit(t *testing.T, can protocol.ClientCapabilities, files map[string]string
 	})
 	say(e, protocol.InitializedNotification, protocol.InitializedParams{})
 	return e
+}
+
+func (e *editor) configure(settings string) {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	e.settings = settings
 }
 
 func (e *editor) write(name, src string) {
@@ -232,4 +240,13 @@ func codes(found []protocol.Diagnostic) string {
 		out = append(out, string(d.Message.(protocol.String)))
 	}
 	return strings.Join(out, ", ")
+}
+
+func (e *editor) read(name string) string {
+	e.t.Helper()
+	src, err := os.ReadFile(filepath.Join(e.dir, name))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return string(src)
 }
