@@ -11,6 +11,7 @@ import (
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/names"
 	"github.com/stubbedev/phpkit/session"
+	"github.com/stubbedev/phpkit/signature"
 	"github.com/stubbedev/phpkit/symbols"
 
 	"github.com/stubbedev/phpelt/document"
@@ -80,17 +81,14 @@ func outlined(text document.Text, table *symbols.Table) protocol.DocumentSymbols
 		if _, _, anonymous := codex.ParseAnonymousClassName(k.Name()); anonymous {
 			name = "class@anonymous"
 		}
-		add(&found, name, "", classKinds[k.Kind()], k.Span(), k.NameSpan())
+		add(&found, name, "", symbolKinds[signature.OfClass(k.Kind())], k.Span(), k.NameSpan())
 		children := protocol.DocumentSymbols{}
 		for m := range k.Members() {
-			kind, detail, written := memberSymbols[m.Kind()], m.Type(), m.Name()
-			switch {
-			case m.Kind() == symbols.Property:
+			written := m.Name()
+			if m.Kind() == symbols.Property {
 				written = "$" + written
-			case strings.EqualFold(written, "__construct"):
-				kind = protocol.SymbolKindConstructor
 			}
-			add(&children, written, detail, kind, m.Span(), m.NameSpan())
+			add(&children, written, m.Type(), symbolKinds[signature.OfMember(m.Kind(), m.Name())], m.Span(), m.NameSpan())
 		}
 		found[len(found)-1].Children = children
 	}
@@ -104,11 +102,6 @@ func outlined(text document.Text, table *symbols.Table) protocol.DocumentSymbols
 		return cmp.Or(cmp.Compare(x.Range.Start.Line, y.Range.Start.Line), cmp.Compare(x.Range.Start.Character, y.Range.Start.Character))
 	})
 	return found
-}
-
-var memberSymbols = map[symbols.MemberKind]protocol.SymbolKind{
-	symbols.Method: protocol.SymbolKindMethod, symbols.Property: protocol.SymbolKindProperty,
-	symbols.Constant: protocol.SymbolKindConstant, symbols.Case: protocol.SymbolKindEnumMember,
 }
 
 // rank tells how well a name fits what is looked for: less is better, and negative is not at all.
@@ -228,12 +221,12 @@ func (v *view) fitting(ctx context.Context, in session.Declarations, query strin
 			if _, _, anonymous := codex.ParseAnonymousClassName(k.Name()); anonymous {
 				continue
 			}
-			add(path, session.Symbol{Kind: session.SymbolClass, Name: k.Name()}, classKinds[k.Kind()])
+			add(path, session.Symbol{Kind: session.SymbolClass, Name: k.Name()}, symbolKinds[signature.OfClass(k.Kind())])
 			if !ours || query == "" {
 				continue
 			}
 			for m := range k.Members(codex.Unnoted{}) {
-				add(path, session.SymbolOf(k, m), memberSymbols[m.Kind()])
+				add(path, session.SymbolOf(k, m), symbolKinds[signature.OfMember(m.Kind(), m.Name())])
 			}
 		}
 		for f := range file.Functions() {

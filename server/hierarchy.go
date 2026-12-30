@@ -10,6 +10,7 @@ import (
 	"github.com/stubbedev/phpkit/hierarchy"
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/session"
+	"github.com/stubbedev/phpkit/signature"
 
 	"github.com/stubbedev/phpelt/protocol"
 )
@@ -35,9 +36,9 @@ func (p places) item(of session.Symbol) (item, bool) {
 	}
 	out := item{name: lexer.LastSegment(of.Name), detail: cmp.Or(of.Class, lexer.Namespace(of.Name)), uri: written.URI, whole: written.Range, written: written.Range, data: targetOf(of, at.Path)}
 	p.Read(func(in session.Declarations) {
-		d, ok := describe(in, of)
+		d, ok := signature.Of(in, of)
 		if ok {
-			out.kind, out.deprecated = d.kind, d.deprecated
+			out.kind, out.deprecated = symbolKinds[d.Kind], d.Deprecated
 		}
 	})
 	if whole, ok := p.Whole(of); ok {

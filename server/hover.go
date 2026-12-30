@@ -8,6 +8,7 @@ import (
 	"github.com/stubbedev/phpkit/analyzer"
 	"github.com/stubbedev/phpkit/codex"
 	"github.com/stubbedev/phpkit/session"
+	"github.com/stubbedev/phpkit/signature"
 
 	"github.com/stubbedev/phpelt/protocol"
 )
@@ -44,8 +45,8 @@ func hover(ctx context.Context, c *call, params protocol.HoverParams) (*protocol
 	}
 	for _, symbol := range of {
 		p.Read(func(in session.Declarations) {
-			if d, ok := describe(in, symbol); ok {
-				parts = append(parts, code(d.text.String()))
+			if d, ok := signature.Of(in, symbol); ok {
+				parts = append(parts, code(d.Text))
 			} else if symbol.Kind == session.SymbolVariable {
 				declared := "$" + symbol.Name
 				if !t.IsNil() {

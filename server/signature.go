@@ -8,7 +8,7 @@ import (
 	"github.com/stubbedev/phpkit/cursor"
 	"github.com/stubbedev/phpkit/phpdoc"
 	"github.com/stubbedev/phpkit/session"
-	"github.com/stubbedev/phpkit/symbols"
+	"github.com/stubbedev/phpkit/signature"
 
 	"github.com/stubbedev/phpelt/protocol"
 )
@@ -44,16 +44,16 @@ func help(ctx context.Context, c *call, params protocol.SignatureHelpParams) (*p
 	for _, of := range callees(seen, called) {
 		var member codex.Member
 		p.Read(func(in session.Declarations) {
-			d, ok := describe(in, of)
+			d, ok := signature.Of(in, of)
 			if !ok {
 				return
 			}
-			info := protocol.SignatureInformation{Label: d.text.String()}
-			for _, at := range d.offsets(c.client.encoding) {
+			info := protocol.SignatureInformation{Label: d.Text}
+			for _, at := range offsets(d, c.client.encoding) {
 				info.Parameters = append(info.Parameters, protocol.ParameterInformation{Label: at})
 			}
 			member, _ = of.Member(in)
-			active := activeParameter(p.Src, args, offset, member)
+			active := uint32(signature.Taking(member, p.Src, args, offset))
 			info.ActiveParameter = &active
 			out.Signatures = append(out.Signatures, info)
 		})
@@ -86,27 +86,4 @@ func (v *view) explain(info *protocol.SignatureInformation, of session.Symbol, m
 		}
 		i++
 	}
-}
-
-// activeParameter gives the parameter that the argument at an offset is for. It is behind the last
-// one where there is none.
-func activeParameter(src string, args ast.ArgList, offset uint32, m codex.Member) uint32 {
-	at, name := uint32(0), ""
-	for _, arg := range args.Args().All() {
-		if arg.Span().End >= offset {
-			if named := arg.Name(); !named.IsNil() {
-				name = named.Span().Text(src)
-			}
-			break
-		}
-		at++
-	}
-	i := uint32(0)
-	for param := range m.Params() {
-		if name == param.Name() || name == "" && (i == at || param.Flags()&symbols.Variadic != 0 && at >= i) {
-			return i
-		}
-		i++
-	}
-	return i
 }

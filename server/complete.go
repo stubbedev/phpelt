@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/phpkit/names"
 	"github.com/stubbedev/phpkit/phpdoc"
 	"github.com/stubbedev/phpkit/session"
+	"github.com/stubbedev/phpkit/signature"
 	"github.com/stubbedev/phpkit/types"
 
 	"github.com/stubbedev/phpelt/protocol"
@@ -227,15 +228,15 @@ func (c *completer) symbol(in session.Declarations, importer fixes.Importer, f s
 			}
 		}
 	}
-	d, described := describe(in, f.Symbol)
-	if described && d.deprecated {
+	d, described := signature.Of(in, f.Symbol)
+	if described && d.Deprecated {
 		item.Tags = []protocol.CompletionItemTag{protocol.CompletionItemTagDeprecated}
 	}
 	if described && (f.Symbol.Kind == session.SymbolMethod || f.Symbol.Kind == session.SymbolFunction) && !c.followedByCall() {
 		insert = c.callOf(&item, d, insert)
 	}
 	if described && f.Symbol.Kind == session.SymbolClass {
-		item.Kind = classCompletions[d.kind]
+		item.Kind = classCompletions[d.Kind]
 	}
 	if data.Import && !c.resolvesLater(propertyAdditionalEdits) {
 		if edits, err := c.imported(importer.Import(importable[f.Symbol.Kind], f.Symbol.Name)); err == nil {
@@ -249,9 +250,9 @@ func (c *completer) symbol(in session.Declarations, importer fixes.Importer, f s
 	c.add(item, insert)
 }
 
-var classCompletions = map[protocol.SymbolKind]protocol.CompletionItemKind{
-	protocol.SymbolKindClass: protocol.CompletionItemKindClass, protocol.SymbolKindInterface: protocol.CompletionItemKindInterface,
-	protocol.SymbolKindStruct: protocol.CompletionItemKindModule, protocol.SymbolKindEnum: protocol.CompletionItemKindEnum,
+var classCompletions = map[signature.Kind]protocol.CompletionItemKind{
+	signature.Class: protocol.CompletionItemKindClass, signature.Interface: protocol.CompletionItemKindInterface,
+	signature.Trait: protocol.CompletionItemKindModule, signature.Enum: protocol.CompletionItemKindEnum,
 }
 
 func insertedWord(insert string) string {
@@ -298,13 +299,13 @@ func (c *completer) followedByCall() bool {
 }
 
 // callOf writes the parentheses of a call, with the cursor between them if it takes arguments.
-func (c *completer) callOf(item *protocol.CompletionItem, d *declaration, name string) string {
+func (c *completer) callOf(item *protocol.CompletionItem, d signature.Signature, name string) string {
 	if !of(of(c.client.textDocument.Completion).CompletionItem).SnippetSupport {
 		return name
 	}
 	item.InsertTextFormat = protocol.InsertTextFormatSnippet
 	name = strings.ReplaceAll(strings.ReplaceAll(name, "\\", "\\\\"), "$", "\\$")
-	if len(d.params) == 0 {
+	if len(d.Params) == 0 {
 		return name + "()"
 	}
 	item.Command = &protocol.Command{Title: "Show the parameters", Command: "editor.action.triggerParameterHints"}
@@ -349,8 +350,8 @@ func resolveCompletion(ctx context.Context, c *call, item protocol.CompletionIte
 	if item.Documentation == nil {
 		var parts []string
 		v.Read(func(in session.Declarations) {
-			if d, ok := describe(in, symbol); ok {
-				parts = append(parts, code(d.text.String()))
+			if d, ok := signature.Of(in, symbol); ok {
+				parts = append(parts, code(d.Text))
 			}
 		})
 		if text := v.documentation(symbol); text != "" {
