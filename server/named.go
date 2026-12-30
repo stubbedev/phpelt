@@ -117,14 +117,15 @@ func (c *completer) names() (bool, error) {
 	c.replaced = c.Range(ast.Span{Start: use.Span.Start, End: c.offset})
 	last := session.Name{}
 	for _, name := range all {
-		if name.Text == last.Text || !strings.HasPrefix(name.Text, use.Written) {
+		if name.Text == last.Text || !strings.HasPrefix(name.Text, use.Prefix+use.Written) {
 			continue
 		}
 		if len(c.items) == mostCompletions {
 			c.more = true
 			break
 		}
-		c.add(protocol.CompletionItem{Label: name.Text, Kind: protocol.CompletionItemKindReference, Detail: use.Kind.String(), FilterText: name.Text}, name.Text)
+		text := strings.TrimPrefix(name.Text, use.Prefix)
+		c.add(protocol.CompletionItem{Label: text, Kind: protocol.CompletionItemKindReference, Detail: use.Kind.String(), FilterText: text}, text)
 		last = name
 	}
 	return true, nil

@@ -19,6 +19,7 @@ const (
         {{ $product->absent() }}
     @endif
     @include('shop.cart')
+    <x-price :of="$product" :$product/>
 </div>
 `
 )
@@ -28,6 +29,7 @@ func TestTemplates(t *testing.T) {
 	files := laravelFiles()
 	files["app/Product.php"] = product
 	files[name] = template
+	files["resources/views/components/price.blade.php"] = "<b></b>\n"
 	e := edit(t, everything(), files)
 	uri := e.uri(name)
 	say(e, protocol.DidOpenTextDocumentNotification, protocol.DidOpenTextDocumentParams{
@@ -54,7 +56,7 @@ func TestTemplates(t *testing.T) {
 		}
 	})
 	t.Run("definition", func(t *testing.T) {
-		for marked, want := range map[string]string{"{{ $product->ti|tle": "Product.php:3 title", "@include('shop.c|art": "cart.blade.php:1 "} {
+		for marked, want := range map[string]string{"{{ $product->ti|tle": "Product.php:3 title", "@include('shop.c|art": "cart.blade.php:1 ", "<x-pr|ice": "price.blade.php:1 "} {
 			p := at(marked)
 			found := request(e, protocol.DefinitionRequest, protocol.DefinitionParams{TextDocument: p.TextDocument, Position: p.Position}).(protocol.Locations)
 			if got := e.lines(found); got != want {
@@ -77,6 +79,13 @@ func TestTemplates(t *testing.T) {
 		const typed = "resources/views/typed.blade.php"
 		const begun = "@php /** @var \\App\\Product $product */ @endphp\n<p>{{ $product->| }}</p>\n"
 		if got := e.complete(typed, begun, "title"); got != strings.Replace(begun, "|", "title", 1) {
+			t.Error(got)
+		}
+		const tag, passed = "<x-pri|\n", "{{ $of->| }}\n"
+		if got := e.complete("resources/views/tag.blade.php", tag, "price"); got != strings.Replace(tag, "|", "ce", 1) {
+			t.Error(got)
+		}
+		if got := e.complete("resources/views/components/price.blade.php", passed, "title"); got != strings.Replace(passed, "|", "title", 1) {
 			t.Error(got)
 		}
 	})
