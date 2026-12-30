@@ -57,7 +57,7 @@ func handled() []route {
 		answers(protocol.TypeHierarchySupertypesRequest, supertypes),
 		answers(protocol.TypeHierarchySubtypesRequest, subtypes),
 
-		answers(protocol.DocumentLinkRequest, links),
+		answers(protocol.DocumentLinkRequest, findLinks),
 		answers(protocol.DocumentLinkResolveRequest, resolveLink),
 		answers(protocol.MonikerRequest, monikers),
 
