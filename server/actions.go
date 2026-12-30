@@ -2,18 +2,25 @@ package server
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
 	"github.com/stubbedev/phpkit/analyzer"
 	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/fixes"
+	"github.com/stubbedev/phpkit/refactor"
 	"github.com/stubbedev/phpkit/session"
 
+	"github.com/stubbedev/phpls/document"
 	"github.com/stubbedev/phpls/protocol"
 )
 
-const propertyEdit = "edit"
+const (
+	propertyEdit  = "edit"
+	titleBaseline = "Add to the baseline"
+	titleAs       = " as "
+)
 
 // action is one that is offered, with what it does.
 type action struct {
@@ -40,8 +47,20 @@ func wants(only []protocol.CodeActionKind, kind protocol.CodeActionKind) bool {
 	})
 }
 
+var refactorings = map[refactor.Kind]protocol.CodeActionKind{
+	refactor.Extract:  protocol.CodeActionKindRefactorExtract,
+	refactor.Inline:   protocol.CodeActionKindRefactorInline,
+	refactor.MoveCode: protocol.CodeActionKindRefactorMove,
+	refactor.Rewrite:  protocol.CodeActionKindRefactorRewrite,
+}
+
+// refactors tells of a kind below that of all refactorings.
+func refactors(kind protocol.CodeActionKind) bool {
+	return wants([]protocol.CodeActionKind{protocol.CodeActionKindRefactor}, kind)
+}
+
 // actions gives what can be done at a place.
-func (p *place) actions(span ast.Span, only []protocol.CodeActionKind) ([]action, error) {
+func (p *place) actions(span ast.Span, only []protocol.CodeActionKind) (found []action, err error) {
 	if !p.Ours(p.path) {
 		return nil, nil
 	}
@@ -49,14 +68,23 @@ func (p *place) actions(span ast.Span, only []protocol.CodeActionKind) ([]action
 	if err != nil {
 		return nil, err
 	}
-	var found []action
 	if wants(only, protocol.CodeActionKindQuickFix) {
-		found = p.quickFixes(seen, span)
+		if found, err = p.quickFixes(seen, span); err != nil {
+			return nil, err
+		}
+	}
+	if !wants(only, protocol.CodeActionKindRefactor) && !slices.ContainsFunc(only, refactors) {
+		return found, nil
+	}
+	for _, r := range refactor.At(p.Session, p.path, seen, span) {
+		if kind := refactorings[r.Kind]; wants(only, kind) {
+			found = append(found, action{kind: kind, title: r.Title, todo: changes{edits: r.Edits, files: r.Files}})
+		}
 	}
 	return found, nil
 }
 
-func (p *place) quickFixes(seen session.Inspection, span ast.Span) (found []action) {
+func (p *place) quickFixes(seen session.Inspection, span ast.Span) (found []action, err error) {
 	for _, issue := range p.Issues(p.path, seen.Issues()) {
 		if at := issue.Focus(); at.End < span.Start || span.End < at.Start {
 			continue
@@ -68,8 +96,38 @@ func (p *place) quickFixes(seen session.Inspection, span ast.Span) (found []acti
 				todo: changes{edits: map[string]ast.TextEdits{p.path: fix.Edits}},
 			})
 		}
+		known, err := p.accept(issue)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, known...)
 	}
-	return found
+	return found, nil
+}
+
+// accept offers to put an issue in the baseline of the project, under each name that it may have
+// there. The baseline is read from its file, so one that is being edited is left alone.
+func (p *place) accept(issue analyzer.Issue) (found []action, err error) {
+	file, known, err := p.Settings.Accept(p.host.FS, p.path, issue.Code)
+	if err != nil || len(known) == 0 {
+		return nil, err
+	}
+	for _, d := range p.documents {
+		if d.Path == file {
+			return nil, nil
+		}
+	}
+	for _, one := range known {
+		title := titleBaseline
+		if len(known) > 1 {
+			title += titleAs + one.Name
+		}
+		found = append(found, action{
+			kind: protocol.CodeActionKindQuickFix, title: title, issue: &issue,
+			todo: changes{edits: map[string]ast.TextEdits{file: {one.Edit}}},
+		})
+	}
+	return found, nil
 }
 
 func codeActions(ctx context.Context, c *call, params protocol.CodeActionParams) ([]protocol.CodeActionResultItem, error) {
@@ -95,6 +153,10 @@ func codeActions(ctx context.Context, c *call, params protocol.CodeActionParams)
 			}
 		} else {
 			edit, complete, err := p.edit(a.todo)
+			if errors.Is(err, document.ErrOutside) {
+				// It would write across the cells of a notebook.
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}

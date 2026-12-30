@@ -139,6 +139,7 @@ func (e *editor) typeIn(name, src string, between int) {
 }
 
 func TestTypingAFile(t *testing.T) {
+	t.Parallel()
 	e := edit(t, changing(), shopFiles())
 	e.typeIn("src/Basket.php", played, 7)
 	if found, _ := diagnosticsOf(e, "src/Basket.php", ""); strings.Contains(found, "undefined") {
@@ -148,6 +149,7 @@ func TestTypingAFile(t *testing.T) {
 
 // TestCuttingAFile leaves out parts of a file, as when code is moved.
 func TestCuttingAFile(t *testing.T) {
+	t.Parallel()
 	e := edit(t, changing(), shopFiles())
 	lines := strings.SplitAfter(played, "\n")
 	for from := range lines {
