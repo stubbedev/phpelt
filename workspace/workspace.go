@@ -44,7 +44,7 @@ func (w *Workspace) Change(added, removed []string) {
 	clear(w.roots)
 	w.folders = slices.DeleteFunc(append(w.folders, added...), func(dir string) bool { return slices.Contains(removed, dir) })
 	maps.DeleteFunc(w.projects, func(dir string, p *Project) bool {
-		outside := dir != "" && !slices.ContainsFunc(w.folders, func(folder string) bool { return under(folder, dir) })
+		outside := dir != "" && !slices.ContainsFunc(w.folders, func(folder string) bool { return Under(folder, dir) })
 		if outside {
 			p.close()
 		}
@@ -103,12 +103,12 @@ func (w *Workspace) root(of string) string {
 	}
 	folder := ""
 	for _, dir := range w.folders {
-		if under(dir, of) && len(dir) > len(folder) {
+		if Under(dir, of) && len(dir) > len(folder) {
 			folder = dir
 		}
 	}
 	found := folder
-	for dir, last := of, ""; dir != last && (folder == "" || under(folder, dir)); dir, last = filepath.Dir(dir), dir {
+	for dir, last := of, ""; dir != last && (folder == "" || Under(folder, dir)); dir, last = filepath.Dir(dir), dir {
 		if _, err := hostfs.ReadFile(w.host.FS, filepath.Join(dir, composer.ManifestName)); err == nil {
 			found = dir
 		}

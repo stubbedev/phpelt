@@ -330,7 +330,8 @@ func (o *Opened) ReadFile(path string) (string, error) {
 	return hostfs.ReadString(hostfs.OS(), path)
 }
 
-func under(dir, path string) bool {
+// Under tells whether a path is a directory or below it.
+func Under(dir, path string) bool {
 	_, below := hostfs.Within(dir, path)
 	return below || filepath.Clean(dir) == filepath.Clean(path)
 }
