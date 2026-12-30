@@ -26,3 +26,23 @@ fmt:
 # Write the types of the protocol again from its meta model.
 generate:
     go generate ./protocol
+
+# Build release binaries for every supported platform into dist/, stamped with the git version.
+dist version=`git describe --tags --always --dirty`:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export CGO_ENABLED=0
+    version="{{ version }}"
+    rm -rf dist
+    mkdir -p dist
+    for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64 windows/arm64; do
+        goos="${target%/*}"
+        goarch="${target#*/}"
+        suffix=""
+        if [[ "$goos" == windows ]]; then
+            suffix=".exe"
+        fi
+        GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags "-s -w -X main.version=${version#v}" \
+            -o "dist/phpelt-${version}-${goos}-${goarch}${suffix}" .
+    done
+    (cd dist && sha256sum phpelt-* >SHA256SUMS)
