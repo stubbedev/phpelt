@@ -8,6 +8,8 @@ import (
 )
 
 const orderTemplate = `{% extends 'base.html.twig' %}
+{% import 'forms.html.twig' as forms %}{{ forms.field('a') }}
+{% block head %}{% endblock %}
 {{ order.number|price }} {{ order.numbr }}
 `
 
@@ -19,7 +21,8 @@ func twigFiles() map[string]string {
 		"vendor/twig/TwigFilter.php":     "<?php\nnamespace Twig;\nclass TwigFilter { public function __construct(string $name, mixed $callable = null, array $options = []) {} }\n",
 		"src/Order.php":                  "<?php\nnamespace App;\nclass Order {\n    public function getNumber(): int { return 1; }\n    public function at(int $line): string { return ''; }\n}\n",
 		"src/Page.php":                   "<?php\nnamespace App;\nclass Page {\n    public function show(\\Twig\\Environment $twig): string { return $twig->render('shop/order.html.twig', ['order' => new Order()]); }\n    public function filters(): array { return [new \\Twig\\TwigFilter('price', [self::class, 'price'])]; }\n    public static function price(int $cents): string { return ''; }\n}\n",
-		"templates/base.html.twig":       "<b></b>\n",
+		"templates/base.html.twig":       "<b></b>\n{% block head %}{% endblock %}\n",
+		"templates/forms.html.twig":      "\n{% macro field(name) %}{{ name }}{% endmacro %}\n",
 		"templates/shop/order.html.twig": orderTemplate,
 		"elsewhere/none.html.twig":       "{{ order.number }}\n",
 	}
@@ -40,7 +43,7 @@ func TestTwig(t *testing.T) {
 		}
 	})
 	t.Run("definition", func(t *testing.T) {
-		for after, want := range map[string]string{"number|": "Order.php:4 getNumber", "base.html": "base.html.twig:1 "} {
+		for after, want := range map[string]string{"number|": "Order.php:4 getNumber", "base.html": "base.html.twig:1 ", "field('a": "forms.html.twig:2 field", "head %}": "base.html.twig:2 head, order.html.twig:3 head"} {
 			at := before(name, orderTemplate, after)
 			found := request(e, protocol.DefinitionRequest, protocol.DefinitionParams{TextDocument: at.TextDocument, Position: at.Position}).(protocol.Locations)
 			if got := e.lines(found); got != want {
@@ -59,11 +62,20 @@ func TestTwig(t *testing.T) {
 			t.Errorf("%q", changed)
 		}
 	})
+	t.Run("rename a macro", func(t *testing.T) {
+		at := before(name, orderTemplate, "field('a')")
+		changed := e.after(request(e, protocol.RenameRequest, protocol.RenameParams{TextDocument: at.TextDocument, Position: at.Position, NewName: "input"}))
+		if !strings.Contains(changed["templates/forms.html.twig"], "macro input(") || !strings.Contains(changed[name], "forms.input('a')") {
+			t.Errorf("%q", changed)
+		}
+	})
 	t.Run("completion", func(t *testing.T) {
 		for _, c := range [][3]string{
 			{"{{ order.nu| }}\n", "number", "{{ order.number }}\n"},
 			{"{{ order.a| }}\n", "at", "{{ order.at($1)$0 }}\n"},
 			{"{{ or| }}\n", "order", "{{ order }}\n"},
+			{"{% import 'forms.html.twig' as forms %}{{ forms.fi| }}\n", "field", "{% import 'forms.html.twig' as forms %}{{ forms.field }}\n"},
+			{"{% extends 'base.html.twig' %}{{ block('he|') }}\n", "head", "{% extends 'base.html.twig' %}{{ block('head') }}\n"},
 			{"{% apply pri| %}{% endapply %}\n", "price", "{% apply price %}{% endapply %}\n"},
 		} {
 			if got := e.complete(name, c[0], c[1]); got != c[2] {

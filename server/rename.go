@@ -40,14 +40,37 @@ func (p *place) named(at protocol.Position) ([]session.Symbol, session.Reference
 	return nil, none, nil
 }
 
+// partAt gives the macro or block of a template that is named at a position.
+func (p *place) partAt(at protocol.Position) (session.NameUse, bool, error) {
+	offset := p.Offset(at)
+	use, ok, err := p.NameAt(p.path, offset)
+	if ok || err != nil {
+		return use, ok && use.Kind.Within(), err
+	}
+	given, err := p.NamesGivenAt(p.path, offset)
+	for _, name := range given {
+		if name.Kind.Within() {
+			return session.NameUse{NameKey: name.NameKey, Span: name.Span}, true, err
+		}
+	}
+	return use, false, err
+}
+
 func prepareRename(ctx context.Context, c *call, params protocol.PrepareRenameParams) (protocol.PrepareRenameResult, error) {
 	p, err := c.at(ctx, params.TextDocument.URI)
 	if err != nil {
 		return nil, err
 	}
 	of, at, err := p.named(params.Position)
-	if err != nil || len(of) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if len(of) == 0 {
+		within, ok, err := p.partAt(params.Position)
+		if err != nil || !ok {
+			return nil, err
+		}
+		return &protocol.PrepareRenamePlaceholder{Range: p.Range(within.Span), Placeholder: within.Span.Text(p.Src)}, nil
 	}
 	name := lexer.LastSegment(of[0].Name)
 	if at.Prefix != "" {
@@ -62,13 +85,23 @@ func rename(ctx context.Context, c *call, params protocol.RenameParams) (*protoc
 		return nil, err
 	}
 	of, at, err := p.named(params.Position)
-	if err != nil || len(of) == 0 {
+	if err != nil {
 		return nil, err
 	}
+	from, begin := "", at.Span.Start
+	if len(of) > 0 {
+		from = of[0].Name
+	} else {
+		within, ok, err := p.partAt(params.Position)
+		if err != nil || !ok {
+			return nil, err
+		}
+		from, begin = within.Text, within.Span.Start
+	}
 	show := progress{c.Server, params.WorkDoneToken, nil}
-	show.begin("Renaming " + of[0].Name)
+	show.begin("Renaming " + from)
 	defer show.end()
-	found, err := p.RenameAt(ctx, p.path, at.Span.Start, strings.TrimPrefix(params.NewName, "$"))
+	found, err := p.RenameAt(ctx, p.path, begin, strings.TrimPrefix(params.NewName, "$"))
 	if err != nil {
 		return nil, err
 	}

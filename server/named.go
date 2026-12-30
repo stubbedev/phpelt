@@ -7,48 +7,41 @@ import (
 	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
-	"github.com/stubbedev/phpkit/plugins/naming"
 	"github.com/stubbedev/phpkit/session"
 
 	"github.com/stubbedev/phpelt/protocol"
 )
 
-// frameworkName is one that a framework has in strings, as that of a route.
-type frameworkName struct {
-	kind naming.Kind
-	text string
-}
-
 // namesAt gives the names that are used or given at a position.
-func (p *place) namesAt(at protocol.Position) (found []frameworkName, err error) {
+func (p *place) namesAt(at protocol.Position) (found []session.NameKey, err error) {
 	offset := p.Offset(at)
 	use, ok, err := p.NameAt(p.path, offset)
 	if err != nil {
 		return nil, err
 	}
 	if ok {
-		return []frameworkName{{use.Kind, use.Text}}, nil
+		return []session.NameKey{use.NameKey}, nil
 	}
 	if !p.Ours(p.path) {
 		return nil, nil
 	}
 	given, err := p.NamesGivenAt(p.path, offset)
 	for _, name := range given {
-		found = append(found, frameworkName{name.Kind, name.Text})
+		found = append(found, name.NameKey)
 	}
 	return found, err
 }
 
 // given gives where names are given.
-func (v *view) given(names []frameworkName) (protocol.Locations, error) {
+func (v *view) given(names []session.NameKey) (protocol.Locations, error) {
 	at, out := v.places(), protocol.Locations{}
 	for _, name := range names {
-		all, err := v.Names(name.kind)
+		all, err := v.Names(name.Kind)
 		if err != nil {
 			return nil, err
 		}
 		for _, one := range all {
-			if one.Text != name.text {
+			if one.NameKey != name {
 				continue
 			}
 			l, err := at.location(one.Path, one.Span)
@@ -62,7 +55,7 @@ func (v *view) given(names []frameworkName) (protocol.Locations, error) {
 }
 
 // using gives where names are used, and first where they are given if declared is set.
-func (v *view) using(ctx context.Context, declared bool, names []frameworkName) (out protocol.Locations, err error) {
+func (v *view) using(ctx context.Context, declared bool, names []session.NameKey) (out protocol.Locations, err error) {
 	if declared {
 		if out, err = v.given(names); err != nil {
 			return nil, err
@@ -70,7 +63,7 @@ func (v *view) using(ctx context.Context, declared bool, names []frameworkName) 
 	}
 	at := v.places()
 	for _, name := range names {
-		found, err := v.NameUses(ctx, name.kind, name.text)
+		found, err := v.NameUses(ctx, name)
 		if err != nil {
 			return nil, err
 		}
@@ -86,18 +79,18 @@ func (v *view) using(ctx context.Context, declared bool, names []frameworkName) 
 }
 
 // told describes a name for a hover: its kind, and the files that give it.
-func (v *view) told(name frameworkName) (string, error) {
-	all, err := v.Names(name.kind)
+func (v *view) told(name session.NameKey) (string, error) {
+	all, err := v.Names(name.Kind)
 	if err != nil {
 		return "", err
 	}
 	var files []string
 	for _, one := range all {
-		if one.Text == name.text {
+		if one.NameKey == name {
 			files = append(files, fmt.Sprintf("[%s](%s)", filepath.Base(one.Path), v.uri(one.Path)))
 		}
 	}
-	text := fmt.Sprintf("%s `%s`", name.kind, name.text)
+	text := fmt.Sprintf("%s `%s`", name.Kind, name.Text)
 	if len(files) > 0 {
 		text += " in " + strings.Join(files, ", ")
 	}
@@ -110,7 +103,7 @@ func (c *completer) names() (bool, error) {
 	if err != nil || !ok {
 		return false, err
 	}
-	all, err := c.Names(use.Kind)
+	all, err := c.NamesFor(c.path, use)
 	if err != nil {
 		return false, err
 	}
