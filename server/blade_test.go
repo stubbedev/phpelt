@@ -20,6 +20,7 @@ const (
     @endif
     @include('shop.cart')
     <x-price :of="$product" :$product/>
+    <x-banner/>
 </div>
 `
 )
@@ -30,6 +31,7 @@ func TestTemplates(t *testing.T) {
 	files["app/Product.php"] = product
 	files[name] = template
 	files["resources/views/components/price.blade.php"] = "<b></b>\n"
+	files["app/View/Components/Banner.php"] = "<?php\nnamespace App\\View\\Components;\nclass Banner {}\n"
 	e := edit(t, everything(), files)
 	uri := e.uri(name)
 	say(e, protocol.DidOpenTextDocumentNotification, protocol.DidOpenTextDocumentParams{
@@ -56,7 +58,7 @@ func TestTemplates(t *testing.T) {
 		}
 	})
 	t.Run("definition", func(t *testing.T) {
-		for marked, want := range map[string]string{"{{ $product->ti|tle": "Product.php:3 title", "@include('shop.c|art": "cart.blade.php:1 ", "<x-pr|ice": "price.blade.php:1 "} {
+		for marked, want := range map[string]string{"{{ $product->ti|tle": "Product.php:3 title", "@include('shop.c|art": "cart.blade.php:1 ", "<x-pr|ice": "price.blade.php:1 ", "<x-ban|ner": "Banner.php:3 Banner"} {
 			p := at(marked)
 			found := request(e, protocol.DefinitionRequest, protocol.DefinitionParams{TextDocument: p.TextDocument, Position: p.Position}).(protocol.Locations)
 			if got := e.lines(found); got != want {
@@ -83,6 +85,10 @@ func TestTemplates(t *testing.T) {
 		}
 		const tag, passed = "<x-pri|\n", "{{ $of->| }}\n"
 		if got := e.complete("resources/views/tag.blade.php", tag, "price"); got != strings.Replace(tag, "|", "ce", 1) {
+			t.Error(got)
+		}
+		const class = "<x-ban|\n"
+		if got := e.complete("resources/views/class.blade.php", class, "banner"); got != strings.Replace(class, "|", "ner", 1) {
 			t.Error(got)
 		}
 		if got := e.complete("resources/views/components/price.blade.php", passed, "title"); got != strings.Replace(passed, "|", "title", 1) {
