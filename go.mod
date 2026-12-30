@@ -2,7 +2,7 @@ module github.com/stubbedev/phpls
 
 go 1.27.5
 
-require github.com/stubbedev/phpkit v0.0.0-20261230140927-0c793d79d566
+require github.com/stubbedev/phpkit v0.0.0-20261230153404-4a1730641d29
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect
