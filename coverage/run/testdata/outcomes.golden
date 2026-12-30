@@ -1,0 +1,43 @@
+src/Label.php
+  13: LabelTest formatsanamedlabel, LabelTest refusesalabelwithoutcity
+  15: LabelTest formatsanamedlabel, LabelTest refusesalabelwithoutcity
+  16: LabelTest refusesalabelwithoutcity
+  19: LabelTest formatsanamedlabel
+  24: BrokenSetUpTest neverruns
+  32: LabelTest joinsapath with none, LabelTest joinsapath with one, LabelTest joinsapath with two
+  34: LabelTest joinsapath with none, LabelTest joinsapath with one, LabelTest joinsapath with two
+  35: LabelTest joinsapath with one, LabelTest joinsapath with two
+  38: LabelTest joinsapath with none, LabelTest joinsapath with one, LabelTest joinsapath with two
+  Fixture\Label::format o0 on 13: LabelTest refusesalabelwithoutcity
+  Fixture\Label::format o1 on 13: LabelTest formatsanamedlabel
+  Fixture\Label::format o2 on 15: LabelTest refusesalabelwithoutcity
+  Fixture\Label::format o3 on 15: LabelTest formatsanamedlabel
+  Fixture\Label::path o0 on 34: LabelTest joinsapath with none, LabelTest joinsapath with one, LabelTest joinsapath with two
+  Fixture\Label::path o2 on 34: LabelTest joinsapath with one, LabelTest joinsapath with two
+  Fixture\Label::path o3 on 34: LabelTest joinsapath with none, LabelTest joinsapath with one, LabelTest joinsapath with two
+src/Registry.php
+  15: (bootstrap -)
+  16: (bootstrap -)
+  Fixture\Registry::boot o0 on 15: (bootstrap -)
+src/Shipping.php
+  11: ShippingTest costdependsonweight with heavy, ShippingTest costdependsonweight with light, ShippingTest expressfailsonpurpose, ShippingTest largeordersshipforfree
+  12: ShippingTest largeordersshipforfree
+  15: ShippingTest costdependsonweight with heavy, ShippingTest costdependsonweight with light, ShippingTest expressfailsonpurpose
+  17: ShippingTest costdependsonweight with heavy, ShippingTest costdependsonweight with light, ShippingTest expressfailsonpurpose
+  18: ShippingTest costdependsonweight with heavy, ShippingTest costdependsonweight with light, ShippingTest expressfailsonpurpose
+  19: ShippingTest costdependsonweight with heavy, ShippingTest expressfailsonpurpose
+  23: ShippingTest costdependsonweight with heavy, ShippingTest costdependsonweight with light, ShippingTest expressfailsonpurpose
+  24: ShippingTest costdependsonweight with light
+  25: ShippingTest expressfailsonpurpose
+  26: ShippingTest costdependsonweight with heavy
+  32: ShippingTest expressfailsonpurpose
+  Fixture\Shipping::cost o0 on 11: ShippingTest largeordersshipforfree
+  Fixture\Shipping::cost o1 on 11: ShippingTest costdependsonweight with heavy, ShippingTest costdependsonweight with light, ShippingTest expressfailsonpurpose
+  Fixture\Shipping::cost o2 on 17: ShippingTest costdependsonweight with heavy, ShippingTest costdependsonweight with light, ShippingTest expressfailsonpurpose
+  Fixture\Shipping::cost o4 on 17: ShippingTest costdependsonweight with heavy, ShippingTest costdependsonweight with light, ShippingTest expressfailsonpurpose
+  Fixture\Shipping::cost o5 on 17: ShippingTest costdependsonweight with heavy, ShippingTest costdependsonweight with light, ShippingTest expressfailsonpurpose
+  Fixture\Shipping::cost o6 on 18: ShippingTest costdependsonweight with heavy, ShippingTest expressfailsonpurpose
+  Fixture\Shipping::cost o7 on 18: ShippingTest costdependsonweight with light, ShippingTest expressfailsonpurpose
+  Fixture\Shipping::cost o8 on 23: ShippingTest costdependsonweight with light
+  Fixture\Shipping::cost o9 on 23: ShippingTest expressfailsonpurpose
+  Fixture\Shipping::cost o10 on 23: ShippingTest costdependsonweight with heavy

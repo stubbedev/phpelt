@@ -23,6 +23,8 @@ const (
 	exitOK      = 0
 	exitFound   = 1
 	exitFailure = 2
+	// exitUnmeasurable is for tests that did not run, as PHP cannot measure them.
+	exitUnmeasurable = 3
 
 	groupCode     = "code"
 	groupCoverage = "coverage"
@@ -32,6 +34,11 @@ const (
 // errFound is what a command gives when it did its work and has something to complain of, which it
 // has told already.
 var errFound = errors.New("something was found")
+
+// ended is what a command gives that has told all there is to tell, and has an exit code of its own.
+type ended int
+
+func (e ended) Error() string { return fmt.Sprintf("exit code %d", int(e)) }
 
 // Machine is what a command knows of where it runs.
 type Machine struct {
@@ -83,7 +90,11 @@ func New(at Machine) *App { return &App{Machine: at, out: at.Out, err: at.Err} }
 func (a *App) Run(ctx context.Context, args []string) int {
 	root := a.root()
 	root.SetArgs(args)
-	switch err := root.ExecuteContext(ctx); {
+	err := root.ExecuteContext(ctx)
+	if ended, is := errors.AsType[ended](err); is {
+		return int(ended)
+	}
+	switch {
 	case err == nil:
 		return exitOK
 	case errors.Is(err, errFound):
@@ -113,12 +124,14 @@ func (a *App) root() *cobra.Command {
 and is a language server for editors.
 
 It reads the configuration that a project has for PHPStan, Psalm, Pint or mago,
-and never runs the code of the project.
+and runs the code of the project only with "coverage run".
 
 Exit codes:
   0  all is well
   1  something was found
-  2  the command could not do its work`,
+  2  the command could not do its work
+
+coverage run gives the exit code of the tests, or 3 where PHP cannot measure.`,
 		Version:       a.Version,
 		SilenceErrors: true,
 		SilenceUsage:  true,

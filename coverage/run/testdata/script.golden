@@ -1,0 +1,17 @@
+src/Shipping.php
+  11: (between_tests -)
+  15: (between_tests -)
+  17: (between_tests -)
+  18: (between_tests -)
+  23: (between_tests -)
+  24: (between_tests -)
+  Fixture\Shipping::cost o1 on 11: (between_tests -)
+  Fixture\Shipping::cost o2 on 17: (between_tests -)
+  Fixture\Shipping::cost o4 on 17: (between_tests -)
+  Fixture\Shipping::cost o5 on 17: (between_tests -)
+  Fixture\Shipping::cost o7 on 18: (between_tests -)
+  Fixture\Shipping::cost o8 on 23: (between_tests -)
+src/child.php
+  5: (between_tests -)
+  7: (between_tests -)
+  8: (between_tests -)

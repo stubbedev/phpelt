@@ -1,0 +1,51 @@
+src/Arg.php
+  10: (providers Fixture\Tests\ProviderTest)
+  11: (providers Fixture\Tests\ProviderTest)
+src/Label.php
+  13: ProcessTest anameofbytes with not UTF-8 \xff
+  15: ProcessTest anameofbytes with not UTF-8 \xff
+  19: ProcessTest anameofbytes with not UTF-8 \xff
+  Fixture\Label::format o1 on 13: ProcessTest anameofbytes with not UTF-8 \xff
+  Fixture\Label::format o3 on 15: ProcessTest anameofbytes with not UTF-8 \xff
+src/Registry.php
+  15: (bootstrap -)
+  16: (bootstrap -)
+  20: ProviderTest theproviderreadstheschema with range
+  25: (class_setup Fixture\Tests\ProviderTest)
+  30: (class_setup Fixture\Tests\ProviderTest)
+  Fixture\Registry::boot o0 on 15: (bootstrap -)
+src/Schema.php
+  17: (providers Fixture\Tests\ProviderTest), SchemaTest arangehastwoarguments
+  25: (providers Fixture\Tests\ProviderTest)
+  27: (providers Fixture\Tests\ProviderTest)
+  28: (providers Fixture\Tests\ProviderTest)
+  29: (providers Fixture\Tests\ProviderTest)
+  31: (providers Fixture\Tests\ProviderTest)
+  34: (providers Fixture\Tests\ProviderTest)
+  Fixture\Schema::argsOf o0 on 17: (providers Fixture\Tests\ProviderTest)
+  Fixture\Schema::argsOf o1 on 17: SchemaTest arangehastwoarguments
+  Fixture\Schema::define o1 on 29: (providers Fixture\Tests\ProviderTest)
+  Fixture\Schema::define o3 on 29: (providers Fixture\Tests\ProviderTest)
+  Fixture\Schema::define o5 on 29: (providers Fixture\Tests\ProviderTest)
+  Fixture\Schema::define o6 on 29: (providers Fixture\Tests\ProviderTest)
+src/Shipping.php
+  11: ProcessTest alone, ProcessTest startsanother
+  15: ProcessTest alone, ProcessTest startsanother
+  17: ProcessTest alone, ProcessTest startsanother
+  18: ProcessTest alone, ProcessTest startsanother
+  19: ProcessTest startsanother
+  23: ProcessTest alone, ProcessTest startsanother
+  24: ProcessTest alone
+  26: ProcessTest startsanother
+  Fixture\Shipping::cost o1 on 11: ProcessTest alone, ProcessTest startsanother
+  Fixture\Shipping::cost o2 on 17: ProcessTest alone, ProcessTest startsanother
+  Fixture\Shipping::cost o4 on 17: ProcessTest alone, ProcessTest startsanother
+  Fixture\Shipping::cost o5 on 17: ProcessTest alone, ProcessTest startsanother
+  Fixture\Shipping::cost o6 on 18: ProcessTest startsanother
+  Fixture\Shipping::cost o7 on 18: ProcessTest alone
+  Fixture\Shipping::cost o8 on 23: ProcessTest alone
+  Fixture\Shipping::cost o10 on 23: ProcessTest startsanother
+src/child.php
+  5: ProcessTest startsanother
+  7: ProcessTest startsanother
+  8: ProcessTest startsanother

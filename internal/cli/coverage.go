@@ -23,7 +23,7 @@ each line, branch and loop the tests that ran it.`,
 		Args:    onlyCommands,
 		RunE:    showHelp,
 	}
-	cmd.AddCommand(a.coverageMergeCmd(), a.coverageStitchCmd(), a.coverageConvertCmd(), a.coverageDoctorCmd())
+	cmd.AddCommand(a.coverageRunCmd(), a.coverageMergeCmd(), a.coverageStitchCmd(), a.coverageConvertCmd(), a.coverageDoctorCmd())
 	return cmd
 }
 
