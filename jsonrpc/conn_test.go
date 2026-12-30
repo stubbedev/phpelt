@@ -117,6 +117,32 @@ func TestCallsEndWithTheConnection(t *testing.T) {
 	})
 }
 
+// unending is an input that gives one message and then blocks, also when it is closed.
+type unending struct {
+	io.Reader
+	strings.Builder
+}
+
+func (*unending) Close() error { return nil }
+
+type leaving struct {
+	handler
+	leave context.CancelFunc
+}
+
+func (l *leaving) Notified(context.Context, string, jsontext.Value) { l.leave() }
+
+func TestServingEndsWithTheContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	blocked, open := io.Pipe()
+	defer open.Close()
+	in := io.MultiReader(strings.NewReader("Content-Length: 33\r\n\r\n{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}"), blocked)
+	conn := jsonrpc.NewConn(jsonrpc.NewStream(&unending{Reader: in}), nil)
+	if err := conn.Serve(ctx, &leaving{leave: cancel}); !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+}
+
 type stream struct {
 	io.Reader
 	strings.Builder

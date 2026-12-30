@@ -34,9 +34,7 @@ vim.lsp.enable("phpelt")
 ```
 
 `settings.phpelt` takes the server's settings, as in
-`settings = { phpelt = { level = 8, hints = { variableTypes = true } } }`. Keep
-the empty one when you set none: without it Neovim answers `null`, which the
-server takes for all hints turned off.
+`settings = { phpelt = { level = 8, hints = { variableTypes = true } } }`.
 
 `phpelt.showLocations` is what a lens with references or implementations runs;
 the function above puts them in the quickfix list. To read all projects again:

@@ -57,11 +57,11 @@ func (c *Conn) Serve(ctx context.Context, h Handler) error {
 		c.close()
 		c.finished.Wait()
 	}()
-	for {
+	for ctx.Err() == nil {
 		body, err := c.stream.Read()
 		if err != nil {
 			if errors.Is(err, io.EOF) || ctx.Err() != nil {
-				return ctx.Err()
+				break
 			}
 			return err
 		}
@@ -77,6 +77,7 @@ func (c *Conn) Serve(ctx context.Context, h Handler) error {
 			c.request(ctx, h, m)
 		}
 	}
+	return ctx.Err()
 }
 
 func (c *Conn) request(ctx context.Context, h Handler, m envelope) {

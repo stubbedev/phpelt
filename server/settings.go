@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"reflect"
@@ -28,9 +29,10 @@ func defaults() Settings {
 	return Settings{Hints: Hints{ParameterNames: true, ReturnTypes: true, ParameterTypes: true}}
 }
 
+// readSettings takes null for no settings, as clients answer that have none.
 func readSettings(raw protocol.LSPAny) (Settings, error) {
 	set := defaults()
-	if len(raw) == 0 {
+	if len(raw) == 0 || raw.Kind() == jsontext.KindNull {
 		return set, nil
 	}
 	if err := json.Unmarshal(raw, &set, json.RejectUnknownMembers(true)); err != nil {
