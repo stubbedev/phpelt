@@ -57,6 +57,14 @@ func (e *editor) Requested(ctx context.Context, method string, params jsontext.V
 			e.lock.Lock()
 			defer e.lock.Unlock()
 			return jsontext.Value("[" + e.settings + "]"), nil
+		case protocol.WorkspaceFoldersRequest.Method():
+			return []protocol.WorkspaceFolder{{URI: protocol.URI(document.URI(e.dir)), Name: "test"}}, nil
+		case protocol.ShowMessageRequest.Method():
+			var p protocol.ShowMessageRequestParams
+			if err := protocol.Unmarshal(params, &p); err != nil {
+				return nil, err
+			}
+			return p.Actions[0], nil
 		case protocol.ApplyWorkspaceEditRequest.Method():
 			return protocol.ApplyWorkspaceEditResult{Applied: true}, nil
 		}
@@ -74,6 +82,8 @@ func everything() protocol.ClientCapabilities {
 			DidChangeWatchedFiles:  &protocol.DidChangeWatchedFilesClientCapabilities{DynamicRegistration: true},
 			DidChangeConfiguration: &protocol.DidChangeConfigurationClientCapabilities{DynamicRegistration: true},
 			Diagnostics:            &protocol.DiagnosticWorkspaceClientCapabilities{RefreshSupport: true},
+			TextDocumentContent:    &protocol.TextDocumentContentClientCapabilities{},
+			FileOperations:         &protocol.FileOperationClientCapabilities{WillCreate: true, WillRename: true, WillDelete: true},
 		},
 		TextDocument: &protocol.TextDocumentClientCapabilities{Diagnostic: &protocol.DiagnosticClientCapabilities{}},
 	}
@@ -90,13 +100,16 @@ func edit(t *testing.T, can protocol.ClientCapabilities, files map[string]string
 	for name, src := range files {
 		e.write(name, src)
 	}
+	cache := t.TempDir()
 	a, b := net.Pipe()
 	ctx, stop := context.WithCancel(context.Background())
 	e.conn = jsonrpc.NewConn(jsonrpc.NewStream(a), func(c *jsonrpc.Conn, id jsonrpc.ID) {
 		_ = c.Notify(protocol.CancelNotification.Method(), map[string]jsontext.Value{"id": jsontext.Value(id)})
 	})
 	go func() { _ = e.conn.Serve(ctx, e) }()
-	go func() { e.ended <- server.New(jsonrpc.NewStream(b), composer.OSHost(), "test").Serve(ctx) }()
+	go func() {
+		e.ended <- server.New(jsonrpc.NewStream(b), server.Machine{Host: composer.OSHost(), Cache: cache}, "test").Serve(ctx)
+	}()
 	t.Cleanup(func() {
 		stop()
 		select {

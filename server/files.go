@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -10,7 +11,6 @@ import (
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/session"
 
-	"github.com/stubbedev/phpls/document"
 	"github.com/stubbedev/phpls/protocol"
 )
 
@@ -39,7 +39,7 @@ func phpFiles() *protocol.FileOperationRegistrationOptions {
 func created(ctx context.Context, c *call, params protocol.CreateFilesParams) (*protocol.WorkspaceEdit, error) {
 	out := &protocol.WorkspaceEdit{Changes: map[protocol.DocumentURI][]protocol.TextEdit{}}
 	for _, file := range params.Files {
-		path := document.Path(file.URI)
+		path := c.pathOf(file.URI)
 		name, isPHP := strings.CutSuffix(filepath.Base(path), phpExtension)
 		if !isPHP || !lexer.IsLabel(name) {
 			continue
@@ -107,10 +107,10 @@ func usedBesides(ctx context.Context, v *view, gone func(path string) bool) ([]s
 	return used, nil
 }
 
-func within(files []protocol.FileDelete) func(string) bool {
+func (s *Server) within(files []protocol.FileDelete) func(string) bool {
 	return func(path string) bool {
 		for _, f := range files {
-			if dir := document.Path(f.URI); path == dir || strings.HasPrefix(path, dir+string(filepath.Separator)) {
+			if dir := s.pathOf(f.URI); path == dir || strings.HasPrefix(path, dir+string(filepath.Separator)) {
 				return true
 			}
 		}
@@ -120,7 +120,7 @@ func within(files []protocol.FileDelete) func(string) bool {
 
 // willDelete tells what still uses that which the files declare.
 func willDelete(ctx context.Context, c *call, params protocol.DeleteFilesParams) (*protocol.WorkspaceEdit, error) {
-	gone := within(params.Files)
+	gone := c.within(params.Files)
 	for _, project := range c.work.Projects() {
 		v, err := c.view(ctx, project)
 		if err != nil {
@@ -137,15 +137,42 @@ func willDelete(ctx context.Context, c *call, params protocol.DeleteFilesParams)
 	return nil, nil
 }
 
+// applied has the client make an edit that it did not ask for.
+func (c *call) applied(ctx context.Context, label string, edit *protocol.WorkspaceEdit) error {
+	if edit == nil {
+		return nil
+	}
+	done, err := ask(ctx, c.Server, protocol.ApplyWorkspaceEditRequest, protocol.ApplyWorkspaceEditParams{Label: label, Edit: *edit})
+	if err == nil && !done.Applied {
+		err = fmt.Errorf("%s: %w: %s", label, errNotApplied, done.FailureReason)
+	}
+	return err
+}
+
+var errNotApplied = errors.New("the client did not make the edit")
+
+// didCreate writes what a new file is to have only now for a client that did not ask before.
 func didCreate(s *Server, p protocol.CreateFilesParams) error {
+	if w := s.client.workspace; w.ApplyEdit && !of(w.FileOperations).WillCreate {
+		c := s.call()
+		s.aside(func(ctx context.Context) {
+			edit, err := created(ctx, c, p)
+			if err == nil {
+				err = c.applied(ctx, "Declare the class", edit)
+			}
+			if err != nil {
+				s.log(protocol.MessageTypeWarning, err.Error())
+			}
+		})
+	}
 	for _, f := range p.Files {
-		s.fileChanged(document.Path(f.URI))
+		s.fileChanged(s.pathOf(f.URI))
 	}
 	return nil
 }
 
 func didDelete(s *Server, p protocol.DeleteFilesParams) error {
-	gone := within(p.Files)
+	gone := s.within(p.Files)
 	for _, project := range s.work.Projects() {
 		s.aside(func(ctx context.Context) {
 			opened, _, err := project.At(ctx, 0)
@@ -164,8 +191,8 @@ func didDelete(s *Server, p protocol.DeleteFilesParams) error {
 
 func didRename(s *Server, p protocol.RenameFilesParams) error {
 	for _, f := range p.Files {
-		s.fileChanged(document.Path(f.OldURI))
-		s.fileChanged(document.Path(f.NewURI))
+		s.fileChanged(s.pathOf(f.OldURI))
+		s.fileChanged(s.pathOf(f.NewURI))
 	}
 	return nil
 }
@@ -173,7 +200,7 @@ func didRename(s *Server, p protocol.RenameFilesParams) error {
 // fileChanged has the project take a file of PHP as it is now, unless the client has it open.
 func (s *Server) fileChanged(path string) {
 	if filepath.Ext(path) == phpExtension {
-		if _, err := s.document(document.URI(path)); err != nil {
+		if _, err := s.document(s.uriOf(path)); err != nil {
 			s.readAgain(path)
 		}
 	}

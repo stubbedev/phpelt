@@ -179,3 +179,18 @@ func TestReportsFollowTheSettingsOfTheProject(t *testing.T) {
 	say(e, protocol.DidChangeWatchedFilesNotification, protocol.DidChangeWatchedFilesParams{Changes: []protocol.FileEvent{{URI: e.uri("phpstan.neon"), Type: protocol.FileChangeTypeChanged}}})
 	reported("non-existent-function, non-existent-method, invalid-return-statement")
 }
+
+func TestDocumentsOutsideOfProjects(t *testing.T) {
+	e := edit(t, everything(), nil)
+	e.open("a.php", "<?php\nfunction a(int $b): int { return $b; }\n")
+	e.open("c.php", "<?php\necho a('x');\n")
+	if found, _ := diagnosticsOf(e, "c.php", ""); found != "invalid-argument" {
+		t.Error(found)
+	}
+	untitled := protocol.TextDocumentIdentifier{URI: "untitled:Untitled-1"}
+	say(e, protocol.DidOpenTextDocumentNotification, protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{URI: untitled.URI, LanguageID: protocol.LanguageKindPHP, Text: "<?php\nnowhere(strlen('a'), a(1));\n"}})
+	report := request(e, protocol.DocumentDiagnosticRequest, protocol.DocumentDiagnosticParams{TextDocument: untitled}).(*protocol.RelatedFullDocumentDiagnosticReport)
+	if codes(report.Items) != "non-existent-function" {
+		t.Error(codes(report.Items))
+	}
+}

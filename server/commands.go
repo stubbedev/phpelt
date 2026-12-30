@@ -29,7 +29,7 @@ var (
 // commands are what the client can have the server do.
 func commands() map[string]func(context.Context, *call, []protocol.LSPAny) (any, error) {
 	return map[string]func(context.Context, *call, []protocol.LSPAny) (any, error){
-		commandShow: showPlaces, commandRunTest: runTest, commandReopen: reopen,
+		commandShow: showPlaces, commandRunTest: runTest, commandReopen: reopenAll,
 	}
 }
 
@@ -148,10 +148,10 @@ func (c *call) follow(cmd *exec.Cmd) error {
 	return err
 }
 
-// reopen reads all projects again.
-func reopen(_ context.Context, c *call, _ []protocol.LSPAny) (any, error) {
+// reopenAll reads all projects again.
+func reopenAll(_ context.Context, c *call, _ []protocol.LSPAny) (any, error) {
 	for _, p := range c.work.Projects() {
-		p.Reopen(c.settings.Options, sourcesOf(c.documents, c.work, p))
+		c.reopen(p)
 	}
 	return nil, nil
 }

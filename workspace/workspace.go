@@ -2,7 +2,7 @@ package workspace
 
 import (
 	"context"
-	"io/fs"
+	"embed"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -10,6 +10,8 @@ import (
 
 	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/hostfs"
+
+	"github.com/stubbedev/phpls/document"
 )
 
 // Workspace has the projects of the folders that a client works in.
@@ -68,7 +70,7 @@ func (w *Workspace) open(dir string) *Project {
 	host := w.host
 	at := dir
 	if dir == "" {
-		host.FS, at = noFiles{}, string(filepath.Separator)
+		host.FS, at = embed.FS{}, string(filepath.Separator)
 	}
 	p := newProject(host, at, w.options, w.hear)
 	w.projects[dir] = p
@@ -78,10 +80,14 @@ func (w *Workspace) open(dir string) *Project {
 
 // Of gives the project that a file belongs to: that of the outermost composer.json above it in the
 // folder it is in, or of the folder itself. A file in no folder and without a composer.json shares
-// a project with others of that kind, which has no files on disk.
+// a project with others of that kind, which has no files on disk. What is no file is of the folder,
+// if there is one only.
 func (w *Workspace) Of(path string) *Project {
 	w.lock.Lock()
 	defer w.lock.Unlock()
+	if document.Unfiled(path) && len(w.folders) == 1 {
+		return w.open(w.folders[0])
+	}
 	dir := filepath.Dir(path)
 	root, ok := w.roots[dir]
 	if !ok {
@@ -126,11 +132,4 @@ func (w *Workspace) Options(options Options) {
 	w.lock.Lock()
 	defer w.lock.Unlock()
 	w.options = options
-}
-
-// noFiles is a file system without any.
-type noFiles struct{}
-
-func (noFiles) Open(name string) (fs.File, error) {
-	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 }

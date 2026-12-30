@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"time"
 
 	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/hostfs"
@@ -23,7 +24,7 @@ var errNotOpen = errors.New("the document is not open")
 func sourcesOf(open document.Open, work *workspace.Workspace, p *workspace.Project) map[string]string {
 	sources := map[string]string{}
 	for _, d := range open {
-		if d.PHP() && work.Of(d.Path) == p {
+		if d.PHP() && !document.Virtual(d.Path) && work.Of(d.Path) == p {
 			sources[d.Path] = d.Whole.Src
 		}
 	}
@@ -53,7 +54,7 @@ func (s *Server) take(d *document.Document) {
 
 func opened(s *Server, p protocol.DidOpenTextDocumentParams) error {
 	t := p.TextDocument
-	s.take(document.New(t.URI, t.LanguageID, t.Version, document.NewText(t.Text, s.client.encoding)))
+	s.take(document.New(t.URI, s.pathOf(t.URI), t.LanguageID, t.Version, document.NewText(t.Text, s.client.encoding)))
 	return nil
 }
 
@@ -66,7 +67,7 @@ func changed(s *Server, p protocol.DidChangeTextDocumentParams) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", p.TextDocument.URI, err)
 	}
-	s.take(document.New(was.URI, was.Language, p.TextDocument.Version, text))
+	s.take(document.New(was.URI, was.Path, was.Language, p.TextDocument.Version, text))
 	return nil
 }
 
@@ -112,7 +113,7 @@ func changedOnDisk(s *Server, p protocol.DidChangeWatchedFilesParams) error {
 	}
 	again := map[*workspace.Project]bool{}
 	for _, change := range p.Changes {
-		path := document.Path(change.URI)
+		path := s.pathOf(change.URI)
 		switch {
 		case filepath.Ext(path) != phpExtension:
 			if filepath.Base(path) == composer.ManifestName {
@@ -130,14 +131,7 @@ func changedOnDisk(s *Server, p protocol.DidChangeWatchedFilesParams) error {
 }
 
 func changedFolders(s *Server, p protocol.DidChangeWorkspaceFoldersParams) error {
-	dirs := func(folders []protocol.WorkspaceFolder) []string {
-		out := make([]string, len(folders))
-		for i, f := range folders {
-			out[i] = document.Path(protocol.DocumentURI(f.URI))
-		}
-		return out
-	}
-	s.work.Change(dirs(p.Event.Added), dirs(p.Event.Removed))
+	s.work.Change(s.dirs(p.Event.Added), s.dirs(p.Event.Removed))
 	return nil
 }
 
@@ -145,12 +139,13 @@ func changedFolders(s *Server, p protocol.DidChangeWorkspaceFoldersParams) error
 
 func (s *Server) Opening(p *workspace.Project) { s.tokens.begin(s, p) }
 
-func (s *Server) Opened(p *workspace.Project, now *workspace.Opened, err error) {
+func (s *Server) Opened(p *workspace.Project, now *workspace.Opened, took time.Duration, err error) {
 	s.tokens.end(s, p)
 	if err != nil {
-		s.show(protocol.MessageTypeError, fmt.Sprintf("%s: %v", name, err))
+		s.choose(protocol.MessageTypeError, fmt.Sprintf("%s: %v", name, err), "Try again", func() { s.reopen(p) })
 		return
 	}
+	s.measured(now, took)
 	if now.Unread != nil {
 		s.show(protocol.MessageTypeWarning, fmt.Sprintf("%s: %v", name, now.Unread))
 	}
@@ -170,9 +165,49 @@ func (s *Server) Failed(_ *workspace.Project, err error) {
 	s.log(protocol.MessageTypeError, err.Error())
 }
 
+// reopen reads a project again.
+func (s *Server) reopen(p *workspace.Project) {
+	s.lock.Lock()
+	open, options := s.open, s.settings.Options
+	s.lock.Unlock()
+	p.Reopen(options, sourcesOf(open, s.work, p))
+}
+
+// opening is what the user can let the server tell the client: no path, name or code.
+type opening struct {
+	Event        string `json:"event"`
+	Milliseconds int64  `json:"milliseconds"`
+	Files        int    `json:"files"`
+}
+
+func (s *Server) measured(now *workspace.Opened, took time.Duration) {
+	s.lock.Lock()
+	wanted := s.settings.Telemetry
+	s.lock.Unlock()
+	if !wanted {
+		return
+	}
+	raw, err := protocol.Marshal(opening{"opened", took.Milliseconds(), len(now.Files())})
+	if err != nil {
+		s.log(protocol.MessageTypeError, err.Error())
+		return
+	}
+	notify(s, protocol.TelemetryEventNotification, protocol.LSPAny(raw))
+}
+
 // refresh has the client ask again for what it shows, after a project was read.
 func (s *Server) refresh(ctx context.Context) {
 	w := s.client.workspace
+	s.lock.Lock()
+	open := s.open
+	s.lock.Unlock()
+	for uri, d := range open {
+		if s.mirror == "" && document.Virtual(d.Path) {
+			if _, err := ask(ctx, s, protocol.TextDocumentContentRefreshRequest, protocol.TextDocumentContentRefreshParams{URI: uri}); err != nil && ctx.Err() == nil {
+				s.log(protocol.MessageTypeWarning, err.Error())
+			}
+		}
+	}
 	for _, r := range []struct {
 		can bool
 		m   protocol.Request[protocol.Null, protocol.Null]

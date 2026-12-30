@@ -56,7 +56,7 @@ func (c *call) view(ctx context.Context, p *workspace.Project) (*view, error) {
 	}
 	v := &view{call: c, Opened: open, project: p, applied: applied, byPath: map[string][]*document.Document{}}
 	for _, d := range c.documents {
-		if d.PHP() && c.work.Of(d.Path) == p {
+		if d.PHP() && c.projectOf(d.Path) == p {
 			path := open.Autoload.Physical(d.Path)
 			v.byPath[path] = append(v.byPath[path], d)
 		}
@@ -77,7 +77,7 @@ func (v *view) uri(path string) protocol.DocumentURI {
 	if open := v.byPath[path]; len(open) == 1 && !open[0].Cell {
 		return open[0].URI
 	}
-	return document.URI(path)
+	return v.uriOf(path)
 }
 
 // part is what the client knows by one name of a file: all of it, or a cell of a notebook.
@@ -100,7 +100,12 @@ func (v *view) parts(path string) ([]part, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []part{{document.NewText(src, v.client.encoding), document.URI(path), nil}}, nil
+	if v.mirror != "" && document.Virtual(path) {
+		if err := v.mirror.write(path, src); err != nil {
+			return nil, err
+		}
+	}
+	return []part{{document.NewText(src, v.client.encoding), v.uriOf(path), nil}}, nil
 }
 
 // place is a file that a request is about.
@@ -117,7 +122,7 @@ type place struct {
 // at gives the place of a document, and an error if the project has another version of it.
 func (c *call) at(ctx context.Context, uri protocol.DocumentURI) (*place, error) {
 	d, open := c.documents[uri]
-	path := document.Path(uri)
+	path := c.pathOf(uri)
 	if open {
 		path = d.Path
 	}

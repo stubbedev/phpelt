@@ -51,6 +51,10 @@ type Server struct {
 	reports reporter
 	tokens  progressTokens
 	painted painted
+	style   style
+	// mirror and homeless are settled by initialize, the latter for a client that names no folder.
+	mirror   mirror
+	homeless bool
 
 	lock     sync.Mutex
 	phase    phase
@@ -62,8 +66,15 @@ type Server struct {
 	books    map[protocol.URI]document.Notebook
 }
 
-func New(stream *jsonrpc.Stream, host composer.Host, version string) *Server {
-	s := &Server{host: host, version: version, routes: table(handled()), trace: protocol.TraceValueOff}
+// Machine is what the server uses of the machine that it runs on. What PHP itself declares is
+// written into the directory Cache for a client that shows files only.
+type Machine struct {
+	Host  composer.Host
+	Cache string
+}
+
+func New(stream *jsonrpc.Stream, on Machine, version string) *Server {
+	s := &Server{host: on.Host, mirror: mirror(on.Cache), version: version, routes: table(handled()), trace: protocol.TraceValueOff}
 	s.conn = jsonrpc.NewConn(stream, func(c *jsonrpc.Conn, id jsonrpc.ID) {
 		_ = c.Notify(protocol.CancelNotification.Method(), map[string]jsontext.Value{"id": jsontext.Value(id)})
 	})
@@ -177,6 +188,16 @@ func (s *Server) log(kind protocol.MessageType, message string) {
 
 func (s *Server) show(kind protocol.MessageType, message string) {
 	notify(s, protocol.ShowMessageNotification, protocol.ShowMessageParams{Type: kind, Message: message})
+}
+
+// choose shows a message with something to do about it.
+func (s *Server) choose(kind protocol.MessageType, message, action string, do func()) {
+	s.aside(func(ctx context.Context) {
+		chosen, err := ask(ctx, s, protocol.ShowMessageRequest, protocol.ShowMessageRequestParams{Type: kind, Message: message, Actions: []protocol.MessageActionItem{{Title: action}}})
+		if err == nil && chosen != nil && chosen.Title == action {
+			do()
+		}
+	})
 }
 
 func (s *Server) logTrace(message string, params jsontext.Value) {

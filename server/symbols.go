@@ -26,13 +26,25 @@ const mostSymbols = 512
 func (c *call) parse(uri protocol.DocumentURI, use func(text document.Text, tree *ast.File)) error {
 	d, ok := c.documents[uri]
 	if !ok {
-		src, err := c.readFile(document.Path(uri))
+		src, err := c.sourceOf(c.pathOf(uri))
 		if err != nil {
 			return err
 		}
-		d = document.New(uri, protocol.LanguageKindPHP, 0, document.NewText(src, c.client.encoding))
+		d = document.New(uri, c.pathOf(uri), protocol.LanguageKindPHP, 0, document.NewText(src, c.client.encoding))
 	}
 	return parser.Inspect(d.Src, token.Latest, func(tree *ast.File) { use(d.Text, tree) })
+}
+
+// sourceOf gives a file as it is on disk, or what a project has for a path that is none.
+func (c *call) sourceOf(path string) (string, error) {
+	if !document.Virtual(path) {
+		return c.readFile(path)
+	}
+	opened, _, err := c.projectOf(path).At(c.ctx, 0)
+	if err != nil {
+		return "", err
+	}
+	return opened.Source(path)
 }
 
 func outline(_ context.Context, c *call, params protocol.DocumentSymbolParams) (protocol.DocumentSymbolResult, error) {
@@ -185,7 +197,7 @@ func searchSymbols(ctx context.Context, c *call, params protocol.WorkspaceSymbol
 	for _, f := range found[:min(len(found), mostSymbols)] {
 		out = append(out, protocol.WorkspaceSymbol{
 			Name: f.symbol.Name, Kind: f.kind, ContainerName: f.symbol.Class, Data: targetOf(f.symbol, f.path),
-			Location: &protocol.LocationURIOnly{URI: document.URI(f.path)},
+			Location: &protocol.LocationURIOnly{URI: c.uriOf(f.path)},
 		})
 	}
 	if of(c.client.workspace.Symbol).ResolveSupport != nil {

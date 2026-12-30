@@ -95,6 +95,7 @@ func (s *Server) takeSettings(raw protocol.LSPAny) {
 		return
 	}
 	s.configure(set)
+	s.aside(s.offerStyle)
 }
 
 func changedSettings(s *Server, p protocol.DidChangeConfigurationParams) error {

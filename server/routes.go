@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"reflect"
 	"runtime/debug"
 
 	"github.com/stubbedev/phpls/jsonrpc"
@@ -44,9 +45,30 @@ func answers[P, R any](m protocol.Request[P, R], answer func(ctx context.Context
 			return nil, err
 		}
 		return func(ctx context.Context) (any, error) {
-			return guard(c.Server, m, func() (R, error) { return answer(ctx, c, p) })
+			result, err := guard(c.Server, m, func() (R, error) { return answer(ctx, c, p) })
+			if err != nil {
+				return nil, err
+			}
+			return inParts(c.Server, p, result), nil
 		}, nil
 	}}
+}
+
+// mostAtOnce is how many of a list are sent in one message to a client that takes them in parts.
+const mostAtOnce = 256
+
+// inParts sends a long list under the token that the client gave for it, and leaves nothing for the
+// answer then, as the protocol has it.
+func inParts(s *Server, params, result any) any {
+	at, list := reflect.ValueOf(params).FieldByName("PartialResultToken"), reflect.ValueOf(result)
+	if !at.IsValid() || at.IsNil() || list.Kind() != reflect.Slice || list.Len() <= mostAtOnce {
+		return result
+	}
+	show := progress{s, nil, at.Interface().(protocol.ProgressToken)}
+	for from := 0; from < list.Len(); from += mostAtOnce {
+		show.part(list.Slice(from, min(from+mostAtOnce, list.Len())).Interface())
+	}
+	return reflect.MakeSlice(list.Type(), 0, 0).Interface()
 }
 
 // answersFirst routes a request that is answered before the next message is looked at.

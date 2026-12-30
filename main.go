@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"syscall"
@@ -54,7 +55,11 @@ func run() error {
 		return err
 	}
 	debug.SetGCPercent(50)
-	err = server.New(jsonrpc.NewStream(stream), composer.OSHost(), version).Serve(ctx)
+	on := server.Machine{Host: composer.OSHost()}
+	if cache, err := os.UserCacheDir(); err == nil {
+		on.Cache = filepath.Join(cache, "phpls")
+	}
+	err = server.New(jsonrpc.NewStream(stream), on, version).Serve(ctx)
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}

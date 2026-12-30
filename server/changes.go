@@ -6,7 +6,6 @@ import (
 
 	"github.com/stubbedev/phpkit/ast"
 
-	"github.com/stubbedev/phpls/document"
 	"github.com/stubbedev/phpls/protocol"
 )
 
@@ -57,7 +56,7 @@ func (v *view) edit(todo changes) (out *protocol.WorkspaceEdit, complete bool, e
 			complete = false
 			continue
 		}
-		uri := document.URI(path)
+		uri := v.uriOf(path)
 		out.DocumentChanges = append(out.DocumentChanges, &protocol.CreateFile{URI: uri},
 			textChange(uri, nil, []protocol.TextEdit{{NewText: todo.files[path]}}))
 	}
@@ -69,7 +68,7 @@ func (v *view) edit(todo changes) (out *protocol.WorkspaceEdit, complete bool, e
 			complete = false
 			continue
 		}
-		out.DocumentChanges = append(out.DocumentChanges, &protocol.RenameFile{OldURI: v.uri(path), NewURI: document.URI(todo.moves[path])})
+		out.DocumentChanges = append(out.DocumentChanges, &protocol.RenameFile{OldURI: v.uri(path), NewURI: v.uriOf(todo.moves[path])})
 	}
 	return out, complete, nil
 }

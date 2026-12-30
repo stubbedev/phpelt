@@ -20,8 +20,8 @@ type Document struct {
 }
 
 // New gives a document that is a file of its own.
-func New(uri protocol.DocumentURI, language protocol.LanguageKind, version int32, text Text) *Document {
-	return &Document{URI: uri, Path: Path(uri), Language: language, Version: version, Text: text, Whole: text}
+func New(uri protocol.DocumentURI, path string, language protocol.LanguageKind, version int32, text Text) *Document {
+	return &Document{URI: uri, Path: path, Language: language, Version: version, Text: text, Whole: text}
 }
 
 // PHP tells whether the client has the document as one of PHP.

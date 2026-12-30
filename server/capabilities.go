@@ -4,11 +4,14 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/stubbedev/phpls/document"
 	"github.com/stubbedev/phpls/protocol"
 )
 
-// virtualSchemes are of the paths of what PHP and the plugins of phpkit declare.
-var virtualSchemes = []string{"php", "wordpress"}
+var actionKinds = []protocol.CodeActionKind{protocol.CodeActionKindQuickFix}
+
+// styleTriggers end what is formatted while it is typed.
+var styleTriggers = []string{"}", ";"}
 
 // handled are the messages that a client sends, with what answers them.
 func handled() []route {
@@ -65,6 +68,8 @@ func handled() []route {
 		answers(protocol.DocumentRangesFormattingRequest, formatRanges),
 		answers(protocol.DocumentOnTypeFormattingRequest, formatTyped),
 		answers(protocol.ExecuteCommandRequest, execute),
+		answers(protocol.CodeActionRequest, codeActions),
+		answers(protocol.CodeActionResolveRequest, resolveAction),
 
 		hears(protocol.WillSaveTextDocumentNotification, willSave),
 		answers(protocol.WillSaveTextDocumentWaitUntilRequest, beforeSave),
@@ -93,6 +98,7 @@ func handled() []route {
 		answers(protocol.SignatureHelpRequest, help),
 		answers(protocol.CompletionRequest, complete),
 		answers(protocol.CompletionResolveRequest, resolveCompletion),
+		answers(protocol.InlineCompletionRequest, completeInline),
 	}
 }
 
@@ -108,7 +114,7 @@ func capabilities(c client) protocol.ServerCapabilities {
 			FileOperations: &protocol.FileOperationOptions{
 				WillCreate: phpFiles(), DidCreate: phpFiles(), WillRename: phpFiles(), DidRename: phpFiles(), WillDelete: phpFiles(), DidDelete: phpFiles(),
 			},
-			TextDocumentContent: &protocol.TextDocumentContentOptions{Schemes: virtualSchemes},
+			TextDocumentContent: &protocol.TextDocumentContentOptions{Schemes: document.Schemes},
 		},
 	}
 	yes := protocol.Boolean(true)
@@ -116,7 +122,8 @@ func capabilities(c client) protocol.ServerCapabilities {
 	offered.ImplementationProvider, offered.ReferencesProvider, offered.DocumentHighlightProvider = yes, yes, yes
 	offered.DocumentSymbolProvider, offered.CallHierarchyProvider, offered.TypeHierarchyProvider = yes, yes, yes
 	offered.WorkspaceSymbolProvider = &protocol.WorkspaceSymbolOptions{ResolveProvider: true}
-	offered.HoverProvider = yes
+	offered.HoverProvider, offered.InlineCompletionProvider = yes, yes
+	offered.CodeActionProvider = &protocol.CodeActionOptions{CodeActionKinds: actionKinds, ResolveProvider: true}
 	offered.SignatureHelpProvider = &protocol.SignatureHelpOptions{TriggerCharacters: signatureTriggers}
 	offered.CompletionProvider = &protocol.CompletionOptions{TriggerCharacters: completionTriggers, ResolveProvider: true}
 	offered.DocumentLinkProvider = &protocol.DocumentLinkOptions{ResolveProvider: true}
@@ -126,9 +133,11 @@ func capabilities(c client) protocol.ServerCapabilities {
 	if of(c.textDocument.Rename).PrepareSupport {
 		offered.RenameProvider = &protocol.RenameOptions{PrepareProvider: true, WorkDoneProgress: true}
 	}
-	offered.DocumentFormattingProvider = yes
-	offered.DocumentRangeFormattingProvider = &protocol.DocumentRangeFormattingOptions{RangesSupport: true}
-	offered.DocumentOnTypeFormattingProvider = &protocol.DocumentOnTypeFormattingOptions{FirstTriggerCharacter: newline, MoreTriggerCharacter: []string{"}", ";"}}
+	if !c.takesStyleLater() {
+		offered.DocumentFormattingProvider = yes
+		offered.DocumentRangeFormattingProvider = &protocol.DocumentRangeFormattingOptions{RangesSupport: true}
+		offered.DocumentOnTypeFormattingProvider = &protocol.DocumentOnTypeFormattingOptions{FirstTriggerCharacter: newline, MoreTriggerCharacter: styleTriggers}
+	}
 	offered.ExecuteCommandProvider = &protocol.ExecuteCommandOptions{Commands: slices.Sorted(maps.Keys(commands())), WorkDoneProgress: true}
 	offered.SemanticTokensProvider = &protocol.SemanticTokensOptions{Legend: legend(), Range: yes, Full: &protocol.SemanticTokensFullDelta{Delta: true}}
 	offered.InlayHintProvider = &protocol.InlayHintOptions{ResolveProvider: true}

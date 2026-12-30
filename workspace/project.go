@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/stubbedev/phpkit/analyzer"
 	"github.com/stubbedev/phpkit/composer"
@@ -19,6 +20,8 @@ import (
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/settings"
 	"github.com/stubbedev/phpkit/token"
+
+	"github.com/stubbedev/phpls/document"
 )
 
 // ErrClosed is given to who asks a project that is no longer worked in.
@@ -61,8 +64,8 @@ type Opened struct {
 // Listener is told what happens to projects. It must not block.
 type Listener interface {
 	Opening(p *Project)
-	// Opened has what was read, or the error.
-	Opened(p *Project, now *Opened, err error)
+	// Opened has what was read and how long that took, or the error.
+	Opened(p *Project, now *Opened, took time.Duration, err error)
 	// Changed has the analysed files in which something else than before may be found.
 	// All is set after the project was read anew.
 	Changed(p *Project, files []string, all bool)
@@ -206,8 +209,9 @@ func (p *Project) apply(w work) {
 	p.lock.Unlock()
 	if w.reopen {
 		p.hear.Opening(p)
+		began := time.Now()
 		next, err := open(p.host, p.Dir, w.options)
-		p.hear.Opened(p, next, err)
+		p.hear.Opened(p, next, time.Since(began), err)
 		if err == nil {
 			opened, failed = next, nil
 		} else {
@@ -256,7 +260,8 @@ func (o *Opened) update(w work) ([]string, error) {
 }
 
 func open(host composer.Host, dir string, options Options) (*Opened, error) {
-	autoload, err := composer.Load(host, dir)
+	root := project.Root{Host: host, Dir: dir}
+	autoload, err := root.Autoload()
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +270,8 @@ func open(host composer.Host, dir string, options Options) (*Opened, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := session.Open(project.Root{Host: host, Dir: dir, Version: version}, options.config(&set), all.Plugins()...)
+	root.Version = version
+	s, err := session.Open(root, options.config(&set), all.Plugins()...)
 	if err != nil {
 		return nil, err
 	}
@@ -277,8 +283,10 @@ func (o *Opened) Issues(path string, found []analyzer.Issue) []analyzer.Issue {
 	return o.Settings.Filter(path, found)
 }
 
-// Ours tells whether a file is of the project itself and not of a dependency.
-func (o *Opened) Ours(path string) bool { return !o.Autoload.Vendored(path) }
+// Ours tells whether a file is of the project itself, and neither of a dependency nor declared by PHP.
+func (o *Opened) Ours(path string) bool {
+	return !document.Virtual(path) && !o.Autoload.Vendored(path)
+}
 
 // ReadFile gives the source of a file as the project has it, or as it is on disk.
 func (o *Opened) ReadFile(path string) (string, error) {

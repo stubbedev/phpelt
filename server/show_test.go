@@ -253,7 +253,7 @@ func TestLinks(t *testing.T) {
 	var out []string
 	for _, l := range request(e, protocol.DocumentLinkRequest, protocol.DocumentLinkParams{TextDocument: e.id("src/here.php")}) {
 		l = request(e, protocol.DocumentLinkResolveRequest, l)
-		out = append(out, strings.TrimPrefix(document.Path(protocol.DocumentURI(l.Target)), e.dir+"/"))
+		out = append(out, strings.TrimPrefix(string(l.Target), string(document.URI(e.dir))+"/"))
 	}
 	if got := strings.Join(out, ", "); got != "https://example.org/a(b, shop.php, src/Other.php" {
 		t.Error(got)

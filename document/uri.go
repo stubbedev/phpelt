@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/phpls/protocol"
@@ -14,6 +15,7 @@ const (
 	fileScheme  = "file"
 	schemeEnd   = "://"
 	slash       = "/"
+	unfiled     = slash + ":"
 	windows     = "windows"
 	driveLength = 2
 )
@@ -30,14 +32,27 @@ func URI(path string) protocol.DocumentURI {
 	return protocol.DocumentURI((&url.URL{Scheme: fileScheme, Path: path}).String())
 }
 
-// Virtual tells of the path of something that PHP or a plugin declares, which is no file.
-func Virtual(path string) bool { return strings.Contains(path, schemeEnd) }
+// Schemes are of what PHP and the plugins of phpkit declare, which no file does.
+var Schemes = []string{"php", "wordpress"}
 
-// Path gives the path of a file, and the URI itself for anything else.
+// Virtual tells of the path of something that PHP or a plugin declares.
+func Virtual(path string) bool {
+	return slices.ContainsFunc(Schemes, func(scheme string) bool { return strings.HasPrefix(path, scheme+schemeEnd) })
+}
+
+// Unfiled tells of the path of a document that the client has and that is no file, as one that was
+// not saved yet.
+func Unfiled(path string) bool { return strings.HasPrefix(filepath.ToSlash(path), unfiled) }
+
+// Path gives the path of a file, and the URI itself for what is declared. Any other document gets a
+// path that no file has.
 func Path(uri protocol.DocumentURI) string {
+	if Virtual(string(uri)) {
+		return string(uri)
+	}
 	u, err := url.Parse(string(uri))
 	if err != nil || u.Scheme != fileScheme {
-		return string(uri)
+		return filepath.FromSlash(unfiled + string(uri))
 	}
 	path := u.Path
 	if runtime.GOOS == windows {
