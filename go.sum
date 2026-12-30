@@ -4,8 +4,8 @@ github.com/ajitpratap0/GoSQLX v1.19.0 h1:GEif1QAm+AAdYruJL6bq/8XHdiJaTqHNMtCu1SI
 github.com/ajitpratap0/GoSQLX v1.19.0/go.mod h1:BMU6fUHK20tfgMY2e975lpELVOpmuQQ5KGDErBMlECs=
 github.com/stubbedev/memory-go v0.10.0 h1:7lySaxWqaTMtVESVrHMCSVoLLRIJFuOHN+ZBdoJNsAI=
 github.com/stubbedev/memory-go v0.10.0/go.mod h1:xFfvhQ09d56u2cwLypPpEZS/iPQcZ3zW1XAUM8lp66Y=
-github.com/stubbedev/phpkit v0.0.0-20261230153404-4a1730641d29 h1:0v7r8ivzNOoNZ/1+/wZKuPebAAHSiqIVhS8o0hcIjyI=
-github.com/stubbedev/phpkit v0.0.0-20261230153404-4a1730641d29/go.mod h1:rvvfKfecBhlvmfTPevNxDB6w8nYRoeiNqRSRiCk3C38=
+github.com/stubbedev/phpkit v0.0.0-20261230162659-8f052de6f2b6 h1:pcb0IpdeIEiQotyJ+zzMXXZHqYoY0NftQ/doJXF3Xsc=
+github.com/stubbedev/phpkit v0.0.0-20261230162659-8f052de6f2b6/go.mod h1:rvvfKfecBhlvmfTPevNxDB6w8nYRoeiNqRSRiCk3C38=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
