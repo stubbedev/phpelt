@@ -46,7 +46,7 @@ func handled() []route {
 		answers(protocol.TypeDefinitionRequest, defineType),
 		answers(protocol.ImplementationRequest, implement),
 		answers(protocol.ReferencesRequest, refer),
-		answers(protocol.DocumentHighlightRequest, highlight),
+		answers(protocol.DocumentHighlightRequest, highlightUses),
 		answers(protocol.DocumentSymbolRequest, outline),
 		answers(protocol.WorkspaceSymbolRequest, searchSymbols),
 		answers(protocol.WorkspaceSymbolResolveRequest, resolveSymbol),

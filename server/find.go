@@ -224,7 +224,7 @@ func (v *view) references(ctx context.Context, declared bool, of ...session.Symb
 	return out, v.stable()
 }
 
-func highlight(ctx context.Context, c *call, params protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error) {
+func highlightUses(ctx context.Context, c *call, params protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error) {
 	p, err := c.at(ctx, params.TextDocument.URI)
 	if err != nil {
 		return nil, err
