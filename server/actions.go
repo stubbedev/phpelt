@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -93,6 +94,12 @@ func (p *place) quickFixes(seen session.Inspection, span ast.Span) (found []acti
 		for _, fix := range fixed {
 			found = append(found, action{
 				kind: protocol.CodeActionKindQuickFix, title: fix.Title, issue: &issue, preferred: len(fixed) == 1,
+				todo: changes{edits: map[string]ast.TextEdits{p.path: fix.Edits}},
+			})
+		}
+		if fix, ok := fixes.Suppress(seen, issue); ok {
+			found = append(found, action{
+				kind: protocol.CodeActionKindQuickFix, title: fix.Title, issue: &issue,
 				todo: changes{edits: map[string]ast.TextEdits{p.path: fix.Edits}},
 			})
 		}
@@ -216,7 +223,27 @@ func completeInline(ctx context.Context, c *call, params protocol.InlineCompleti
 			}
 		}
 	}
+	if text, ok := p.overriding(seen, offset); ok {
+		out.Items = append(out.Items, protocol.InlineCompletionItem{InsertText: protocol.String(text), Range: &protocol.Range{Start: params.Position, End: params.Position}})
+	}
 	return out, nil
+}
+
+// methodBegun is a declaration of a method up to its name, on a line of its own.
+var methodBegun = regexp.MustCompile(`(?m)^([ \t]*)((?:(?:public|protected|static|final)[ \t]+)*function[ \t]+&?(\w+)\(?)\z`)
+
+// overriding goes on writing the method that is begun at an offset as one that the class inherits.
+func (p *place) overriding(seen session.Inspection, offset uint32) (string, bool) {
+	begun := methodBegun.FindStringSubmatch(p.Src[:offset])
+	if line, _, _ := strings.Cut(p.Src[offset:], "\n"); begun == nil || strings.Trim(line, ") \t\r") != "" {
+		return "", false
+	}
+	text, ok := fixes.Overriding(p.Session, seen, offset, begun[3])
+	if !ok {
+		return "", false
+	}
+	text = strings.ReplaceAll(text, "\n", "\n"+begun[1])
+	return strings.CutPrefix(text[strings.Index(text, "function"):], begun[2][strings.Index(begun[2], "function"):])
 }
 
 // continues gives what is to be written at an offset for an edit that only adds something there,

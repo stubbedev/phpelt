@@ -74,6 +74,7 @@ func handled() []route {
 		hears(protocol.WillSaveTextDocumentNotification, willSave),
 		answers(protocol.WillSaveTextDocumentWaitUntilRequest, beforeSave),
 		answers(protocol.WillCreateFilesRequest, created),
+		answers(protocol.WillRenameFilesRequest, willRename),
 		answers(protocol.WillDeleteFilesRequest, willDelete),
 		hears(protocol.DidCreateFilesNotification, didCreate),
 		hears(protocol.DidRenameFilesNotification, didRename),

@@ -101,3 +101,27 @@ func TestRefactorings(t *testing.T) {
 		}
 	}
 }
+
+func TestInlineOverriding(t *testing.T) {
+	files := shopFiles()
+	files["src/Base.php"] = "<?php\nnamespace App;\nclass Base { protected function sum(int $a, int $b = 2): int { return $a + $b; } }\n"
+	e := edit(t, changing(), files)
+	at := e.spot("src/here.php", "<?php\nnamespace App;\nclass Here extends Base\n{\n    protected function su|m\n}\n")
+	at.Position.Character++
+	found := request(e, protocol.InlineCompletionRequest, protocol.InlineCompletionParams{TextDocument: at.TextDocument, Position: at.Position}).(*protocol.InlineCompletionList)
+	want := "(int $a, int $b = 2): int\n    {\n        return parent::sum($a, $b);\n    }"
+	if len(found.Items) != 1 || string(found.Items[0].InsertText.(protocol.String)) != want {
+		t.Errorf("%+v", found.Items)
+	}
+}
+
+func TestSuppressing(t *testing.T) {
+	e := edit(t, changing(), shopFiles())
+	at := e.spot("src/here.php", "<?php\nnamespace App;\nno|where();\n")
+	for _, one := range request(e, protocol.CodeActionRequest, protocol.CodeActionParams{TextDocument: at.TextDocument, Range: protocol.Range{Start: at.Position, End: at.Position}}) {
+		if a := one.(*protocol.CodeAction); strings.Contains(e.after(a.Edit)["src/here.php"], "@phpstan-ignore function.notFound\nnowhere") {
+			return
+		}
+	}
+	t.Error("no action writes a comment")
+}
