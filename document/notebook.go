@@ -82,7 +82,7 @@ func (n Notebook) Documents(encoding protocol.PositionEncodingKind) ([]*Document
 	type window struct{ from, to int }
 	windows := make([]window, len(n.cells))
 	for i, cell := range n.cells {
-		if !cell.PHP() {
+		if cell.Language != protocol.LanguageKindPHP {
 			continue
 		}
 		windows[i].from = src.Len()

@@ -10,10 +10,8 @@ import (
 	"github.com/stubbedev/phpkit/codex"
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/names"
-	"github.com/stubbedev/phpkit/parser"
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/symbols"
-	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/phpelt/document"
 	"github.com/stubbedev/phpelt/protocol"
@@ -32,7 +30,7 @@ func (c *call) parse(uri protocol.DocumentURI, use func(text document.Text, tree
 		}
 		d = document.New(uri, c.pathOf(uri), protocol.LanguageKindPHP, 0, document.NewText(src, c.client.encoding))
 	}
-	return parser.Inspect(d.Src, token.Latest, func(tree *ast.File) { use(d.Text, tree) })
+	return d.Inspect(func(tree *ast.File) { use(d.Text, tree) })
 }
 
 // sourceOf gives a file as it is on disk, or what a project has for a path that is none.

@@ -50,6 +50,9 @@ vim.lsp.config("phpelt", {
 vim.lsp.enable("phpelt")
 ```
 
+Blade templates work like PHP files, as the language `blade` or by their name:
+add `"blade"` to `filetypes`. They are not formatted by Pint, and have no fixes.
+
 ### Settings
 
 The client gives them as the section `phpelt`, or as `initializationOptions`.

@@ -64,7 +64,7 @@ func fold(_ context.Context, c *call, params protocol.FoldingRangeParams) ([]pro
 	return f.found, err
 }
 
-// tokens folds what is between brackets, comments, heredocs and regions.
+// tokens folds what is between brackets, statements with a word for their end, comments, heredocs and regions.
 func (f *folder) tokens(tree *ast.File) {
 	type open struct {
 		at    uint32
@@ -84,12 +84,12 @@ func (f *folder) tokens(tree *ast.File) {
 		comments = ast.Span{}
 	}
 	var heredoc uint32
-	for _, t := range lexer.Lex(f.text.Src, tree.Version) {
+	for _, t := range tree.Tokens(nil, f.text.Src) {
 		text := t.Text(f.text.Src)
-		if t.Kind == token.Whitespace {
+		if text == "" {
 			continue
 		}
-		if t.Kind != token.Comment || strings.HasPrefix(text, "/*") {
+		if t.Kind != token.Comment || !lineComment(text) {
 			flush()
 		}
 		switch t.Kind {
@@ -107,7 +107,7 @@ func (f *folder) tokens(tree *ast.File) {
 					f.add(ast.Span{Start: regions[n-1].at, End: end}, protocol.FoldingRangeKindRegion, regions[n-1].name)
 					regions = regions[:n-1]
 				}
-			} else if strings.HasPrefix(text, "/*") {
+			} else if !lineComment(text) {
 				f.add(ast.Span{Start: t.Start, End: end}, protocol.FoldingRangeKindComment, "")
 			} else {
 				if comments.End == 0 {
@@ -119,6 +119,8 @@ func (f *folder) tokens(tree *ast.File) {
 			heredoc = t.Start
 		case token.EndHeredoc:
 			f.add(ast.Span{Start: heredoc, End: t.End}, "", "")
+		case token.EndIf, token.EndFor, token.EndForeach, token.EndWhile, token.EndSwitch, token.EndDeclare:
+			f.block(tree, t)
 		default:
 			if t.Kind == token.ConstantString || t.Kind == token.EncapsedAndWhitespace || t.Kind == token.InlineHTML {
 				continue
@@ -133,6 +135,23 @@ func (f *folder) tokens(tree *ast.File) {
 		}
 	}
 	flush()
+}
+
+// lineComment tells a comment that ends with its line from one with an end of its own.
+func lineComment(text string) bool {
+	return strings.HasPrefix(text, "//") || strings.HasPrefix(text, "#")
+}
+
+// block folds a statement with a word for its end from below the line that it begins on.
+func (f *folder) block(tree *ast.File, end lexer.Token) {
+	var whole ast.Span
+	ast.Covering(tree, ast.Span{Start: end.Start, End: end.End}, func(n ast.Node) bool {
+		whole = n.Span()
+		return true
+	})
+	if first := strings.IndexByte(whole.Text(f.text.Src), '\n'); first >= 0 && whole.Start+uint32(first) < end.Start {
+		f.add(ast.Span{Start: whole.Start + uint32(first), End: end.Start}, "", "")
+	}
 }
 
 func (f *folder) imports(tree *ast.File) {
@@ -207,7 +226,7 @@ var colour = regexp.MustCompile(`#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3
 func colours(_ context.Context, c *call, params protocol.DocumentColorParams) ([]protocol.ColorInformation, error) {
 	found := []protocol.ColorInformation{}
 	err := c.parse(params.TextDocument.URI, func(text document.Text, tree *ast.File) {
-		for _, t := range lexer.Lex(text.Src, tree.Version) {
+		for _, t := range tree.Tokens(nil, text.Src) {
 			switch t.Kind {
 			case token.ConstantString, token.EncapsedAndWhitespace, token.InlineHTML:
 			default:
@@ -323,7 +342,7 @@ var voids = map[string]bool{
 // html gives the text outside of PHP with PHP blanked out, so that offsets stay.
 func html(src string, tree *ast.File) string {
 	out := []byte(strings.Repeat(" ", len(src)))
-	for _, t := range lexer.Lex(src, tree.Version) {
+	for _, t := range tree.Tokens(nil, src) {
 		if t.Kind == token.InlineHTML {
 			copy(out[t.Start:t.End], src[t.Start:t.End])
 		}

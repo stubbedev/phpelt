@@ -11,7 +11,6 @@ import (
 	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/consteval"
 	"github.com/stubbedev/phpkit/hostfs"
-	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/token"
 
@@ -31,7 +30,7 @@ func links(_ context.Context, c *call, params protocol.DocumentLinkParams) ([]pr
 	found := []protocol.DocumentLink{}
 	uri := params.TextDocument.URI
 	err := c.parse(uri, func(text document.Text, tree *ast.File) {
-		for _, t := range lexer.Lex(text.Src, tree.Version) {
+		for _, t := range tree.Tokens(nil, text.Src) {
 			switch t.Kind {
 			case token.Comment, token.DocComment, token.ConstantString, token.EncapsedAndWhitespace, token.InlineHTML:
 				for _, m := range webAddress.FindAllStringIndex(t.Text(text.Src), -1) {

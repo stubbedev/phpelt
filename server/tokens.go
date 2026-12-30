@@ -326,14 +326,14 @@ func (p *painter) words() {
 	for _, t := range p.found {
 		painted[t.span.Start] = true
 	}
-	for _, t := range lexer.Lex(p.seen.Src, p.seen.Tree.Version) {
+	for _, t := range p.seen.Tree.Tokens(nil, p.seen.Src) {
 		at := ast.Span{Start: t.Start, End: t.End}
 		if painted[t.Start] {
 			continue
 		}
 		text := t.Text(p.seen.Src)
 		switch t.Kind {
-		case token.Whitespace, token.InlineHTML, token.Identifier, token.OpenTag, token.OpenTagWithEcho, token.CloseTag:
+		case token.InlineHTML, token.Identifier, token.OpenTag, token.OpenTagWithEcho, token.CloseTag:
 			continue
 		case token.Comment:
 			p.add(at, tokenComment, 0)
@@ -344,7 +344,7 @@ func (p *painter) words() {
 		case token.IntegerLiteral, token.FloatLiteral:
 			p.add(at, tokenNumber, 0)
 		default:
-			if _, ok := token.Keyword(strings.ToLower(text)); ok {
+			if _, ok := token.Keyword(strings.ToLower(strings.TrimPrefix(text, "@"))); ok {
 				p.add(at, tokenKeyword, 0)
 			} else if len(text) > 0 && strings.Contains("+-*/%.=!<>&|^~?:@", text[:1]) {
 				p.add(at, tokenOperator, 0)
