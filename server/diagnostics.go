@@ -28,31 +28,21 @@ var severities = [...]protocol.DiagnosticSeverity{
 	analyzer.Info: protocol.DiagnosticSeverityInformation, analyzer.Warning: protocol.DiagnosticSeverityWarning, analyzer.Error: protocol.DiagnosticSeverityError,
 }
 
-var tags = func() map[analyzer.Code][]protocol.DiagnosticTag {
-	of := map[analyzer.Code][]protocol.DiagnosticTag{}
-	for _, c := range []analyzer.Code{analyzer.DeprecatedUsage, analyzer.DeprecatedSyntax, analyzer.LaterDeprecated} {
-		of[c] = []protocol.DiagnosticTag{protocol.DiagnosticTagDeprecated}
+func tagsOf(code analyzer.Code) (tags []protocol.DiagnosticTag) {
+	if code.Deprecation() {
+		tags = append(tags, protocol.DiagnosticTagDeprecated)
 	}
-	for _, c := range []analyzer.Code{
-		analyzer.UnreachableCode, analyzer.UnusedVariable, analyzer.UnusedParameter, analyzer.UnusedPragma, analyzer.UnusedAssignment,
-		analyzer.OverwrittenAssignment, analyzer.UnusedExpression, analyzer.UnusedAssignmentFlow, analyzer.UnreadVariable,
-		analyzer.RedundantAssignment, analyzer.UnusedStep, analyzer.UnusedStepFlow, analyzer.UnusedForeachValue, analyzer.UnusedForeachValueFlow,
-		analyzer.UnusedForeachKey, analyzer.UnusedForeachKeyFlow, analyzer.UnusedCaughtFlow, analyzer.UnusedArrayItem, analyzer.UnusedArrayItemFlow,
-		analyzer.UnusedLabel, analyzer.UselessCast, analyzer.UnusedMethod, analyzer.UnusedClassConstant, analyzer.UnusedConstructor,
-		analyzer.UnusedLocalParameter, analyzer.UnusedLocalParameterFlow, analyzer.UnusedConstructorParameter, analyzer.UnusedConstructorParameterFlow,
-		analyzer.UnusedClosureUse, analyzer.UnusedClosureUseFlow, analyzer.UnusedClosureParameter, analyzer.UnnecessaryNullsafe,
-		analyzer.UnnecessaryVarAnnotation, analyzer.UnnecessaryCoalesce, analyzer.DeadCatch,
-	} {
-		of[c] = []protocol.DiagnosticTag{protocol.DiagnosticTagUnnecessary}
+	if code.Unnecessary() {
+		tags = append(tags, protocol.DiagnosticTagUnnecessary)
 	}
-	return of
-}()
+	return tags
+}
 
 func diagnosticOf(text document.Text, issue analyzer.Issue) protocol.Diagnostic {
 	return protocol.Diagnostic{
 		Range: text.Range(issue.Focus()), Severity: severities[issue.Severity], Code: protocol.String(issue.Code.String()),
 		CodeDescription: &protocol.CodeDescription{Href: rulesPage}, Source: name,
-		Message: protocol.String(issue.Message()), Tags: tags[issue.Code],
+		Message: protocol.String(issue.Message()), Tags: tagsOf(issue.Code),
 	}
 }
 
