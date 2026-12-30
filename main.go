@@ -1,4 +1,4 @@
-// Command phpls is a language server for PHP.
+// Command phpelt is a language server for PHP.
 package main
 
 import (
@@ -18,8 +18,8 @@ import (
 
 	"github.com/stubbedev/phpkit/composer"
 
-	"github.com/stubbedev/phpls/jsonrpc"
-	"github.com/stubbedev/phpls/server"
+	"github.com/stubbedev/phpelt/jsonrpc"
+	"github.com/stubbedev/phpelt/server"
 )
 
 const dialTimeout = 10 * time.Second
@@ -29,7 +29,7 @@ var version = "dev"
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "phpls:", err)
+		fmt.Fprintln(os.Stderr, "phpelt:", err)
 		os.Exit(1)
 	}
 }
@@ -57,7 +57,7 @@ func run() error {
 	debug.SetGCPercent(50)
 	on := server.Machine{Host: composer.OSHost()}
 	if cache, err := os.UserCacheDir(); err == nil {
-		on.Cache = filepath.Join(cache, "phpls")
+		on.Cache = filepath.Join(cache, "phpelt")
 	}
 	err = server.New(jsonrpc.NewStream(stream), on, version).Serve(ctx)
 	if errors.Is(err, context.Canceled) {

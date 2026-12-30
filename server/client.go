@@ -3,7 +3,7 @@ package server
 import (
 	"slices"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // client is what the other side can do, with everything there that it left out.

@@ -13,7 +13,7 @@ import (
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/symbols"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // item is a symbol of a hierarchy, for calls and for types.

@@ -1,4 +1,4 @@
-module github.com/stubbedev/phpls
+module github.com/stubbedev/phpelt
 
 go 1.27.5
 

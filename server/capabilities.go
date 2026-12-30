@@ -4,8 +4,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/stubbedev/phpls/document"
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 var actionKinds = []protocol.CodeActionKind{protocol.CodeActionKindQuickFix, protocol.CodeActionKindRefactor, protocol.CodeActionKindSourceOrganizeImports, protocol.CodeActionKindSourceFixAll, protocol.CodeActionKindNotebook}

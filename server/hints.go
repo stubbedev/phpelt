@@ -11,7 +11,7 @@ import (
 	"github.com/stubbedev/phpkit/symbols"
 	"github.com/stubbedev/phpkit/types"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // Hints tells what is shown between the code.

@@ -16,7 +16,7 @@ import (
 	"github.com/stubbedev/phpkit/symbols"
 	"github.com/stubbedev/phpkit/token"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 type tokenType uint32

@@ -12,9 +12,9 @@ import (
 	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/hostfs"
 
-	"github.com/stubbedev/phpls/document"
-	"github.com/stubbedev/phpls/protocol"
-	"github.com/stubbedev/phpls/workspace"
+	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
 const phpExtension = ".php"

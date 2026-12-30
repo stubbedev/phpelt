@@ -7,8 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/stubbedev/phpls/protocol"
-	"github.com/stubbedev/phpls/workspace"
+	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
 // progress reports what a request found so far, and that it is at work, under the tokens that the

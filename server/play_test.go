@@ -9,13 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/phpls/document"
-	"github.com/stubbedev/phpls/jsonrpc"
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/jsonrpc"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // playedProject names a project on this machine whose files are typed in as well.
-const playedProject = "PHPLS_PLAY"
+const playedProject = "PHPELT_PLAY"
 
 const played = `<?php
 

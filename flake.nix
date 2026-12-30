@@ -1,5 +1,5 @@
 {
-  description = "phpls - a language server for PHP";
+  description = "phpelt - a language server for PHP";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

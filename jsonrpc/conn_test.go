@@ -10,7 +10,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/stubbedev/phpls/jsonrpc"
+	"github.com/stubbedev/phpelt/jsonrpc"
 )
 
 type handler struct {

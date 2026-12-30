@@ -3,7 +3,7 @@ package server_test
 import (
 	"testing"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 const (

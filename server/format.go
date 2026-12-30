@@ -14,7 +14,7 @@ import (
 	"github.com/stubbedev/phpkit/format/pint"
 	"github.com/stubbedev/phpkit/hostfs"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // OnSave tells what is done to a document before it is saved.

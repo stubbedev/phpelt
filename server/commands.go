@@ -11,14 +11,14 @@ import (
 
 	"github.com/stubbedev/phpkit/lexer"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 const (
 	// commandShow shows places. A client that has a list for them runs it by itself.
-	commandShow    = "phpls.showLocations"
-	commandRunTest = "phpls.runTest"
-	commandReopen  = "phpls.reopen"
+	commandShow    = "phpelt.showLocations"
+	commandRunTest = "phpelt.runTest"
+	commandReopen  = "phpelt.reopen"
 )
 
 var (

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/phpls/document"
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 const book = "nb/a.ipynb"

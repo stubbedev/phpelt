@@ -1,4 +1,4 @@
-# phpls
+# phpelt
 
 A PHP language server that implements every message of the Language Server
 Protocol 3.18. It reads PHP with [phpkit](https://github.com/stubbedev/phpkit)
@@ -7,26 +7,26 @@ and never runs the project's code to answer.
 ## Run
 
 ```sh
-go install github.com/stubbedev/phpls@latest
-phpls            # standard input and output
-phpls -socket 9000
-phpls -pipe /tmp/phpls.sock
+go install github.com/stubbedev/phpelt@latest
+phpelt            # standard input and output
+phpelt -socket 9000
+phpelt -pipe /tmp/phpelt.sock
 ```
 
 Neovim:
 
 ```lua
-vim.lsp.config("phpls", {
-  cmd = { "phpls" },
+vim.lsp.config("phpelt", {
+  cmd = { "phpelt" },
   filetypes = { "php" },
   root_markers = { "composer.json", ".git" },
 })
-vim.lsp.enable("phpls")
+vim.lsp.enable("phpelt")
 ```
 
 ## Settings
 
-The client gives them as the section `phpls`, or as `initializationOptions`.
+The client gives them as the section `phpelt`, or as `initializationOptions`.
 
 | Setting | Default | |
 |---|---|---|
@@ -50,9 +50,9 @@ What the project says comes from `phpstan.neon` with its baselines, else from
 
 | Command | |
 |---|---|
-| `phpls.reopen` | read all projects again |
-| `phpls.runTest` | run a test with Pest or PHPUnit, when its lens is chosen |
-| `phpls.showLocations` | show the places of a lens |
+| `phpelt.reopen` | read all projects again |
+| `phpelt.runTest` | run a test with Pest or PHPUnit, when its lens is chosen |
+| `phpelt.showLocations` | show the places of a lens |
 
 ## Work on it
 
@@ -61,5 +61,5 @@ What the project says comes from `phpstan.neon` with its baselines, else from
 - `nix develop` has the tools. `just check` runs all checks, and
   `just generate` writes `protocol/` again from the meta model of the
   specification.
-- `PHPLS_PLAY=/path/to/project go test -run TypingInAProject ./server` types the
+- `PHPELT_PLAY=/path/to/project go test -run TypingInAProject ./server` types the
   files of a project into the server.

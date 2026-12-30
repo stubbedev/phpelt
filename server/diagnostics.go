@@ -13,9 +13,9 @@ import (
 	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/session"
 
-	"github.com/stubbedev/phpls/document"
-	"github.com/stubbedev/phpls/protocol"
-	"github.com/stubbedev/phpls/workspace"
+	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
 const (

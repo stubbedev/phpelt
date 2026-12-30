@@ -9,7 +9,7 @@ import (
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/session"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 var errNotOurs = errors.New("not declared in this project")

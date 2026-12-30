@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/stubbedev/phpls/protocol"
-	"github.com/stubbedev/phpls/workspace"
+	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
-// Settings are those of the user, as the client has them in its section phpls.
+// Settings are those of the user, as the client has them in its section phpelt.
 type Settings struct {
 	workspace.Options `json:",inline"`
 	// Formatter names the tool whose style is used. It is that whose configuration the project

@@ -14,7 +14,7 @@ import (
 	"github.com/stubbedev/phpkit/refactor"
 	"github.com/stubbedev/phpkit/session"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 func willSave(*Server, protocol.WillSaveTextDocumentParams) error { return nil }

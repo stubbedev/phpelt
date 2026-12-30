@@ -12,14 +12,14 @@ import (
 
 	"github.com/stubbedev/phpkit/composer"
 
-	"github.com/stubbedev/phpls/document"
-	"github.com/stubbedev/phpls/jsonrpc"
-	"github.com/stubbedev/phpls/protocol"
-	"github.com/stubbedev/phpls/workspace"
+	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/jsonrpc"
+	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
 const (
-	name             = "phpls"
+	name             = "phpelt"
 	optionalPrefix   = "$/"
 	msgNotInitalized = "the client has not sent initialize"
 	msgShutDown      = "the server was shut down"

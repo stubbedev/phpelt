@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/stubbedev/phpls/jsonrpc"
-	"github.com/stubbedev/phpls/protocol"
-	"github.com/stubbedev/phpls/server"
+	"github.com/stubbedev/phpelt/jsonrpc"
+	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/server"
 )
 
 const manifest = `{"name": "a/b", "require": {"php": "^8.4"}, "autoload": {"psr-4": {"App\\": "src/"}}}`

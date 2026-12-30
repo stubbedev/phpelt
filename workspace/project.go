@@ -21,7 +21,7 @@ import (
 	"github.com/stubbedev/phpkit/settings"
 	"github.com/stubbedev/phpkit/token"
 
-	"github.com/stubbedev/phpls/document"
+	"github.com/stubbedev/phpelt/document"
 )
 
 // ErrClosed is given to who asks a project that is no longer worked in.

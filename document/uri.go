@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 const (

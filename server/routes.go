@@ -8,9 +8,9 @@ import (
 	"reflect"
 	"runtime/debug"
 
-	"github.com/stubbedev/phpls/jsonrpc"
-	"github.com/stubbedev/phpls/protocol"
-	"github.com/stubbedev/phpls/workspace"
+	"github.com/stubbedev/phpelt/jsonrpc"
+	"github.com/stubbedev/phpelt/protocol"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
 // route is what a message goes to. A request is prepared in the order of the messages, and what

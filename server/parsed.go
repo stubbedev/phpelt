@@ -14,8 +14,8 @@ import (
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/token"
 
-	"github.com/stubbedev/phpls/document"
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // What is in this file goes by the text of a document alone, and does not wait for its project.

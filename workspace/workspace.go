@@ -11,7 +11,7 @@ import (
 	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/hostfs"
 
-	"github.com/stubbedev/phpls/document"
+	"github.com/stubbedev/phpelt/document"
 )
 
 // Workspace has the projects of the folders that a client works in.

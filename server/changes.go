@@ -6,7 +6,7 @@ import (
 
 	"github.com/stubbedev/phpkit/ast"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // changes is something to do to files, by their paths.

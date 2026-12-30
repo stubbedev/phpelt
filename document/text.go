@@ -8,7 +8,7 @@ import (
 
 	"github.com/stubbedev/phpkit/ast"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // ErrOutside is given for a change of text that the document does not have.

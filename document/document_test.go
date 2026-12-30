@@ -3,8 +3,8 @@ package document_test
 import (
 	"testing"
 
-	"github.com/stubbedev/phpls/document"
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 func TestURIs(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 
 	"github.com/stubbedev/phpkit/composer"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 const (

@@ -3,7 +3,7 @@ package document
 import (
 	"maps"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // Document is one version of a file that a client has open. It does not change.

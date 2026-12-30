@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/phpls/jsonrpc"
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/jsonrpc"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 func TestEveryMessageOfTheClientIsHandled(t *testing.T) {

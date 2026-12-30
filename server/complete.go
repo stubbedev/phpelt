@@ -15,7 +15,7 @@ import (
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/types"
 
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // mostCompletions are sent at once: the client asks again when more is typed.

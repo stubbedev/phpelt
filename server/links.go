@@ -15,8 +15,8 @@ import (
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/token"
 
-	"github.com/stubbedev/phpls/document"
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 var webAddress = regexp.MustCompile(`https?://[^\s"'<>\\{}|^` + "`" + `]*[^\s"'<>\\{}|^` + "`" + `.,;:!?()\[\]]`)

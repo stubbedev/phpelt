@@ -3,8 +3,8 @@ package server
 import (
 	"fmt"
 
-	"github.com/stubbedev/phpls/document"
-	"github.com/stubbedev/phpls/protocol"
+	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/protocol"
 )
 
 // takeNotebook has a version of a notebook in place of that before.
