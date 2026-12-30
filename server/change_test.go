@@ -3,6 +3,7 @@ package server_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stubbedev/phpelt/document"
 	"github.com/stubbedev/phpelt/protocol"
@@ -167,11 +168,9 @@ func TestOrganizingImports(t *testing.T) {
 		`{"formatter": "pint", "onSave": {"format": true, "organizeImports": true}}`: "use Shop\\Book;\nuse Shop\\Priced;\n\nfunction f(Book $b, Priced $p)",
 	} {
 		set(settings)
-		got := ""
-		for range 100 {
-			if got = save(); strings.Contains(got, want) {
-				break
-			}
+		got := save()
+		for until := time.Now().Add(10 * time.Second); !strings.Contains(got, want) && time.Now().Before(until); got = save() {
+			time.Sleep(time.Millisecond)
 		}
 		if !strings.Contains(got, want) {
 			t.Errorf("%s: %s", settings, got)
