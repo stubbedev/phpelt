@@ -1,0 +1,8 @@
+{
+    "autoload": {
+        "psr-4": {
+            "Shop\\": "src/",
+            "Illuminate\\": "vendor/laravel/framework/src/Illuminate/"
+        }
+    }
+}

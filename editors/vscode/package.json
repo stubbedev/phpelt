@@ -1,0 +1,263 @@
+{
+  "name": "phpelt",
+  "displayName": "phpelt",
+  "description": "PHP Extended Language Tools: analysis, completion, navigation, refactoring and formatting of PHP and its templates.",
+  "version": "0.0.0",
+  "publisher": "stubbedev",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "homepage": "https://github.com/stubbedev/phpelt/tree/main/editors/vscode",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/stubbedev/phpelt.git",
+    "directory": "editors/vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/stubbedev/phpelt/issues"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "php",
+    "blade",
+    "twig",
+    "laravel",
+    "phpstan",
+    "psalm",
+    "lsp"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onLanguage:php",
+    "onLanguage:blade",
+    "onLanguage:twig"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Running tests is disabled in Restricted Mode because it executes code from the workspace."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "twig",
+        "aliases": [
+          "Twig",
+          "twig"
+        ],
+        "extensions": [
+          ".twig"
+        ],
+        "configuration": "./language-configuration-twig.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "phpelt.restart",
+        "title": "Restart Server",
+        "category": "phpelt"
+      },
+      {
+        "command": "phpelt.showOutput",
+        "title": "Show Output",
+        "category": "phpelt"
+      },
+      {
+        "command": "phpelt.reopen",
+        "title": "Read All Projects Again",
+        "category": "phpelt"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "phpelt.reopen",
+          "when": "phpelt.running"
+        }
+      ]
+    },
+    "configuration": [
+      {
+        "title": "phpelt",
+        "properties": {
+          "phpelt.path": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "Absolute path of the `phpelt` binary; user settings only. When empty, `phpelt` is looked up on `PATH`, then inside this extension."
+          },
+          "phpelt.phpVersion": {
+            "type": "string",
+            "default": "",
+            "examples": [
+              "8.4"
+            ],
+            "scope": "window",
+            "markdownDescription": "The PHP version that the code is for. Empty for that of the project."
+          },
+          "phpelt.level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 10,
+            "default": null,
+            "scope": "window",
+            "markdownDescription": "The PHPStan level. null for that of the project."
+          },
+          "phpelt.strict": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "scope": "window",
+            "markdownDescription": "The rules of phpstan-strict-rules. null for as the project has it."
+          },
+          "phpelt.psalm": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "scope": "window",
+            "markdownDescription": "The rules that only Psalm has. null for as the project has it."
+          },
+          "phpelt.proof": {
+            "type": "boolean",
+            "default": false,
+            "scope": "window",
+            "markdownDescription": "Rules that ask for a proof that nothing fails."
+          },
+          "phpelt.inferUndeclared": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "scope": "window",
+            "markdownDescription": "Read types that are not declared from the code. This is on unless it is false."
+          },
+          "phpelt.ownSettings": {
+            "type": "boolean",
+            "default": false,
+            "scope": "window",
+            "markdownDescription": "Leave phpstan.neon and psalm.xml unread."
+          },
+          "phpelt.formatter": {
+            "type": "string",
+            "enum": [
+              "",
+              "pint",
+              "mago",
+              "none"
+            ],
+            "default": "",
+            "scope": "window",
+            "markdownDescription": "The tool whose style is used. Empty for the one that the project uses."
+          },
+          "phpelt.telemetry": {
+            "type": "boolean",
+            "default": false,
+            "scope": "window",
+            "markdownDescription": "Write to the output how long opening a project took. It is sent nowhere."
+          },
+          "phpelt.trace.server": {
+            "type": "string",
+            "enum": [
+              "off",
+              "messages",
+              "verbose"
+            ],
+            "default": "off",
+            "scope": "window",
+            "markdownDescription": "Log the messages exchanged with the server to the phpelt output."
+          }
+        }
+      },
+      {
+        "title": "Hints",
+        "properties": {
+          "phpelt.hints.parameterNames": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "markdownDescription": "Show the names of parameters at arguments."
+          },
+          "phpelt.hints.parameterTypes": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "markdownDescription": "Show the types of parameters that declare none."
+          },
+          "phpelt.hints.returnTypes": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "markdownDescription": "Show the return types of functions that declare none."
+          },
+          "phpelt.hints.variableTypes": {
+            "type": "boolean",
+            "default": false,
+            "scope": "window",
+            "markdownDescription": "Show the types of variables."
+          }
+        }
+      },
+      {
+        "title": "On Save",
+        "properties": {
+          "phpelt.onSave.format": {
+            "type": "boolean",
+            "default": false,
+            "scope": "window",
+            "markdownDescription": "Format before a file is saved."
+          },
+          "phpelt.onSave.organizeImports": {
+            "type": "boolean",
+            "default": false,
+            "scope": "window",
+            "markdownDescription": "Sort imports before a file is saved."
+          }
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "lint": "eslint --max-warnings 0 .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'test/unit/*.test.ts'",
+    "test:integration": "node scripts/build.ts --tests && go -C ../.. build -o editors/vscode/out/phpelt . && node test/integration/run.ts out/phpelt",
+    "package": "node scripts/package.ts",
+    "vscode:prepublish": "node scripts/build.ts --production"
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "20.19.43",
+    "@types/vscode": "1.91.0",
+    "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "eslint": "10.16.0",
+    "ovsx": "1.4.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  },
+  "overrides": {
+    "minimatch": "11.0.10"
+  }
+}

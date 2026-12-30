@@ -1,0 +1,17 @@
+{
+  "languages": [
+    {
+      "languageId": "php",
+      "extensions": [".php"]
+    },
+    {
+      "languageId": "blade",
+      "extensions": [".blade.php"]
+    },
+    {
+      "languageId": "twig",
+      "extensions": [".twig"]
+    }
+  ],
+  "schemes": ["php", "wordpress"]
+}
