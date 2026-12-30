@@ -34,7 +34,8 @@ var fields = []struct {
 type source struct {
 	name   string
 	reader *Reader
-	// to is where each test of the report goes in the table of the result.
+	// to is where each test of the report goes in the table of the result. Nil leaves the hits as they
+	// are.
 	to []uint32
 
 	// head is the file that is next, and nil after the last one.
@@ -91,7 +92,10 @@ func (s *source) read(done <-chan struct{}, reading *sync.WaitGroup) {
 			}
 			more, err := s.reader.Next(&e)
 			if err == nil && more {
-				err = s.reader.decode(&e, into, s.to)
+				err = s.reader.Decode(&e, into)
+			}
+			if err == nil && more && s.to != nil {
+				into.renumber(s.to)
 			}
 			if err != nil {
 				s.failed = fmt.Errorf("%s: %w", s.name, err)

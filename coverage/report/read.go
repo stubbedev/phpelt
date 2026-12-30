@@ -175,11 +175,9 @@ func (r *Reader) end() error {
 }
 
 // Decode reads an entry of the report into a file. Entries may be decoded at the same time.
-func (r *Reader) Decode(e *Entry, into *File) error { return r.decode(e, into, nil) }
-
-func (r *Reader) decode(e *Entry, into *File, to []uint32) error {
+func (r *Reader) Decode(e *Entry, into *File) error {
 	into.reset(e.path)
-	d := decoder{cursor{src: e.raw}, into, r.version, r.header.Tests.Len(), to}
+	d := decoder{cursor{src: e.raw}, into, r.version, r.header.Tests.Len()}
 	if err := d.file(); err != nil {
 		return fmt.Errorf("%s: %w", e.path, err)
 	}

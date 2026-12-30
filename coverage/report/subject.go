@@ -51,6 +51,21 @@ func (s Subject) String() string {
 	return buckets[s.Kind].shown + s.Name
 }
 
+// Class gives the test class that a test or bucket is of, if it is of one.
+func (s Subject) Class() string {
+	if s.Kind != Test {
+		return s.Name
+	}
+	class, _, method := strings.Cut(s.Name, scope)
+	if !method {
+		return ""
+	}
+	return class
+}
+
+// shared tells whether what ran was not for some of the tests only, so that all may depend on it.
+func (s Subject) shared() bool { return s.Kind == Bootstrap || s.Kind == BetweenTests }
+
 func (s Subject) compare(other Subject) int {
 	return cmp.Or(cmp.Compare(s.Kind, other.Kind), strings.Compare(s.Name, other.Name))
 }

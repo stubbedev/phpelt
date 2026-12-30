@@ -123,8 +123,6 @@ func (g *PathGraph) equal(other *PathGraph) bool {
 	})
 }
 
-// check checks what was read. Paths that nothing took any more were taken out before if they had
-// hits.
 func (p *Paths) check() error {
 	if p.Graph == nil && p.Gaps == 0 {
 		return errors.New("the paths have no graph, and no gap that says why")

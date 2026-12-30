@@ -2,69 +2,116 @@ package report
 
 import (
 	"bytes"
+	"errors"
 	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
 )
 
-type rerun struct {
-	replaced []Subject
-	changed  []string
+type code struct {
+	gone []string
+	now  map[string]Digest
 }
 
-func (r rerun) Replaces(s Subject) bool  { return slices.Contains(r.replaced, s) }
-func (r rerun) Changed(path string) bool { return slices.Contains(r.changed, path) }
+func (c code) Gone(class string) bool { return slices.Contains(c.gone, class) }
 
-func stitched(baseline, partial string, over rerun) (string, error) {
+func (c code) Digest(path string) (Digest, bool, error) {
+	d, there := c.now[path]
+	return d, there, nil
+}
+
+func stitched(baseline, partial string, now code) (string, error) {
 	var out bytes.Buffer
-	err := Stitch(&out, input("baseline.json", baseline), input("partial.json", partial), over)
+	_, err := Stitch(&out, input("baseline.json", baseline), input("partial.json", partial), now)
 	return out.String(), err
 }
 
 func TestStitchIsTheRunOfAll(t *testing.T) {
 	eachSeed(t, func(t *testing.T, r *rand.Rand) {
 		w := newWorld(t, r)
-		again, gone := r.Uint32(), r.Uint32()
+		again := r.Uint32()
 		baseline := merged(t, w.run(^again, 0), w.run(again, 1))
-		var over rerun
+		now := code{now: map[string]Digest{}}
+		for _, f := range w.files {
+			now.now[(Base{"/srv/app"}).Disk(f.path)] = f.digest
+		}
+		if chance(r) {
+			now.gone = []string{`T\C1`}
+		}
+		reran := func(class string) bool {
+			return slices.ContainsFunc(w.subjects, func(s Subject) bool {
+				return s.Kind == Test && s.Class() == class && again&(1<<slices.Index(w.subjects, s)) != 0
+			})
+		}
+		all := again
 		for i, s := range w.subjects {
-			if gone&(1<<i) != 0 {
-				over.replaced = append(over.replaced, s)
+			replaced := s.Kind == Bootstrap || s.Kind == BetweenTests || slices.Contains(now.gone, s.Class()) || s.Kind != Test && reran(s.Class())
+			if !replaced {
+				all |= 1 << i
 			}
 		}
-		got, err := stitched(baseline, w.run(again, 0), over)
+		got, err := stitched(baseline, w.run(again, 0), now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		same(t, got, w.run(^gone|again, 0))
+		same(t, got, w.run(all, 0))
 	})
 }
 
-func TestStitchTakesChangedFilesFromTheRerun(t *testing.T) {
-	const head, tail = `"tests":["T::a","T::b"],"files":{`, "}}\n"
-	file := func(digest, hits string) string {
-		return `"app/Foo.php":{"sha256":"` + strings.Repeat(digest, 64) + `","lines":{"12":` + hits + `},"functions":{}}`
-	}
-	document := func(files string) string { return testdata(t, "stitch_head.json") + head + files + tail }
-	one := func(files string) string { return swap(t, document(files), `,"T::b"`, "") }
-	changed := rerun{changed: []string{"app/Foo.php"}}
+func digest(digit string) (d Digest) {
+	d, _ = parseDigest([]byte(strings.Repeat(digit, 64)))
+	return d
+}
 
-	got, err := stitched(document(file("a", "[0]")), one(file("b", "[0]")), changed)
-	if err != nil {
-		t.Fatal(err)
+func TestStitchOfChangedFiles(t *testing.T) {
+	const evaluated = "app/Foo.php(3) : eval()'d code #1"
+	file := func(path, digit, hits string) string {
+		return `"` + path + `":{"sha256":"` + strings.Repeat(digit, 64) + `","lines":{"12":` + hits + `},"functions":{}}`
 	}
-	same(t, got, document(file("b", "[0]")))
-	got, err = stitched(document(file("a", "[0]")), one(""), changed)
-	if err != nil {
-		t.Fatal(err)
+	document := func(tests string, files ...string) string {
+		return testdata(t, "stitch_head.json") + `"tests":[` + tests + `],"files":{` + strings.Join(files, ",") + "}}\n"
 	}
-	same(t, got, document(""))
-
-	_, err = stitched(document(file("a", "[0,1]")), one(file("b", "[0]")), changed)
-	refusal(t, err, "app/Foo.php", "T::b", "baseline.json", "partial.json")
-	_, err = stitched(document(file("a", "[0,1]")), one(file("b", "[0]")), rerun{})
-	refusal(t, err, "sha256")
-	_, err = stitched(document(""), swap(t, document(""), "8.5.12", "8.5.13"), rerun{})
-	refusal(t, err, "generator.php")
+	foo := func(digit, hits string) string { return file("app/Foo.php", digit, hits) }
+	const a, both, bootstrap = `"T::a"`, `"T::a","T::b"`, `{"bucket":"bootstrap"}`
+	now := map[string]Digest{"/srv/app/app/Foo.php": digest("b")}
+	for _, tc := range []struct {
+		name, baseline, partial string
+		now                     map[string]Digest
+		want                    string
+		// refused and wrong are parts of the error.
+		refused, wrong []string
+	}{
+		{name: "a changed file", baseline: document(both, foo("a", "[0]")), partial: document(a, foo("b", "[0]")), now: now, want: document(both, foo("b", "[0]"))},
+		{name: "a changed file that nothing ran again", baseline: document(both, foo("a", "[0]")), partial: document(a), now: now, want: document(both)},
+		{name: "a file that is gone", baseline: document(both, foo("a", "[0]")), partial: document(a), want: document(both)},
+		{name: "a new file", baseline: document(both), partial: document(a, foo("b", "[0]")), now: now, want: document(both, foo("b", "[0]"))},
+		{name: "a file as it was", baseline: document(both, foo("b", "[0,1]")), partial: document(a), now: now, want: document(both, foo("b", "[1]"))},
+		{name: "evaluated code that nothing runs any more", baseline: document(both, file(evaluated, "a", "[0]")), partial: document(a), want: document(both)},
+		{name: "evaluated code that a test still ran", baseline: document(both, file(evaluated, "a", "[0,1]")), partial: document(a), want: document(both, file(evaluated, "a", "[1]"))},
+		{name: "a test that did not run again", baseline: document(both, foo("a", "[0,1]")), partial: document(a, foo("b", "[0]")), now: now, refused: []string{"app/Foo.php", "T::b", "baseline.json", "partial.json"}},
+		{name: "a bootstrap that ran it", baseline: document(both+","+bootstrap, foo("a", "[2]")), partial: document(a+","+bootstrap, foo("b", "[1]")), now: now, refused: []string{"app/Foo.php", "bootstrap ran it"}},
+		{name: "another PHP", baseline: document(both), partial: strings.Replace(document(a), "8.5.12", "8.5.13", 1), refused: []string{"generator.php"}},
+		{name: "a partial run of older code", baseline: document(both), partial: document(a, foo("a", "[0]")), now: now, wrong: []string{"partial.json", "app/Foo.php changed"}},
+		{name: "a partial run of code that is gone", baseline: document(both), partial: document(a, foo("a", "[0]")), wrong: []string{"partial.json", "app/Foo.php is not there"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := stitched(tc.baseline, tc.partial, code{now: tc.now})
+			if tc.refused != nil {
+				refusal(t, err, tc.refused...)
+				return
+			}
+			for _, part := range tc.wrong {
+				if _, refused := errors.AsType[*Refusal](err); err == nil || refused || !strings.Contains(err.Error(), part) {
+					t.Errorf("no %q in %v", part, err)
+				}
+			}
+			if tc.wrong == nil {
+				if err != nil {
+					t.Fatal(err)
+				}
+				same(t, got, tc.want)
+			}
+		})
+	}
 }

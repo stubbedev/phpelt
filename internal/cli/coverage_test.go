@@ -195,3 +195,89 @@ func TestCoverageDoctor(t *testing.T) {
 	}
 	check("--report sound.json", 1, "1 test, 3 files\napp/A.php: error: the source changed since the report was written [source-changed]\napp/C.php: error: the source is gone [source-missing]\n", "2 problems\n")
 }
+
+func TestCoverageStitch(t *testing.T) {
+	const (
+		edited = "<?php\nnamespace App;\nclass Shop\n{\n    public function open(): int\n    {\n        return 2;\n    }\n}\n"
+		suite  = `"T\\A::one","T\\B::two","T\\C::three"`
+		setups = `{"bucket":"bootstrap"},{"bucket":"class_setup","class":"T\\B"},{"bucket":"class_setup","class":"T\\C"}`
+	)
+	type files map[string][2]string
+	for _, tc := range []struct {
+		name string
+		// each report has its tests, and of each file the source and the hits of a line.
+		tests, partial string
+		was, is        files
+		args           string
+		exit           int
+		err            []string
+		want           string
+		wanted         files
+	}{
+		{
+			name: "a changed file", tests: suite, partial: `"T\\A::one","T\\B::two"`,
+			was:  files{"app/Bar.php": {shop, "[1,2]"}, "app/Foo.php": {shop, "[0,1]"}},
+			is:   files{"app/Bar.php": {shop, "[0]"}, "app/Foo.php": {edited, "[1]"}},
+			err:  []string{"warning: 1 file changed: if a constant"},
+			want: suite, wanted: files{"app/Bar.php": {shop, "[0,2]"}, "app/Foo.php": {edited, "[1]"}},
+		},
+		{
+			name: "a test that did not run again", tests: suite, partial: `"T\\A::one"`, exit: 1,
+			was: files{"app/Foo.php": {shop, "[0,1]"}}, is: files{"app/Foo.php": {edited, "[0]"}},
+			err: []string{"app/Foo.php changed", `T\B::two ran it in baseline.json`, "partial.json"},
+		},
+		{
+			name: "a partial run of older code", tests: suite, partial: `"T\\A::one","T\\B::two"`, exit: 2,
+			was: files{"app/Foo.php": {shop, "[0,1]"}}, is: files{"app/Foo.php": {shop, "[0,1]"}},
+			err: []string{"partial.json: app/Foo.php changed since the report was written"},
+		},
+		{
+			name: "a test class with other tests", tests: suite, partial: `"T\\A::uno"`, args: `--gone T\A`,
+			was:  files{"app/Bar.php": {shop, "[1,2]"}, "lib/Foo.php": {shop, "[0,1]"}},
+			is:   files{"lib/Foo.php": {shop, "[0]"}},
+			want: `"T\\A::uno","T\\B::two","T\\C::three"`, wanted: files{"app/Bar.php": {shop, "[1,2]"}, "lib/Foo.php": {shop, "[0,1]"}},
+		},
+		{
+			name: "buckets of classes that did not run again", tests: suite + "," + setups, partial: `"T\\A::one","T\\B::two",{"bucket":"bootstrap"}`,
+			was:  files{"app/Bar.php": {shop, "[0,3,4,5]"}, "app/Foo.php": {shop, "[0,1]"}},
+			is:   files{"app/Bar.php": {shop, "[0,2]"}, "app/Foo.php": {edited, "[0,1]"}},
+			want: suite + `,{"bucket":"bootstrap"},{"bucket":"class_setup","class":"T\\C"}`, wanted: files{"app/Bar.php": {shop, "[0,3,4]"}, "app/Foo.php": {edited, "[0,1]"}},
+		},
+		{name: "no partial run", args: "--partial=nope.json", exit: 2, err: []string{"nope.json"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := project(t, map[string]string{"app/Foo.php": edited, "app/Bar.php": shop, "lib/Foo.php": shop})
+			document := func(tests string, of files) string {
+				var entries []string
+				for _, path := range slices.Sorted(maps.Keys(of)) {
+					entries = append(entries, fmt.Sprintf(`%q:{"sha256":"%x","lines":{"7":%s},"functions":{}}`, path, sha256.Sum256([]byte(of[path][0])), of[path][1]))
+				}
+				start, _, _ := strings.Cut(reportOfA, `"app/Foo.php"`)
+				return changed(t, start, "/srv/app", dir, testOfA, tests) + strings.Join(entries, ",") + "}}\n"
+			}
+			for name, src := range map[string]string{"baseline.json": document(tc.tests, tc.was), "partial.json": document(tc.partial, tc.is)} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := append([]string{"coverage", "stitch", "--baseline", "baseline.json", "--partial", "partial.json", "-o", "out.json"}, strings.Fields(tc.args)...)
+			exit, _, told := run(dir, "", false, args...)
+			if exit != tc.exit {
+				t.Errorf("exit %d: %s", exit, told)
+			}
+			for _, part := range tc.err {
+				if !strings.Contains(told, part) {
+					t.Errorf("no %q in %q", part, told)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(dir, "out.json")); (err == nil) != (exit == 0) {
+				t.Errorf("exit %d and %v", exit, err)
+			}
+			if exit == 0 {
+				if got, want := read(t, filepath.Join(dir, "out.json")), document(tc.want, tc.wanted); got != want {
+					t.Errorf("got\n%s\nwant\n%s", got, want)
+				}
+			}
+		})
+	}
+}

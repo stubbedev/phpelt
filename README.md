@@ -17,6 +17,7 @@ go install github.com/stubbedev/phpelt@latest
 | `phpelt fix [path]...` | fix the issues that have one safe fix, or only those of a `--rule` |
 | `phpelt fmt [path]...` | format as Pint or mago does; `-` is standard input |
 | `phpelt coverage merge <report>...` | make one report of the parts of a parallel run |
+| `phpelt coverage stitch` | lay a run of some tests over the report of all of them |
 | `phpelt coverage convert <report>` | write a report as `clover`, `cobertura`, `html` or `lcov` |
 | `phpelt coverage doctor` | tell whether PHP can write reports, or with `--report` whether one is sound |
 | `phpelt lsp` | run the language server |

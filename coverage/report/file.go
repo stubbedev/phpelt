@@ -168,41 +168,73 @@ func (f *File) Lines() []Line { return f.lines }
 // Functions gives the functions, sorted by key.
 func (f *File) Functions() []Function { return f.functions }
 
-// Ran gives what ran each thing in the file, some of it more than once.
+// Ran gives what ran each thing in the file.
 func (f *File) Ran() iter.Seq[Hits] {
 	return func(yield func(Hits) bool) {
-		for i := range f.lines {
-			if !yield(f.lines[i].Hits) {
-				return
-			}
-		}
-		for i := range f.functions {
-			if !f.functions[i].ran(yield) {
+		for hits := range f.allHits() {
+			if !yield(*hits) {
 				return
 			}
 		}
 	}
 }
 
-func (f *Function) ran(yield func(Hits) bool) bool {
+func (f *File) allHits() iter.Seq[*Hits] {
+	return func(yield func(*Hits) bool) {
+		for i := range f.lines {
+			if !yield(&f.lines[i].Hits) {
+				return
+			}
+		}
+		for i := range f.functions {
+			if !f.functions[i].allHits(yield) {
+				return
+			}
+		}
+	}
+}
+
+func (f *Function) allHits(yield func(*Hits) bool) bool {
 	for i := range f.Outcomes {
-		if !yield(f.Outcomes[i].Hits) {
+		if !yield(&f.Outcomes[i].Hits) {
 			return false
 		}
 	}
 	for i := range f.Loops {
-		if !yield(f.Loops[i].Zero) || !yield(f.Loops[i].Second) {
+		if !yield(&f.Loops[i].Zero) || !yield(&f.Loops[i].Second) {
 			return false
 		}
 	}
 	if f.Paths != nil {
 		for i := range f.Paths.Taken {
-			if !yield(f.Paths.Taken[i].Hits) {
+			if !yield(&f.Paths.Taken[i].Hits) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// dropped stands in place of a new number for what is left out.
+const dropped = ^uint32(0)
+
+// renumber gives hits their numbers in another table, which has them in the same order. Paths that
+// nothing took any more go.
+func (f *File) renumber(to []uint32) {
+	for hits := range f.allHits() {
+		kept := (*hits)[:0]
+		for _, hit := range *hits {
+			if n := to[hit]; n != dropped {
+				kept = append(kept, n)
+			}
+		}
+		*hits = kept
+	}
+	for i := range f.functions {
+		if p := f.functions[i].Paths; p != nil {
+			p.Taken = slices.DeleteFunc(p.Taken, func(t TakenPath) bool { return len(t.Hits) == 0 })
+		}
+	}
 }
 
 func (f *File) reset(path string) {

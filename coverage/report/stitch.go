@@ -5,58 +5,123 @@ import (
 	"io"
 )
 
-// Rerun is what a partial run did over: the tests that ran again, and the files that are no longer
-// what the baseline ran.
-type Rerun interface {
-	// Replaces tells whether what the baseline has of a subject is left out. Every subject of the
-	// partial report is, without being asked for.
-	Replaces(s Subject) bool
-	// Changed tells whether a file is another one than in the baseline, by its path in the report.
-	Changed(path string) bool
+// Project is what stitching asks of the code as it is now.
+type Project interface {
+	// Gone tells whether nothing of a test class is left but what the partial run ran.
+	Gone(class string) bool
+	// Digest gives that of a source as it is now, by its path in the file system, if it is still there.
+	Digest(path string) (d Digest, there bool, err error)
 }
 
 // Stitch lays a run of some tests over the report of a run of all of them, and writes the report
-// that a run of all would give now. It is a Refusal where a test that did not run again had run a
-// file that changed, as nobody knows what it would do now.
-func Stitch(out io.Writer, baseline, partial Input, rerun Rerun) error {
+// that a run of all would give now. It tells how many files changed in between. It is a Refusal where something that did not run again had run a
+// file that changed, or where that ran outside every test, as nobody knows what the others do then.
+//
+// It does not see which tests a changed declaration reaches that never ran a line of its file.
+func Stitch(out io.Writer, baseline, partial Input, project Project) (changes int, err error) {
 	sources, err := openAll([]Input{baseline, partial})
 	if err != nil {
-		return err
+		return 0, err
 	}
-	tests, err := stitchTests(sources[0], sources[1], rerun)
+	before, after := sources[0], sources[1]
+	tests, err := stitchTests(before, after, project)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	kept := before.to
+	before.to = nil
 	united := new(File)
-	return lay(out, sources, tests, func(files []*File, w *writer) error {
-		before, after := files[0], files[1]
-		switch {
-		case before == nil:
-			return w.file(after)
-		case rerun.Changed(before.path):
-			for hits := range before.Ran() {
-				if len(hits) > 0 {
-					return &Refusal{fmt.Sprintf("%s changed, and %s ran it in %s but did not run again in %s", before.path, tests.At(hits[0]), baseline.Name, partial.Name)}
-				}
+	err = lay(out, sources, tests, func(files []*File, w *writer) error {
+		was, is := files[0], files[1]
+		changed, err := before.reader.header.Base.compareToNow(was, is, partial.Name, project)
+		if err != nil {
+			return err
+		}
+		if changed {
+			changes++
+		}
+		if was != nil && changed {
+			if s, ran := before.stillRan(was, kept); ran {
+				return &Refusal{fmt.Sprintf("%s changed, and %s ran it in %s: what did not run again in %s may do something else now", was.path, s, baseline.Name, partial.Name)}
 			}
-			if after == nil {
+		}
+		if was == nil || changed {
+			if is == nil {
 				return nil
 			}
-			return w.file(after)
-		case after == nil:
-			return w.file(before)
+			return w.file(is)
 		}
-		if c := united.unite(before, after); c != nil {
-			return c.refusal(before.path, baseline.Name, partial.Name)
+		was.renumber(kept)
+		switch _, evaluated := EvalHost(was.path); {
+		case is == nil && evaluated && !was.hit():
+			return nil
+		case is == nil:
+			return w.file(was)
+		}
+		if c := united.unite(was, is); c != nil {
+			return c.refusal(was.path, baseline.Name, partial.Name)
 		}
 		return w.file(united)
 	})
+	return changes, err
 }
 
-// stitchTests gives the table of a stitched report: that of the partial run, and what is left of the
-// baseline's.
-func stitchTests(baseline, partial *source, rerun Rerun) (all Tests, err error) {
+// compareToNow tells whether a file is another one than in the baseline, and checks that the partial
+// report is of the code as it is now. What eval ran is named by its code, so it never changes.
+func (b Base) compareToNow(was, is *File, partial string, project Project) (changed bool, err error) {
+	either := was
+	if either == nil {
+		either = is
+	}
+	if _, evaluated := EvalHost(either.path); evaluated {
+		return false, nil
+	}
+	now, there, err := project.Digest(b.Disk(either.path))
+	switch {
+	case err != nil:
+		return false, err
+	case is != nil && !there:
+		return false, fmt.Errorf("%s: %s is not there any more", partial, is.path)
+	case is != nil && is.digest != now:
+		return false, fmt.Errorf("%s: %s changed since the report was written", partial, is.path)
+	}
+	return was != nil && (!there || was.digest != now), nil
+}
+
+// stillRan gives something that ran a file and for which the partial run does not stand.
+func (s *source) stillRan(f *File, kept []uint32) (Subject, bool) {
+	tests := s.reader.header.Tests
+	for hits := range f.Ran() {
+		for _, hit := range hits {
+			if subject := tests.At(hit); kept[hit] != dropped || subject.shared() {
+				return subject, true
+			}
+		}
+	}
+	return Subject{}, false
+}
+
+// hit tells whether anything ran the file.
+func (f *File) hit() bool {
+	for hits := range f.Ran() {
+		if len(hits) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// stitchTests gives the table of a stitched report: that of the partial run, and of the baseline's
+// what that does not stand for.
+func stitchTests(baseline, partial *source, project Project) (all Tests, err error) {
 	before, after := baseline.reader.header.Tests.all, partial.reader.header.Tests.all
+	reran := map[string]bool{}
+	for _, s := range partial.reader.header.Tests.Names() {
+		reran[s.Class()] = true
+	}
+	replaced := func(s Subject) bool {
+		return s.shared() || s.Kind != Test && reran[s.Name] || project.Gone(s.Class())
+	}
 	baseline.to, partial.to = make([]uint32, 0, len(before)), make([]uint32, 0, len(after))
 	for len(before) > 0 || len(after) > 0 {
 		order := -1
@@ -71,7 +136,7 @@ func stitchTests(baseline, partial *source, rerun Rerun) (all Tests, err error) 
 			err = all.add(after[0])
 			partial.to, after = append(partial.to, to), after[1:]
 			to = dropped
-		} else if rerun.Replaces(before[0]) {
+		} else if replaced(before[0]) {
 			to = dropped
 		} else {
 			err = all.add(before[0])

@@ -31,9 +31,6 @@ const (
 
 	outcomeMark = "o"
 	loopMark    = "l"
-
-	// dropped stands in a table of tests for one that is left out.
-	dropped = ^uint32(0)
 )
 
 var (
@@ -156,10 +153,8 @@ type decoder struct {
 	cursor
 	into    *File
 	version Version
-	// tests is how many there are in the table of the report, and to where each goes in the table that
-	// hits are wanted for. Nil leaves them as they are.
+	// tests is how many there are in the table of the report.
 	tests int
-	to    []uint32
 }
 
 func (d *decoder) file() error {
@@ -228,12 +223,7 @@ func (d *decoder) hits(memory *[]uint32) (Hits, error) {
 			return nil, fmt.Errorf("a hit of test %d in a table of %d", hit, d.tests)
 		}
 		last = int64(hit)
-		if d.to != nil {
-			hit = d.to[hit]
-		}
-		if hit != dropped {
-			*memory = append(*memory, hit)
-		}
+		*memory = append(*memory, hit)
 	}
 	return since(*memory, from), nil
 }
@@ -472,7 +462,6 @@ func (d *decoder) paths() (*Paths, error) {
 	if err == nil {
 		err = p.check()
 	}
-	p.Taken = slices.DeleteFunc(p.Taken, func(t TakenPath) bool { return len(t.Hits) == 0 })
 	return p, err
 }
 
@@ -535,7 +524,6 @@ func (d *decoder) node() (n PathNode, err error) {
 }
 
 func (d *decoder) taken() (t TakenPath, err error) {
-	named := false
 	err = d.object(takenMembers, func(member int) (err error) {
 		switch takenMembers.names[member] {
 		case fieldEntry:
@@ -543,20 +531,13 @@ func (d *decoder) taken() (t TakenPath, err error) {
 		case fieldOutcomes:
 			t.Outcomes, err = d.numbers(func() (uint32, error) { return d.id(outcomeMark) })
 		case fieldHits:
-			named = !d.empty()
 			var own []uint32
 			t.Hits, err = d.hits(&own)
 		}
 		return err
 	})
-	if err == nil && !named {
+	if err == nil && len(t.Hits) == 0 {
 		err = fmt.Errorf("nothing took the path %s", &t)
 	}
 	return t, err
-}
-
-// empty tells whether an empty array is next.
-func (d *decoder) empty() bool {
-	ahead := d.cursor
-	return ahead.open('[') == nil && !ahead.more(']')
 }
