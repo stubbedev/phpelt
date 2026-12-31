@@ -9,7 +9,7 @@ import (
 	"github.com/stubbedev/phpkit/hostfs"
 
 	"github.com/stubbedev/phpelt/document"
-	"github.com/stubbedev/phpelt/internal/replace"
+	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/protocol"
 )
 
@@ -50,7 +50,7 @@ func (m mirror) write(path, src string) error {
 	if err := os.MkdirAll(dir, mirrorDirs); err != nil {
 		return err
 	}
-	return replace.File(file, mirrorMode, func(to io.Writer) error {
+	return files.WriteAs(file, mirrorMode, func(to io.Writer) error {
 		_, err := io.WriteString(to, src)
 		return err
 	})

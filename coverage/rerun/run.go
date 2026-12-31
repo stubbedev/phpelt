@@ -18,7 +18,7 @@ import (
 	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/coverage/run"
 	"github.com/stubbedev/phpelt/coverage/touched"
-	"github.com/stubbedev/phpelt/internal/replace"
+	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
@@ -159,7 +159,7 @@ func (m *Measured) write(path string, write func(to io.Writer, now report.Input)
 		return err
 	}
 	return reading([]string{m.report}, func(now []report.Input) error {
-		return replace.File(path, reportMode, func(to io.Writer) error { return write(to, now[0]) })
+		return files.WriteAs(path, reportMode, func(to io.Writer) error { return write(to, now[0]) })
 	})
 }
 

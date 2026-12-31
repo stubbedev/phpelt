@@ -14,7 +14,7 @@ import (
 
 // Write writes a file at once, so that nobody finds a part of it only. What is no regular file, as a
 // pipe, is written to as it is.
-func Write(path string, to func(io.Writer) error) (err error) {
+func Write(path string, to func(io.Writer) error) error {
 	was, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -31,6 +31,20 @@ func Write(path string, to func(io.Writer) error) (err error) {
 			return err
 		}
 	}
+	return replace(path, func(next *os.File) error {
+		if was == nil {
+			return nil
+		}
+		return next.Chmod(was.Mode().Perm())
+	}, to)
+}
+
+// WriteAs is Write for a file that has a mode of its own, whatever is there.
+func WriteAs(path string, mode fs.FileMode, to func(io.Writer) error) error {
+	return replace(path, func(next *os.File) error { return next.Chmod(mode) }, to)
+}
+
+func replace(path string, permit func(next *os.File) error, to func(io.Writer) error) (err error) {
 	name := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+strconv.FormatUint(rand.Uint64(), 36)) //nolint:gosec // The name has to be free, not secret.
 	next, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666)                                     //nolint:gosec // The umask decides who reads a new file.
 	if err != nil {
@@ -41,11 +55,7 @@ func Write(path string, to func(io.Writer) error) (err error) {
 			err = errors.Join(err, os.Remove(name))
 		}
 	}()
-	err = Buffered(next, to)
-	if err == nil && was != nil {
-		err = next.Chmod(was.Mode().Perm())
-	}
-	if err = errors.Join(err, next.Close()); err != nil {
+	if err = errors.Join(Buffered(next, to), permit(next), next.Close()); err != nil {
 		return err
 	}
 	return os.Rename(name, path)
