@@ -118,6 +118,7 @@ func TestKeeperReadsWhatChanged(t *testing.T) {
 	ask("the first version", workspace.Options{}, kept, wantCallers(2))
 	change(map[string]string{"src/caller1.php": "<?php\nfunction caller1(): int { return 2; }\n"})
 	ask("an edit", workspace.Options{}, edited, wantCallers(1))
+	ask("the same edit again", workspace.Options{}, edited, wantCallers(1))
 	ask("after the edit", workspace.Options{}, kept, wantCallers(1))
 	change(map[string]string{"src/caller1.php": callers(2)["src/caller1.php"], "src/caller2.php": callers(3)["src/caller2.php"]})
 	ask("a new file", workspace.Options{}, edited, wantCallers(3))
@@ -201,7 +202,9 @@ func TestKeepersShareADirectory(t *testing.T) {
 		}
 		working.Wait()
 	}
-	if all := keptIn(t, cache); len(all) != 2*projects {
+	all := keptIn(t, cache)
+	maps.DeleteFunc(all, func(path string, _ int64) bool { return filepath.Ext(path) == ".asked" })
+	if len(all) != 2*projects {
 		t.Errorf("there are %d files, want %d: %v", len(all), 2*projects, slices.Sorted(maps.Keys(all)))
 	}
 }

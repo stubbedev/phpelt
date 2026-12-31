@@ -171,7 +171,7 @@ func TestUsesOfAKeptProject(t *testing.T) {
 			dir, cache := repository(t, c.project), t.TempDir()
 			args := append([]string{"uses"}, c.args...)
 			const settled = 60 * time.Millisecond
-			ask := func(kept bool) (out string) {
+			ask := func(stays bool) (out string) {
 				t.Helper()
 				time.Sleep(settled)
 				before := keptProjects(t, cache)
@@ -183,8 +183,8 @@ func TestUsesOfAKeptProject(t *testing.T) {
 				if len(after) != 1 {
 					t.Fatalf("%d projects are kept", len(after))
 				}
-				if same := maps.Equal(before, after); same != kept {
-					t.Errorf("answered from the kept project: %t, want %t", same, kept)
+				if same := maps.Equal(before, after); same != stays {
+					t.Errorf("what is kept stays: %t, want %t", same, stays)
 				}
 				return out
 			}
@@ -192,8 +192,9 @@ func TestUsesOfAKeptProject(t *testing.T) {
 			golden(t, "uses-"+c.name, ask(true))
 			apply(t, dir, c.edit)
 			_, want, _ := run(dir, "", false, args...)
-			for _, kept := range []bool{false, true} {
-				if got := ask(kept); got != want {
+			// The second question about the same edit has it kept, and the third is answered from that.
+			for _, stays := range []bool{true, false, true} {
+				if got := ask(stays); got != want {
 					t.Errorf("after an edit: got\n%s\nand not\n%s", got, want)
 				}
 			}
@@ -201,12 +202,12 @@ func TestUsesOfAKeptProject(t *testing.T) {
 	}
 }
 
-// keptProjects gives the files below a cache with when each was written.
+// keptProjects gives the files of projects below a cache with when each was written.
 func keptProjects(t *testing.T, cache string) map[string]time.Time {
 	t.Helper()
 	found := map[string]time.Time{}
 	err := filepath.WalkDir(cache, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
+		if err != nil || entry.IsDir() || filepath.Ext(path) == ".asked" {
 			return err
 		}
 		is, err := entry.Info()

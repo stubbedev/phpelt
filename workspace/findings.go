@@ -19,29 +19,24 @@ func (k *Keeper) Findings(host composer.Host, dir string, options Options, found
 	if err != nil {
 		return nil, err
 	}
-	if was == nil {
-		return of.anew(host)
-	}
-	whole := false
-	changed, known, err := of.changes(host, was, func(identity string) error {
-		if len(was.beside) < sha256.Size || sumOf(was.beside[sha256.Size:], identity) != [sha256.Size]byte(was.beside) {
-			return nil
+	changed, known := was.changes(host)
+	if known {
+		if known, err = was.found(of.identity(was.record), found); err != nil {
+			return nil, errors.Join(err, was.Close())
 		}
-		whole = true
-		return json.Unmarshal(was.beside[sha256.Size:], found)
-	})
-	switch {
-	case err != nil:
-		return nil, errors.Join(err, was.Close())
-	case !whole || !known:
-		if err := was.Close(); err != nil {
-			return nil, err
-		}
-		return of.anew(host)
-	case len(changed) > 0:
-		return of.goOn(host, was)
 	}
-	return nil, errors.Join(used(of.path()), was.Close())
+	if known && len(changed) == 0 {
+		return nil, errors.Join(used(of.path()), was.Close())
+	}
+	return of.goOn(host, was, changed, known)
+}
+
+// found reads findings, and tells whether they are what was kept.
+func (k *kept) found(identity string, found any) (bool, error) {
+	if len(k.beside) < sha256.Size || sumOf(k.beside[sha256.Size:], identity) != [sha256.Size]byte(k.beside) {
+		return false, nil
+	}
+	return true, json.Unmarshal(k.beside[sha256.Size:], found)
 }
 
 // KeepFindings keeps what was found in all of the project, as JSON has it, unless it changed since it was read. It ends the

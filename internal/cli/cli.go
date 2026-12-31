@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"syscall"
@@ -65,12 +66,19 @@ type App struct {
 
 // gcPercent is how much garbage there may be for what is used. Nearly all of what an analysis holds it holds to
 // its end, so collecting often takes little time and saves a third of the memory.
-const gcPercent = 12
+const (
+	gcPercent = 12
+	// gcLead is memory that is never touched, so it takes none, and counts as used. A small heap is collected again only
+	// once it grew by gcPercent of this too, and not over and over.
+	gcLead = 128 << 20
+)
 
 // Main runs the command line of the process and gives its exit code: 0 for all is well, 1 for
 // something was found, and 2 for the command could not do its work.
 func Main(version string) int {
 	debug.SetGCPercent(gcPercent)
+	lead := make([]byte, gcLead)
+	defer runtime.KeepAlive(&lead)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	at := Machine{

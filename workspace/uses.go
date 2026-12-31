@@ -28,43 +28,38 @@ func (k *Keeper) Uses(host composer.Host, dir string, options Options) (*Uses, e
 	if err != nil {
 		return nil, err
 	}
-	if was != nil {
-		known, err := of.unchanged(host, was)
+	changed, known := was.changes(host)
+	if known && len(changed) == 0 {
+		restored, err := of.restored(host, was)
 		if err != nil {
 			return nil, errors.Join(err, was.Close())
 		}
-		if known != nil {
-			return &Uses{Known: known, was: was}, nil
+		if restored != nil {
+			return &Uses{Known: restored, was: was}, nil
 		}
+		known = false
 	}
-	read, err := of.goOn(host, was)
+	read, err := of.goOn(host, was, changed, known)
 	if err != nil {
 		return nil, err
 	}
 	return &Uses{Known: read.Known(read.graph), reading: read}, nil
 }
 
-// unchanged gives a project that is as it was kept, or nil.
-func (k *keeping) unchanged(host composer.Host, was *kept) (known *Known, err error) {
-	changed, same, err := k.changes(host, was, func(identity string) error {
-		l, err := Read(host, k.dir, k.options)
-		if err != nil {
-			return err
-		}
-		stored, err := session.OpenStored(was.state, identity, host.FS, l.Autoload, l.Version)
-		if errors.Is(err, session.ErrNotStored) {
-			return nil
-		}
-		known = &Known{l, stored}
-		return err
-	})
-	if !same || len(changed) > 0 {
-		return nil, nil
-	}
-	if err != nil || known == nil {
+// restored gives a project in which nothing changed since it was kept, or nil where what was kept is of no use.
+func (k *keeping) restored(host composer.Host, was *kept) (*Known, error) {
+	l, err := Read(host, k.dir, k.options)
+	if err != nil {
 		return nil, err
 	}
-	return known, used(k.path())
+	stored, err := session.OpenStored(was.state, k.identity(was.record), host.FS, l.Autoload, l.Version)
+	if errors.Is(err, session.ErrNotStored) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Known{l, stored}, used(k.path())
 }
 
 // Keep keeps the project, unless it is kept or changed since it was read. It ends the use of the project.

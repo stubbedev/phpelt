@@ -1,7 +1,9 @@
 package workspace
 
 import (
+	"bytes"
 	"cmp"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -25,6 +27,10 @@ const (
 	// keptUses and keptFindings are what the names of the files of what is kept end in.
 	keptUses     = ".uses"
 	keptFindings = ".findings"
+	// askedExt is of the file beside, which tells for which version of an edited project somebody asked last.
+	askedExt = ".asked"
+	// fewChanged is in how many files something may be found anew after an edit without that being worth to keep.
+	fewChanged = 200
 	// keptFor is how long a project is kept that nobody asks for, and keptMost how many bytes all may take.
 	keptFor  = 30 * 24 * time.Hour
 	keptMost = 4 << 30
@@ -134,16 +140,12 @@ func (k *kept) Close() error {
 	return k.file.Close()
 }
 
-// changes tells what of a kept project is another now, while restore is called with what it was made of.
-func (k *keeping) changes(host composer.Host, was *kept, restore func(identity string) error) (changed []string, known bool, err error) {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		changed, known = composer.Changes(host, was.record)
-	}()
-	err = restore(k.identity(was.record))
-	<-done
-	return changed, known, err
+// changes gives the files of a kept project that are others now, or tells that more is.
+func (k *kept) changes(host composer.Host) (paths []string, known bool) {
+	if k == nil {
+		return nil, false
+	}
+	return composer.Changes(host, k.record)
 }
 
 // Reading is a project that is read, with what has to be known to keep it. What it gives may refer to the file that it goes
@@ -178,28 +180,29 @@ func (k *keeping) anew(host composer.Host) (*Reading, error) {
 	return &Reading{Opened: opened, graph: opened.Graph(), keeping: k, recording: recording}, nil
 }
 
-// goOn reads what changed of a project, or all where that is more than some code. It closes what was kept, unless the
-// reading is to.
-func (k *keeping) goOn(host composer.Host, was *kept) (*Reading, error) {
-	if was == nil {
-		return k.anew(host)
+// goOn reads the files that changed of a project, or all where it is not known that nothing else did. It closes what was
+// kept, unless the reading is to.
+func (k *keeping) goOn(host composer.Host, was *kept, changed []string, known bool) (*Reading, error) {
+	if known {
+		read, err := k.edited(host, was, changed)
+		if err != nil {
+			return nil, errors.Join(err, was.Close())
+		}
+		if read != nil {
+			return read, nil
+		}
 	}
-	read, err := k.edited(host, was)
-	if read != nil {
-		return read, nil
-	}
-	if err = errors.Join(err, was.Close()); err != nil {
+	if err := was.Close(); err != nil {
 		return nil, err
 	}
 	return k.anew(host)
 }
 
-// edited gives a project in which only code changed since it was kept, or nil for another one.
-func (k *keeping) edited(host composer.Host, was *kept) (*Reading, error) {
+// edited gives a project in which some code changed since it was kept, or nil where that is not all.
+func (k *keeping) edited(host composer.Host, was *kept, changed []string) (*Reading, error) {
 	// What changes from here on is found when the project is kept.
 	recording := composer.Record(host)
-	changed, known := composer.Changes(host, was.record)
-	if !known || !recording.GoOn(was.record) {
+	if !recording.GoOn(was.record) {
 		return nil, nil
 	}
 	l, err := Read(recording.Host(), k.dir, k.options)
@@ -213,10 +216,11 @@ func (k *keeping) edited(host composer.Host, was *kept) (*Reading, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Reading{&Opened{Session: now.Session, Layout: l}, now.Graph, k, recording, was, now.Change.Files}, nil
+	return &Reading{&Opened{Session: now.Session, Layout: l}, now.Graph, k, recording, was, now.Change.Files}, used(k.path())
 }
 
-// keep writes what is known of the project, unless that changed since it was read.
+// keep writes what is known of the project, unless that changed since it was read. After an edit of few files the next one
+// may well follow before anybody asks again, so it waits for a second question about the same.
 func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Writer, identity string) error) error {
 	record, err := r.recording.Encode()
 	if errors.Is(err, hostfs.ErrChanging) {
@@ -227,6 +231,12 @@ func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Wr
 	}
 	k := r.keeping
 	identity := k.identity(record)
+	if r.was != nil && len(r.changed) <= fewChanged {
+		again, err := k.askedAgain(identity)
+		if err != nil || !again {
+			return err
+		}
+	}
 	beside := besides(identity)
 	if err := os.MkdirAll(k.Keeper.dir, 0o700); err != nil {
 		return err
@@ -252,6 +262,22 @@ func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Wr
 		}
 		// Windows lets nothing take the place of a file that is mapped.
 		return r.Close()
+	})
+}
+
+// askedAgain tells whether somebody asked for the same version of the project before, and notes which one it is.
+func (k *keeping) askedAgain(identity string) (bool, error) {
+	path, sum := k.path()+askedExt, sha256.Sum256([]byte(identity))
+	before, err := os.ReadFile(path) //nolint:gosec // The keeper names it itself.
+	if unlessGone(err) != nil {
+		return false, err
+	}
+	if bytes.Equal(before, sum[:]) {
+		return true, nil
+	}
+	return false, files.WriteAs(path, 0o600, func(to io.Writer) error {
+		_, err := to.Write(sum[:])
+		return err
 	})
 }
 
