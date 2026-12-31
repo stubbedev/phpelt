@@ -580,3 +580,40 @@ func TestCoverageConvertRefusals(t *testing.T) {
 		})
 	}
 }
+
+// decisions gives the branches and the paths of a function that decides so many times, one after another.
+func decisions(count int, gaps string) string {
+	var outcomes, nodes []string
+	for i := range count {
+		outcomes = append(outcomes, fmt.Sprintf(`{"id":"o%[1]d","site":%[3]d,"kind":"IfTrue","line":7,"span":null,"hits":[0]},{"id":"o%[2]d","site":%[3]d,"kind":"IfFalse","line":7,"span":null,"hits":[]}`, 2*i, 2*i+1, i))
+		nodes = append(nodes, fmt.Sprintf(`{"ends":false,"next":{"o%[1]d":%[3]d,"o%[2]d":%[3]d}}`, 2*i, 2*i+1, i+1))
+	}
+	nodes = append(nodes, `{"ends":true,"next":{}}`)
+	return `"outcomes":[` + strings.Join(outcomes, ",") + `],"loops":[],"paths":{"graph":{"nodes":[` + strings.Join(nodes, ",") + `],"entries":[0]},"taken":[],"gaps":[` + gaps + `]}`
+}
+
+func TestCoverageConvertPathsNotKnownInFull(t *testing.T) {
+	const none = `"outcomes":[],"loops":[]`
+	bare, _, _ := strings.Cut(decisions(1, ""), `,"paths"`)
+	sources := map[string]string{"app/Shop.php": shop}
+	for name, tc := range map[string]struct {
+		function, told string
+		exit           int
+	}{
+		"not recorded": {bare, "the report has no paths: run the tests with opcov.path_coverage=1\n", 2},
+		"no graph":     {bare + `,"paths":{"graph":null,"taken":[],"gaps":["irreducible_loop"]}`, "its paths are not known (irreducible_loop)\n", 2},
+		"too many":     {decisions(17, ""), "it has more paths than can be listed: at most 65536 are\n", 2},
+		"some missing": {decisions(1, `"too_many_activations"`), "app/Shop.php: some paths of App\\Shop::open may be missing as taken: too_many_activations\n", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := project(t, maps.Clone(sources))
+			if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(changed(t, reportOf(dir, sources), none, tc.function)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			exit, out, told := run(dir, "", false, "coverage", "convert", "report.json", "--format", "text", "--path-coverage")
+			if exit != tc.exit || !strings.HasSuffix(told, tc.told) || (out == "") != (tc.exit != 0) {
+				t.Errorf("exit %d, %q, %q, want %q", exit, out, told, tc.told)
+			}
+		})
+	}
+}

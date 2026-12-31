@@ -169,7 +169,7 @@ func (p *Paths) List(limit uint64, left func(outcome uint32) bool) ([]ListedPath
 	total := uint64(0)
 	for _, entry := range p.Graph.Entries {
 		if total = plus(total, l.listed[entry]); total > limit {
-			return nil, errTooManyPaths
+			return nil, fmt.Errorf("%w: at most %d are", errTooManyPaths, limit)
 		}
 	}
 	l.found = make([]ListedPath, 0, total)
