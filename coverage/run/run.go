@@ -251,6 +251,9 @@ func (t *Tests) fill(ctx context.Context, r *Run, c command) error {
 	)
 }
 
+// Measures tells whether the run is measured, and so has a report.
+func (r *Run) Measures() bool { return r.dir != "" }
+
 // Close takes away what was written for the run.
 func (r *Run) Close() error {
 	if r.dir == "" {

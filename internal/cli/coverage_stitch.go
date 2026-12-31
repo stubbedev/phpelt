@@ -117,9 +117,24 @@ func (a *App) changedSince(baseline string, by *patch, in *chosen, gone, ignored
 	if err != nil {
 		return nil, nil, err
 	}
-	code := touched.Code{Templates: project.Templates(), Tests: touched.Tests{}, Version: project.Version}
-	if code.Changes, err = changes.Of(set.Versions, code.Templates, code.Version); err != nil {
+	for i := range ignored {
+		ignored[i] = filepath.Join(a.from(by.root), ignored[i])
+	}
+	bounds, err := bound(&set, project, touched.Run{Header: header, Selection: a.selection(by, header, resolveGone)}, func(path string) bool {
+		return slices.ContainsFunc(ignored, func(dir string) bool { return workspace.Under(dir, path) })
+	})
+	if err != nil {
 		return nil, nil, err
+	}
+	return bounds, bounds.Settle, nil
+}
+
+// bound tells what a change of a project can reach that a report of before it does not have.
+func bound(set *touched.Set, project *workspace.Opened, before touched.Run, ignored func(path string) bool) (*touched.Bounds, error) {
+	code := touched.Code{Templates: project.Templates(), Tests: touched.Tests{}, Version: project.Version}
+	var err error
+	if code.Changes, err = changes.Of(set.Versions, code.Templates, code.Version); err != nil {
+		return nil, err
 	}
 	err = project.Tests(func(_ tests.Runner, found tests.Table) {
 		for i := range found.Tests {
@@ -130,18 +145,9 @@ func (a *App) changedSince(baseline string, by *patch, in *chosen, gone, ignored
 		}
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	for i := range ignored {
-		ignored[i] = filepath.Join(a.from(by.root), ignored[i])
-	}
-	bounds, err := set.Bound(code, touched.Run{Header: header, Selection: a.selection(by, header, resolveGone)}, digestNow, func(path string) bool {
-		return slices.ContainsFunc(ignored, func(dir string) bool { return workspace.Under(dir, path) })
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return bounds, bounds.Settle, nil
+	return set.Bound(code, before, digestNow, ignored)
 }
 
 // sources is the code of a project as it is now. It has the test classes that are gone from it, and

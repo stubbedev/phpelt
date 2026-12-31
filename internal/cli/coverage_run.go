@@ -72,14 +72,7 @@ Where PHP cannot measure, nothing is run and the exit code is 3.`,
 // runTests runs the tests and writes their report. A failure of the tests goes before one of the report, and
 // both are told.
 func (a *App) runTests(ctx context.Context, ready *run.Run, to string) error {
-	if len(ready.Loaded) > 0 {
-		shown := make([]string, len(ready.Loaded))
-		for i, path := range ready.Loaded {
-			shown[i] = a.shown(path)
-		}
-		fmt.Fprintf(a.Stderr, "measuring what composer.json loads, as no phpunit.xml has a <source>: %s\n", strings.Join(shown, ", "))
-	}
-	ending, err := ready.Start(ctx, run.Streams{In: a.Stdin, Out: a.Stdout, Err: a.Stderr})
+	ending, err := a.start(ctx, ready, a.Stdout)
 	if err != nil {
 		return err
 	}
@@ -87,20 +80,7 @@ func (a *App) runTests(ctx context.Context, ready *run.Run, to string) error {
 		a.warn("stopped, so there is no report")
 		return ended(max(ending.Code, exitFound))
 	}
-	var left run.Left
-	err = a.write(to, func(out io.Writer) (err error) {
-		left, err = ready.Report(ctx, out)
-		return err
-	})
-	if left.Untold > 0 {
-		a.warn("the phar of PHPUnit does not tell which test has a process of its own: the report has " + strconv.Itoa(left.Untold) + " as what ran outside of the tests")
-	}
-	for _, php := range left.Unmeasured {
-		a.warn(php + " does not load the extension opcov, so what it ran is not in the report")
-	}
-	for _, file := range slices.Sorted(maps.Keys(left.Failed)) {
-		a.warn(a.shown(file) + " is not in the report: " + left.Failed[file])
-	}
+	err = a.write(to, func(out io.Writer) error { return a.collect(ctx, ready, out) })
 	if err != nil {
 		if ending.Code == exitOK {
 			return err
@@ -111,4 +91,30 @@ func (a *App) runTests(ctx context.Context, ready *run.Run, to string) error {
 		return ended(ending.Code)
 	}
 	return nil
+}
+
+func (a *App) start(ctx context.Context, ready *run.Run, out io.Writer) (run.Ending, error) {
+	if len(ready.Loaded) > 0 {
+		shown := make([]string, len(ready.Loaded))
+		for i, path := range ready.Loaded {
+			shown[i] = a.shown(path)
+		}
+		fmt.Fprintf(a.Stderr, "measuring what composer.json loads, as no phpunit.xml has a <source>: %s\n", strings.Join(shown, ", "))
+	}
+	return ready.Start(ctx, run.Streams{In: a.Stdin, Out: out, Err: a.Stderr})
+}
+
+// collect writes the report of a run that ended, and tells what that does not have.
+func (a *App) collect(ctx context.Context, ready *run.Run, out io.Writer) error {
+	left, err := ready.Report(ctx, out)
+	if left.Untold > 0 {
+		a.warn("the phar of PHPUnit does not tell which test has a process of its own: the report has " + strconv.Itoa(left.Untold) + " as what ran outside of the tests")
+	}
+	for _, php := range left.Unmeasured {
+		a.warn(php + " does not load the extension opcov, so what it ran is not in the report")
+	}
+	for _, file := range slices.Sorted(maps.Keys(left.Failed)) {
+		a.warn(a.shown(file) + " is not in the report: " + left.Failed[file])
+	}
+	return err
 }

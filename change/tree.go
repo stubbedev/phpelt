@@ -71,6 +71,21 @@ func Take(ctx context.Context, disk fs.FS, dir string) (*Tree, error) {
 	return t, err
 }
 
+// Parted gives the commit where the files here went apart from a revision, and the name of that. An empty one
+// is where the branch most likely began.
+func (t *Tree) Parted(ctx context.Context, revision string) (from, commit string, err error) {
+	if revision == "" {
+		if revision, err = t.repository.Beginning(ctx); err != nil {
+			return "", "", err
+		}
+	}
+	if commit, err = t.repository.Commit(ctx, revision); err != nil {
+		return "", "", err
+	}
+	commit, err = t.repository.Parting(ctx, commit, t.Commit)
+	return revision, commit, err
+}
+
 // Forgotten is that git does not have the commit of a Snapshot any more.
 type Forgotten struct{ Commit string }
 

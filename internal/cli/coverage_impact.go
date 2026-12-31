@@ -191,16 +191,7 @@ func reasons(s *impact.Selection) []string {
 }
 
 func (a *App) impactText(out io.Writer, s *impact.Selection) {
-	for _, f := range s.Files {
-		fmt.Fprintf(out, "%s [%s]: %s\n", a.out.Paint(f.Path, ui.Bold), f.Change, impactOf(f))
-		for _, fn := range f.Functions {
-			fmt.Fprintf(out, "  lines %d-%d, %s: %d of %s and %d of %s ran, by %s\n", fn.First, fn.Last, fn.Code,
-				fn.Ran.Covered, counted(fn.Ran.Total, "line"), fn.Outcomes.Covered, counted(fn.Outcomes.Total, "outcome"), strings.Join(append([]string{counted(fn.Tests, "test")}, fn.Outside...), " and "))
-		}
-	}
-	if s.Uses != nil {
-		a.usesText(out, s.Uses)
-	}
+	a.changeText(out, s)
 	if s.Every {
 		for _, why := range s.Why {
 			fmt.Fprintln(out, why)
@@ -220,6 +211,20 @@ func (a *App) impactText(out io.Writer, s *impact.Selection) {
 		}
 	}
 	fmt.Fprintf(out, "run %s and all tests of %s\n", counted(len(s.Tests), "test"), counted(len(s.Classes), "test case"))
+}
+
+// changeText tells what changed and what uses it.
+func (a *App) changeText(out io.Writer, s *impact.Selection) {
+	for _, f := range s.Files {
+		fmt.Fprintf(out, "%s [%s]: %s\n", a.out.Paint(f.Path, ui.Bold), f.Change, impactOf(f))
+		for _, fn := range f.Functions {
+			fmt.Fprintf(out, "  lines %d-%d, %s: %d of %s and %d of %s ran, by %s\n", fn.First, fn.Last, fn.Code,
+				fn.Ran.Covered, counted(fn.Ran.Total, "line"), fn.Outcomes.Covered, counted(fn.Outcomes.Total, "outcome"), strings.Join(append([]string{counted(fn.Tests, "test")}, fn.Outside...), " and "))
+		}
+	}
+	if s.Uses != nil {
+		a.usesText(out, s.Uses)
+	}
 }
 
 func impactOf(f impact.File) string {

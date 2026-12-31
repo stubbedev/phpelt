@@ -106,6 +106,14 @@ func (s *Set) Add(path, src string) {
 	s.Versions = append(s.Versions, changes.File{After: &plugins.Source{Path: path, Src: src}})
 }
 
+// Drop takes away the files that are of no interest.
+func (s *Set) Drop(is func(path string) bool) {
+	s.Files = slices.DeleteFunc(s.Files, func(f File) bool { return is(f.Path) })
+	s.Versions = slices.DeleteFunc(s.Versions, func(v changes.File) bool {
+		return (v.Before == nil || is(v.Before.Path)) && (v.After == nil || is(v.After.Path))
+	})
+}
+
 func (f *File) hunk(h changes.Hunk) {
 	line := uint32(h.After)
 	if !slices.ContainsFunc(h.Lines, func(l changes.Line) bool { return l.Kind != changes.LineRemoved }) {

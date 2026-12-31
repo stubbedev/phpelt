@@ -143,7 +143,7 @@ func (a *App) change(ctx context.Context, g *gating, revisions []string) (touche
 	case g.diff != "":
 		return a.diffed(&g.patch)
 	case len(revisions) > 0:
-		return a.since(ctx, revisions)
+		return since(ctx, a.Dir, revisions)
 	}
 	entries, err := a.entries(g.files)
 	if err != nil {

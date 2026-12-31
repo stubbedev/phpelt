@@ -64,17 +64,23 @@ func (a *App) sides(ctx context.Context, c *chosen, of *changed) (*sides, error)
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return nil, err
 	}
-	s := &sides{dir: dir}
+	var between *change.Change
 	if of.diff == "" {
-		s.Change, err = change.FromGit(ctx, a.Host.FS, dir, of.of, nil)
+		between, err = change.FromGit(ctx, a.Host.FS, dir, of.of, nil)
 	} else {
-		s.Change, err = a.patched(&of.patch)
+		between, err = a.patched(&of.patch)
 	}
 	if err != nil {
 		return nil, err
 	}
+	return a.around(dir, c.options, between), nil
+}
+
+// around gives the project in a directory on both sides of a change.
+func (a *App) around(dir string, options workspace.Options, between *change.Change) *sides {
+	s := &sides{Change: between, dir: dir}
 	open := func(version *change.Change, told bool) (*workspace.Opened, error) {
-		if err := c.options.Check(); err != nil {
+		if err := options.Check(); err != nil {
 			return nil, err
 		}
 		host := a.Host
@@ -82,7 +88,7 @@ func (a *App) sides(ctx context.Context, c *chosen, of *changed) (*sides, error)
 		if told {
 			host.FS = version.After()
 		}
-		l, err := workspace.Read(host, dir, c.options)
+		l, err := workspace.Read(host, dir, options)
 		if err != nil {
 			return nil, err
 		}
@@ -95,7 +101,7 @@ func (a *App) sides(ctx context.Context, c *chosen, of *changed) (*sides, error)
 	}
 	s.Before = sync.OnceValues(func() (*workspace.Opened, error) { return open(s.Change, false) })
 	s.After = sync.OnceValues(func() (*workspace.Opened, error) { return open(s.Change, true) })
-	return s, nil
+	return s
 }
 
 func (a *App) patched(by *patch) (*change.Change, error) {

@@ -3,7 +3,7 @@
 PHP Extended Language Tools: analyzes, fixes and formats PHP in the terminal,
 and is a language server with every message of the Language Server Protocol
 3.18. It reads PHP with [phpkit](https://github.com/stubbedev/phpkit) and runs
-the project's code only with `coverage run`.
+the project's code only with `coverage run` and `coverage check`.
 
 ```sh
 go install github.com/stubbedev/phpelt@latest
@@ -18,11 +18,12 @@ go install github.com/stubbedev/phpelt@latest
 | `phpelt fmt [path]...` | format as Pint or mago does; `-` is standard input |
 | `phpelt uses [member \| file[:line]]...` | find what uses some code, or what changed, as `text`, `json`, `markdown` or `files` |
 | `phpelt graph` | draw what a change reaches, before and after it, as `markdown` for a review or `json` |
+| `phpelt coverage check` | run the tests that what changed since the last check reaches, and gate the change |
 | `phpelt coverage run -- <command>...` | run the tests and write the report of what each of them ran |
 | `phpelt coverage gate <revision>` | tell what a change leaves untested, as `text`, `json` or `markdown` |
 | `phpelt coverage merge <report>...` | make one report of the parts of a parallel run |
 | `phpelt coverage stitch` | lay a run of some tests over the report of all of them |
-| `phpelt coverage impact` | select the tests that a change can reach, as `text`, `json` or `filter` |
+| `phpelt coverage impact` | select the tests that a change can reach, as `text`, `json`, `filter` or `commands` |
 | `phpelt coverage convert <report>` | write a report as `clover`, `cobertura`, `html`, `lcov` or a `.cov` of php-code-coverage |
 | `phpelt coverage doctor` | tell whether PHP can write reports, or with `--report` whether one is sound |
 | `phpelt lsp` | run the language server |
@@ -34,9 +35,9 @@ Without a path a command takes the whole project, which begins at the closest
 | Exit code | |
 |---|---|
 | 0 | all is well |
-| 1 | something was found, `--check` has something to change, reports do not fit together, or `coverage impact` selects every test |
+| 1 | something was found, `--check` has something to change, reports do not fit together, `coverage impact` selects every test, or a test of `coverage check` fails |
 | 2 | the command could not do its work |
-| 3 | `coverage run` ran nothing, as PHP cannot measure, or `coverage gate` found nothing but cannot tell of all that changed |
+| 3 | `coverage run` ran nothing, as PHP cannot measure, `coverage gate` or `check` found nothing but cannot tell of all that changed, or the tests of `coverage check` passed without being measured |
 
 `coverage run` gives the exit code of the tests where these ran.
 
@@ -140,13 +141,48 @@ The report has to be of the files as they are. Templates are in no report, as PH
 what they are compiled to: the gate checks what renders a changed one, and says that it
 cannot tell of the template.
 
+### Check every change
+
+```sh
+phpelt coverage check                       # in the hook of an editor or an agent
+phpelt coverage check --base origin/main
+phpelt coverage check -- vendor/bin/pest --parallel
+```
+
+This finds what changed since the last check, runs the tests that it can reach, lays them
+over the last report and gates the change. Where nothing changed, the last answer is given
+again and no PHP starts.
+
+- **The change that is gated** is that since `--base`, or else since the branch began: where it
+  went apart from its upstream, or from the default branch where the upstream is its own.
+- **Every test runs** at the first check and with `--all`, when the command or the installed
+  packages are others, and when a change does more than `coverage stitch` can lay over the
+  report. The check says why.
+- **When a test fails** the exit code is 1, and the next check looks at the same change again.
+- **Without the extension** the same tests run, the change is listed with what uses it, and
+  the exit code is 3.
+- **A command** after `--` runs where every test has to. For some of them the runners of the
+  project run with the PHP, its options and the `phpunit.xml` of that command, and with
+  nothing else of it.
+- **What git ignores** is not seen to change, but for the installed packages. Use `--all` after
+  a change of `.env` or the like.
+
+What the tests write goes to standard error, and the answer in `--format` to standard output. The
+last report is in the cache directory of the user, or in `--state`. A second check of the
+project waits for the first, and one that is killed leaves the last state as it was.
+
 ### Run only the tests that a change reaches
 
 ```sh
 phpelt coverage run -o build/coverage.json -- vendor/bin/phpunit     # on main, once
 tests=$(phpelt coverage impact --report build/coverage.json --base main -f filter) || tests=/./
 [ -z "$tests" ] || vendor/bin/phpunit --filter "$tests"              # Pest and paratest too
+phpelt coverage impact --report build/coverage.json --base main -f commands | sh -e
 ```
+
+`-f commands` writes the commands of the runners in the project, also of Behat, Codeception
+and PHPSpec, one on each line, and those that run every test where that is selected. A test
+that its runner cannot run alone runs with all of its file, and a warning says so.
 
 The change is that of `phpelt uses`. The report has to be of the code before it, which is
 checked file by file. A test is left out only where the report and the code show that the

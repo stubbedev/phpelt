@@ -125,7 +125,7 @@ func (a *App) root() *cobra.Command {
 and is a language server for editors.
 
 It reads the configuration that a project has for PHPStan, Psalm, Pint or mago,
-and runs the code of the project only with "coverage run".
+and runs the code of the project only with "coverage run" and "coverage check".
 
 Exit codes:
   0  all is well
@@ -133,7 +133,8 @@ Exit codes:
   2  the command could not do its work
 
 coverage run gives the exit code of the tests, or 3 where PHP cannot measure. coverage gate
-gives 3 where it found nothing, but cannot tell of all that changed.`,
+gives 3 where it found nothing, but cannot tell of all that changed, and so does coverage
+check, also where the tests pass and PHP cannot measure.`,
 		Version:       a.Version,
 		SilenceErrors: true,
 		SilenceUsage:  true,

@@ -67,9 +67,9 @@ func (a *App) diffed(c *patch) (touched.Set, error) {
 }
 
 // since gives what changed since the first revision parted from the second, or from the files as
-// they are now, with those that Git does not know yet.
-func (a *App) since(ctx context.Context, revisions []string) (touched.Set, error) {
-	dir, err := filepath.EvalSymlinks(a.Dir)
+// they are now, with those that Git does not know yet, in the repository that a directory is in.
+func since(ctx context.Context, dir string, revisions []string) (touched.Set, error) {
+	dir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return touched.Set{}, err
 	}
