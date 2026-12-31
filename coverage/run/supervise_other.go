@@ -14,4 +14,7 @@ func grouped(*exec.Cmd) (pass func(os.Signal), finish func()) {
 	return func(os.Signal) {}, func() {}
 }
 
+// end ends a process, as there is no way to ask it to.
+func end(p *os.Process) { _ = p.Kill() }
+
 func codeOf(of *os.ProcessState) int { return of.ExitCode() }

@@ -13,9 +13,6 @@ import (
 
 var stopping = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT}
 
-// grace is how long what a command that was stopped has started may take to end.
-const grace = 2 * time.Second
-
 // grouped gives how a signal comes to a command and to what it starts, and what ends all that is left of it.
 //
 // In the foreground of a terminal it stays in the group of this process, as the terminal signals that and lets
@@ -42,6 +39,9 @@ func grouped(cmd *exec.Cmd) (pass func(os.Signal), finish func()) {
 		_ = group(syscall.SIGKILL)
 	}
 }
+
+// end asks a process to end.
+func end(p *os.Process) { _ = p.Signal(syscall.SIGTERM) }
 
 func inForeground() bool {
 	terminal, err := os.Open("/dev/tty")

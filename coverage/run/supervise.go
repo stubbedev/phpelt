@@ -1,14 +1,41 @@
 package run
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"os/signal"
 	"slices"
+	"time"
 )
 
-// supervise runs a command, and passes signals to stop on to it.
-func supervise(cmd *exec.Cmd) (interrupted bool, err error) {
+// Within runs a command to its end, or until ctx is over, when it and what it started are stopped.
+func Within(ctx context.Context, cmd *exec.Cmd) (Ending, error) {
+	if ctx.Err() != nil {
+		return Ending{}, context.Cause(ctx)
+	}
+	cmd.WaitDelay = grace
+	ending, err := ended(cmd, ctx.Done())
+	if ctx.Err() != nil {
+		return ending, context.Cause(ctx)
+	}
+	return ending, err
+}
+
+func ended(cmd *exec.Cmd, stop <-chan struct{}) (Ending, error) {
+	interrupted, err := supervise(cmd, stop)
+	if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited {
+		return Ending{}, err
+	}
+	return Ending{Code: codeOf(cmd.ProcessState), Interrupted: interrupted}, nil
+}
+
+// grace is how long what a command that was stopped has started may take to end.
+const grace = 2 * time.Second
+
+// supervise runs a command, and passes signals to stop on to it. It is told to stop as well once stop is closed.
+func supervise(cmd *exec.Cmd, stop <-chan struct{}) (interrupted bool, err error) {
 	signals := make(chan os.Signal, 4)
 	// What is ignored stays so, as nohup has it.
 	signal.Notify(signals, slices.DeleteFunc(slices.Clone(stopping), signal.Ignored)...)
@@ -21,6 +48,10 @@ func supervise(cmd *exec.Cmd) (interrupted bool, err error) {
 	go func() { ended <- cmd.Wait() }()
 	for {
 		select {
+		case <-stop:
+			interrupted, stop = true, nil
+			end(cmd.Process)
+			go finish()
 		case s := <-signals:
 			interrupted = true
 			pass(s)

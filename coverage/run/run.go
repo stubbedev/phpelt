@@ -214,15 +214,20 @@ func (r *Run) Start(ctx context.Context, with Streams) (Ending, error) {
 	if ctx.Err() != nil {
 		return Ending{}, context.Cause(ctx)
 	}
+	return ended(r.command(with), nil)
+}
+
+// Within is Start for a command that is stopped when ctx is over.
+func (r *Run) Within(ctx context.Context, with Streams) (Ending, error) {
+	return Within(ctx, r.command(with))
+}
+
+func (r *Run) command(with Streams) *exec.Cmd {
 	cmd := exec.Command(r.args[0], r.args[1:]...) //nolint:gosec,noctx // The user names the command, and signals end it.
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = r.workDir, with.In, with.Out, with.Err
 	// Some programs give what they start only those variables that they began with, so these are there.
 	cmd.Env = append(os.Environ(), scanVariable+"="+r.scanned, testVariable+"=", stepVariable+"=")
-	interrupted, err := supervise(cmd)
-	if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited {
-		return Ending{}, err
-	}
-	return Ending{Code: codeOf(cmd.ProcessState), Interrupted: interrupted}, nil
+	return cmd
 }
 
 // note is what a process says of its part of the report.
