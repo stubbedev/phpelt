@@ -84,18 +84,18 @@ func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *
 		if err != nil {
 			return err
 		}
-		all, err := a.findings(ctx, project, in)
+		all, err := a.findings(ctx, project, wanted(project, in))
 		if err != nil {
 			return err
 		}
 		return show(all, dir)
 	}
 	all := &findings{}
-	kept, err := keeper.FindFindings(a.Host, dir, c.options, all)
+	project, err := keeper.Findings(a.Host, dir, c.options, all)
 	if err != nil {
 		return err
 	}
-	if kept {
+	if project == nil {
 		l, err := workspace.Read(a.Host, dir, c.options)
 		if err != nil {
 			return err
@@ -103,18 +103,54 @@ func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *
 		a.unfollowed(&l)
 		return show(all, dir)
 	}
-	project, err := a.readAnew(keeper, dir, c)
-	if err != nil {
-		return err
+	a.unfollowed(&project.Layout)
+	changed, goesOn := project.Changed()
+	if goesOn {
+		all, err = a.renewed(ctx, project.Opened, all, changed)
+	} else {
+		all, err = a.findings(ctx, project.Opened, wanted(project.Opened, in))
 	}
-	if all, err = a.findings(ctx, project.Opened, in); err != nil {
-		return err
+	if err != nil {
+		return errors.Join(err, project.Close())
 	}
 	shown := show(all, dir)
-	if len(in) > 0 || shown != nil && !errors.Is(shown, errFound) {
-		return shown
+	if !goesOn && len(in) > 0 || shown != nil && !errors.Is(shown, errFound) {
+		return errors.Join(shown, project.Close())
 	}
-	return errors.Join(shown, a.keeping(ctx, project.KeepFindings(all)))
+	return errors.Join(shown, a.keeping(ctx, project.KeepFindings(all)), project.Close())
+}
+
+// renewed gives the findings of a project as it is now, where only those in the files that changed may be others.
+func (a *App) renewed(ctx context.Context, project *workspace.Opened, were *findings, changed []string) (*findings, error) {
+	paths := wanted(project, nil)
+	before, again := setOf(were.Files), setOf(changed)
+	now, err := a.findings(ctx, project, slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return before[path] && !again[path] }))
+	if err != nil {
+		return nil, err
+	}
+	replaced := setOf(now.Files)
+	byPath := map[string][]finding{}
+	for _, one := range were.Found {
+		if !replaced[one.Path] {
+			byPath[one.Path] = append(byPath[one.Path], one)
+		}
+	}
+	for _, one := range now.Found {
+		byPath[one.Path] = append(byPath[one.Path], one)
+	}
+	all := &findings{Files: paths}
+	for _, path := range paths {
+		all.Found = append(all.Found, byPath[path]...)
+	}
+	return all, nil
+}
+
+func setOf(paths []string) map[string]bool {
+	set := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		set[path] = true
+	}
+	return set
 }
 
 func (a *App) analyzeCmd() *cobra.Command {
@@ -180,9 +216,8 @@ func wanted(project *workspace.Opened, in scope) []string {
 	})
 }
 
-// findings gives what is wrong in the files of the scope.
-func (a *App) findings(ctx context.Context, project *workspace.Opened, in scope) (*findings, error) {
-	paths := wanted(project, in)
+// findings gives what is wrong in some files of a project.
+func (a *App) findings(ctx context.Context, project *workspace.Opened, paths []string) (*findings, error) {
 	byFile := make([][]finding, len(paths))
 	failed := make([]error, len(paths))
 	err := each(ctx, len(paths), func(i int) { byFile[i], failed[i] = findingsIn(project, paths[i]) })

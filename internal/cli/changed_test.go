@@ -142,8 +142,8 @@ func TestAnalyzeKeeps(t *testing.T) {
 				t.Errorf("%s, %v: exit %d and\n%s%s\nand not %d and\n%s%s", what, args, got, out, told, wantExit, want, wantTold)
 			}
 		}
-		if kept := keptProjects(t, cache); len(kept) != 1 {
-			t.Errorf("%s: %d are kept", what, len(kept))
+		if kept := keptProjects(t, cache); len(kept) != 2 {
+			t.Errorf("%s: %d are kept, want one for each level", what, len(kept))
 		}
 	}
 	time.Sleep(settled)

@@ -1,8 +1,7 @@
 package workspace
 
 import (
-	"context"
-	"encoding/binary"
+	"cmp"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	memory "github.com/stubbedev/memory-go"
@@ -25,16 +25,22 @@ const (
 	// keptUses and keptFindings are what the names of the files of what is kept end in.
 	keptUses     = ".uses"
 	keptFindings = ".findings"
-	// keptFor is how long a project is kept that nobody asks for.
-	keptFor = 30 * 24 * time.Hour
+	// keptFor is how long a project is kept that nobody asks for, and keptMost how many bytes all may take.
+	keptFor  = 30 * 24 * time.Hour
+	keptMost = 4 << 30
 	// usedAgain is how old the time of the last use may be. It is not written each time.
-	usedAgain = 24 * time.Hour
+	usedAgain = time.Hour
+	// writtenFor is how long a file may take to be written. An older one was left by a process that was killed.
+	writtenFor = time.Hour
+	// keptFormat begins each file, and is another one whenever the front is.
+	keptFormat uint64 = 0x01_74_6c_65_70_68_70
 	// wordSize is what the parts of a kept project begin at a multiple of.
 	wordSize = 8
 )
 
-// Keeper keeps what is known of projects in a directory, so that it need not be found out again while they are as they
-// were. Of each project it keeps the last of each kind.
+// Keeper keeps what is known of projects in a directory, so that it need not be found out again for what did not change.
+// Of each project it keeps the last of each kind, by what it was looked at with. Any number of processes may use the same
+// directory: a file takes the place of another one at once, and who has that open goes on with it.
 type Keeper struct {
 	dir string
 	// build tells this program from all others.
@@ -55,52 +61,41 @@ func NewKeeper(dir string) (*Keeper, error) {
 	return &Keeper{dir, string(build)}, err
 }
 
-func (k *Keeper) path(dir, kind string) string {
-	of := fnv.New128a()
-	_, _ = io.WriteString(of, dir)
-	return filepath.Join(k.dir, hex.EncodeToString(of.Sum(nil))+kind)
+// keeping is a kind of what is kept of a project, by how that is looked at.
+type keeping struct {
+	*Keeper
+	dir     string
+	options Options
+	kind    string
+	// looked is what all of that kind rests on beside the files: this program, the project, and the options.
+	looked string
 }
 
-// identity is what is known of a project rests on: this program, how it was looked at, and what it was read from.
-func (k *Keeper) identity(dir string, options Options, record []byte) (string, error) {
+func (k *Keeper) of(dir string, options Options, kind string) (*keeping, error) {
 	looked, err := json.Marshal([]any{k.build, dir, options})
-	return string(looked) + string(record), err
+	return &keeping{k, dir, options, kind, string(looked)}, err
 }
 
-// Kept is a project that is as it was when it was kept. All that it gives refers to its file, and is good until it is closed.
-type Kept struct {
-	*Known
-	file *memory.ConstFile
+func (k *keeping) path() string {
+	of := fnv.New128a()
+	_, _ = io.WriteString(of, k.looked)
+	return filepath.Join(k.Keeper.dir, hex.EncodeToString(of.Sum(nil))+k.kind)
 }
 
-// Close ends the use of the project.
-func (k *Kept) Close() error { return k.file.Close() }
+// identity is what is known of a project rests on, with what it was read from.
+func (k *keeping) identity(record []byte) string { return k.looked + string(record) }
 
-// Find gives a project that is as it was when it was kept, or nil where there is none.
-func (k *Keeper) Find(host composer.Host, dir string, options Options) (*Kept, error) {
-	var known *Known
-	file, err := k.find(host, dir, keptUses, options, func(state []byte, identity string) (bool, error) {
-		l, err := Read(host, dir, options)
-		if err != nil {
-			return false, err
-		}
-		stored, err := session.OpenStored(state, identity, host.FS, l.Autoload, l.Version)
-		known = &Known{l, stored}
-		if errors.Is(err, session.ErrNotStored) {
-			return false, nil
-		}
-		return err == nil, err
-	})
-	if file == nil {
-		return nil, err
-	}
-	return &Kept{known, file}, err
+// keptFront begins the file of a kept project. After it come the directory of that, the record of what it was read from,
+// what else is kept, and its state, each from the next multiple of wordSize on.
+type keptFront struct{ format, dir, record, beside uint64 }
+
+type kept struct {
+	file                       *memory.ConstFile
+	dir, record, beside, state []byte
 }
 
-// find opens what is kept of a kind, or gives nil where that is not of the project as it is. Restore is called before it
-// is known whether anything changed, and tells whether the part is of the identity.
-func (k *Keeper) find(host composer.Host, dir, kind string, options Options, restore func(part []byte, identity string) (bool, error)) (*memory.ConstFile, error) {
-	path := k.path(dir, kind)
+// openKept opens a file, or gives nil where there is none or it is none of a kept project.
+func openKept(path string) (*kept, error) {
 	file, err := memory.OpenConstFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -108,140 +103,226 @@ func (k *Keeper) find(host composer.Host, dir, kind string, options Options, res
 	if err != nil {
 		return nil, err
 	}
-	good, err := k.restored(file.Bytes(), host, dir, options, restore)
-	if err == nil && good {
-		err = used(path)
+	of := &kept{file: file}
+	var front keptFront
+	rest := file.Bytes()
+	begins := len(memory.BorrowValueBytes(&front))
+	if copy(memory.BorrowValueBytes(&front), rest) < begins || front.format != keptFormat {
+		return nil, file.Close()
 	}
-	if err != nil || !good {
-		return nil, errors.Join(err, file.Close())
+	rest = rest[begins:]
+	for _, part := range []struct {
+		to   *[]byte
+		size uint64
+	}{{&of.dir, front.dir}, {&of.record, front.record}, {&of.beside, front.beside}} {
+		if part.size > uint64(len(rest)) || filled(part.size) > uint64(len(rest)) {
+			return nil, file.Close()
+		}
+		*part.to, rest = rest[:part.size], rest[filled(part.size):]
 	}
-	return file, nil
-}
-
-func (k *Keeper) restored(data []byte, host composer.Host, dir string, options Options, restore func(part []byte, identity string) (bool, error)) (bool, error) {
-	record, part, whole := parted(data)
-	if !whole {
-		return false, nil
-	}
-	identity, err := k.identity(dir, options, record)
-	if err != nil {
-		return false, err
-	}
-	same := make(chan bool, 1)
-	go func() {
-		changed, known := composer.Changes(host, record)
-		same <- known && len(changed) == 0
-	}()
-	good, err := restore(part, identity)
-	if !<-same {
-		return false, nil
-	}
-	return good, err
-}
-
-// parted gives the parts of a kept project: the length of the record, that, and the state.
-func parted(data []byte) (record, state []byte, whole bool) {
-	if len(data) < wordSize {
-		return nil, nil, false
-	}
-	length, rest := binary.LittleEndian.Uint64(data), data[wordSize:]
-	if length > uint64(len(rest)) || filled(length) > uint64(len(rest)) {
-		return nil, nil, false
-	}
-	return rest[:length], rest[filled(length):], true
+	of.state = rest
+	return of, nil
 }
 
 // filled gives the length of something with what the next part is to begin after.
 func filled(length uint64) uint64 { return (length + wordSize - 1) / wordSize * wordSize }
 
-// Reading is a project that is read, with what has to be known to keep it.
+func (k *kept) Close() error {
+	if k == nil {
+		return nil
+	}
+	return k.file.Close()
+}
+
+// changes tells what of a kept project is another now, while restore is called with what it was made of.
+func (k *keeping) changes(host composer.Host, was *kept, restore func(identity string) error) (changed []string, known bool, err error) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		changed, known = composer.Changes(host, was.record)
+	}()
+	err = restore(k.identity(was.record))
+	<-done
+	return changed, known, err
+}
+
+// Reading is a project that is read, with what has to be known to keep it. What it gives may refer to the file that it goes
+// on from, and is good until it is closed.
 type Reading struct {
 	*Opened
 	graph     *session.Graph
-	keeper    *Keeper
+	keeping   *keeping
 	recording *composer.Recording
+	was       *kept
+	changed   []string
 }
 
-// Read reads a project, for Keep and KeepFindings.
-func (k *Keeper) Read(host composer.Host, dir string, options Options) (*Reading, error) {
+// Changed gives the files in which something else may be found than was kept, and tells whether the project goes on from
+// that. Else it was read anew.
+func (r *Reading) Changed() (paths []string, goesOn bool) { return r.changed, r.was != nil }
+
+// Close ends the use of the project.
+func (r *Reading) Close() error {
+	was := r.was
+	r.was = nil
+	return was.Close()
+}
+
+// anew reads all of a project.
+func (k *keeping) anew(host composer.Host) (*Reading, error) {
 	recording := composer.Record(host)
-	opened, err := open(recording.Host(), dir, options)
+	opened, err := open(recording.Host(), k.dir, k.options)
 	if err != nil {
 		return nil, err
 	}
-	graph := opened.Graph()
-	return &Reading{opened, graph, k, recording}, nil
+	return &Reading{Opened: opened, graph: opened.Graph(), keeping: k, recording: recording}, nil
 }
 
-// Uses gives what the project knows of its code, by the graph that is kept.
-func (r *Reading) Uses() *Known { return r.Known(r.graph) }
-
-// Keep keeps what is known of what uses what in the project, unless it changed since it was read.
-func (r *Reading) Keep(ctx context.Context) error {
-	if err := r.graph.ReadAll(ctx); err != nil {
-		return err
+// goOn reads what changed of a project, or all where that is more than some code. It closes what was kept, unless the
+// reading is to.
+func (k *keeping) goOn(host composer.Host, was *kept) (*Reading, error) {
+	if was == nil {
+		return k.anew(host)
 	}
-	return r.keeper.keep(r.recording, r.Root.Dir, keptUses, r.Options, func(to io.Writer, identity string) error {
-		return r.graph.Store(ctx, to, identity)
-	})
+	read, err := k.edited(host, was)
+	if read != nil {
+		return read, nil
+	}
+	if err = errors.Join(err, was.Close()); err != nil {
+		return nil, err
+	}
+	return k.anew(host)
 }
 
-// keep writes what is known of a project, unless that changed since it was read.
-func (k *Keeper) keep(recording *composer.Recording, dir, kind string, options Options, write func(to io.Writer, identity string) error) error {
-	record, err := recording.Encode()
+// edited gives a project in which only code changed since it was kept, or nil for another one.
+func (k *keeping) edited(host composer.Host, was *kept) (*Reading, error) {
+	// What changes from here on is found when the project is kept.
+	recording := composer.Record(host)
+	changed, known := composer.Changes(host, was.record)
+	if !known || !recording.GoOn(was.record) {
+		return nil, nil
+	}
+	l, err := Read(recording.Host(), k.dir, k.options)
+	if err != nil {
+		return nil, err
+	}
+	now, err := session.Reopen(was.state, k.identity(was.record), changed, l.Root, l.Options.config(&l.Settings), l.plugins()...)
+	if errors.Is(err, session.ErrNotStored) || errors.Is(err, session.ErrOutdated) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Reading{&Opened{Session: now.Session, Layout: l}, now.Graph, k, recording, was, now.Change.Files}, nil
+}
+
+// keep writes what is known of the project, unless that changed since it was read.
+func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Writer, identity string) error) error {
+	record, err := r.recording.Encode()
 	if errors.Is(err, hostfs.ErrChanging) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	identity, err := k.identity(dir, options, record)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(k.dir, 0o700); err != nil {
+	k := r.keeping
+	identity := k.identity(record)
+	beside := besides(identity)
+	if err := os.MkdirAll(k.Keeper.dir, 0o700); err != nil {
 		return err
 	}
 	if err := k.forget(); err != nil {
 		return err
 	}
-	return files.WriteAs(k.path(dir, kind), 0o600, func(to io.Writer) error {
-		front := append(binary.LittleEndian.AppendUint64(nil, uint64(len(record))), record...)
-		front = append(front, make([]byte, filled(uint64(len(record)))-uint64(len(record)))...)
-		if _, err := to.Write(front); err != nil {
+	return files.WriteAs(k.path(), 0o600, func(to io.Writer) error {
+		front := keptFront{keptFormat, uint64(len(k.dir)), uint64(len(record)), uint64(len(beside))}
+		if _, err := to.Write(memory.BorrowValueBytes(&front)); err != nil {
 			return err
 		}
-		return write(to, identity)
+		for _, part := range [][]byte{[]byte(k.dir), record, beside} {
+			if _, err := to.Write(part); err != nil {
+				return err
+			}
+			if _, err := to.Write(make([]byte, filled(uint64(len(part)))-uint64(len(part)))); err != nil {
+				return err
+			}
+		}
+		if err := store(to, identity); err != nil {
+			return err
+		}
+		// Windows lets nothing take the place of a file that is mapped.
+		return r.Close()
 	})
 }
 
-// used notes that somebody asked for a kept project.
+// used notes that somebody asked for a kept project, which another process may have removed since.
 func used(path string) error {
 	is, err := os.Stat(path)
-	if err != nil || time.Since(is.ModTime()) < usedAgain {
-		return err
+	if err == nil && time.Since(is.ModTime()) >= usedAgain {
+		now := time.Now()
+		err = os.Chtimes(path, now, now)
 	}
-	now := time.Now()
-	return os.Chtimes(path, now, now)
+	return unlessGone(err)
 }
 
-// forget removes what nobody asked for since long. The directory has nothing but what is kept.
+func unlessGone(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// forget removes what nobody asked for since long, what is of a project that is gone, what was not written to its end, and
+// of the rest the longest unused above keptMost. The directory has nothing but what is kept. Other processes may do the
+// same meanwhile.
 func (k *Keeper) forget() error {
 	entries, err := os.ReadDir(k.dir)
 	if err != nil {
 		return err
 	}
+	var all []fs.FileInfo
 	for _, entry := range entries {
 		is, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
-		if time.Since(is.ModTime()) < keptFor {
-			continue
-		}
-		if err := os.Remove(filepath.Join(k.dir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		all = append(all, is)
+	}
+	slices.SortFunc(all, func(x, y fs.FileInfo) int {
+		return cmp.Or(y.ModTime().Compare(x.ModTime()), cmp.Compare(x.Name(), y.Name()))
+	})
+	size := int64(0)
+	for _, is := range all {
+		path := filepath.Join(k.dir, is.Name())
+		old, err := outlived(path, is)
+		if err != nil {
 			return err
+		}
+		if size += is.Size(); old || size > keptMost {
+			size -= is.Size()
+			if err := unlessGone(os.Remove(path)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+func outlived(path string, is fs.FileInfo) (bool, error) {
+	age := time.Since(is.ModTime())
+	if files.Unfinished(path) {
+		return age > writtenFor, nil
+	}
+	if age > keptFor {
+		return true, nil
+	}
+	of, err := openKept(path)
+	if of == nil {
+		return false, err
+	}
+	_, err = os.Stat(string(of.dir))
+	return errors.Is(err, fs.ErrNotExist), of.Close()
 }

@@ -318,12 +318,14 @@ func Read(host composer.Host, dir string, options Options) (Layout, error) {
 
 // Open reads the code of the project for the analyzer.
 func (l Layout) Open() (*Opened, error) {
-	s, err := session.Open(l.Root, l.Options.config(&l.Settings), append(all.Plugins(), l.Settings.Plugin())...)
+	s, err := session.Open(l.Root, l.Options.config(&l.Settings), l.plugins()...)
 	if err != nil {
 		return nil, err
 	}
 	return &Opened{Session: s, Layout: l}, nil
 }
+
+func (l *Layout) plugins() plugins.Set { return append(all.Plugins(), l.Settings.Plugin()) }
 
 // Languages gives the templates of the project, as Templates does once its code is read.
 func (l *Layout) Languages() (plugins.Templates, error) {

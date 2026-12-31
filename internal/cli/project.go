@@ -103,8 +103,8 @@ func (a *App) open(c *chosen) (*workspace.Opened, error) {
 	return l.Open()
 }
 
-// known gives the project that the flags are about to who asks what uses what in it. It is as it was kept, if nothing
-// changed since, and else it is read and kept.
+// known gives the project that the flags are about to who asks what uses what in it. What of it was
+// kept and did not change is not read again.
 func (a *App) known(ctx context.Context, c *chosen, use func(*workspace.Known) error) error {
 	keeper, dir, err := a.keeper(c)
 	if err != nil {
@@ -117,22 +117,15 @@ func (a *App) known(ctx context.Context, c *chosen, use func(*workspace.Known) e
 		}
 		return use(project.Known(project.Graph()))
 	}
-	kept, err := keeper.Find(a.Host, dir, c.options)
+	project, err := keeper.Uses(a.Host, dir, c.options)
 	if err != nil {
 		return err
 	}
-	if kept != nil {
-		a.unfollowed(&kept.Layout)
-		return errors.Join(use(kept.Known), kept.Close())
+	a.unfollowed(&project.Layout)
+	if err := use(project.Known); err != nil {
+		return errors.Join(err, project.Close())
 	}
-	project, err := a.readAnew(keeper, dir, c)
-	if err != nil {
-		return err
-	}
-	if err := use(project.Uses()); err != nil {
-		return err
-	}
-	return a.keeping(ctx, project.Keep(ctx))
+	return errors.Join(a.keeping(ctx, project.Keep(ctx)), project.Close())
 }
 
 // keeper gives what keeps projects, or nothing where there is no place for them, and the directory of the project that
@@ -144,15 +137,6 @@ func (a *App) keeper(c *chosen) (*workspace.Keeper, string, error) {
 	}
 	keeper, err := workspace.NewKeeper(filepath.Join(a.Cache, name, "projects"))
 	return keeper, dir, err
-}
-
-func (a *App) readAnew(keeper *workspace.Keeper, dir string, c *chosen) (*workspace.Reading, error) {
-	project, err := keeper.Read(a.Host, dir, c.options)
-	if err != nil {
-		return nil, err
-	}
-	a.unfollowed(&project.Layout)
-	return project, nil
 }
 
 // keeping tells what kept a project from being kept, which is no error of a command that has done its work.
