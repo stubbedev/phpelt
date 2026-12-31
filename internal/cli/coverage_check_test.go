@@ -18,7 +18,7 @@ func checkable(t *testing.T) (dir string) {
 	t.Helper()
 	dir = repository(t, "plain")
 	apply(t, dir,
-		edit{path: "php", to: strings.Replace(fakePHP, "\n", "\necho \"$*\" >> \"$"+callsVariable+"\"\neval \"$BEFORE\"\n", 1)},
+		edit{path: "php", to: strings.Replace(fakePHP, "\n", "\nprintf \"%s\\n\" \"$*\" >> \"$"+callsVariable+"\"\neval \"$BEFORE\"\n", 1)},
 		edit{path: "vendor/bin/phpunit", to: "#!/usr/bin/env php\n<?php\n"},
 		edit{path: ".gitignore", to: "/ran\n"})
 	if err := os.Chmod(filepath.Join(dir, "php"), 0o700); err != nil {

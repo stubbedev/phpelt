@@ -43,7 +43,7 @@ func TestStopping(t *testing.T) {
 // TestUnmeasured has several commands, of which each runs and the first that fails tells the code.
 func TestUnmeasured(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "php"), []byte("#!/bin/sh\necho \"$*\"\nexit ${3#a}\n"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "php"), []byte("#!/bin/sh\nprintf \"%s\\n\" \"$*\"\nexit ${3#a}\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	line := func(code string) []string { return []string{"./php", "a" + code} }

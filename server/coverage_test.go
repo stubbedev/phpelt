@@ -42,7 +42,7 @@ final class Cart
 	pageTests  = "tests/PageTest.php"
 	reportFile = "coverage.json"
 	// fakeRunner writes down what it is told to run, and fails when a file says so.
-	fakeRunner = "#!/bin/sh\necho \"$@\" >> ran.txt\necho 'OK (1 test)'\n[ ! -e slow ] || { : > started; sleep 60; }\n[ ! -e broken ]\n"
+	fakeRunner = "#!/bin/sh\nprintf \"%s\\n\" \"$*\" >> ran.txt\necho 'OK (1 test)'\n[ ! -e slow ] || { : > started; sleep 60; }\n[ ! -e broken ]\n"
 )
 
 // tested gives a project whose tests PHPUnit runs.
