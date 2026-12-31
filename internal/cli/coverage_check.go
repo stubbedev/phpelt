@@ -421,7 +421,7 @@ func (k *checker) reached(ctx context.Context, last *check.State) (*some, every,
 		return nil, "", err
 	}
 	set := touched.Of(since)
-	s.bounds, err = set.Within(project, touched.Run{Header: header, Selection: report.FormerSelectionBelow(k.dir)}, k.reachesNone(last))
+	s.bounds, err = set.Within(touched.Opened(project), touched.Run{Header: header, Selection: report.FormerSelectionBelow(k.dir)}, k.reachesNone(last))
 	if refused(err) {
 		return nil, every(err.Error()), nil
 	}

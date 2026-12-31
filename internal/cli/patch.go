@@ -120,6 +120,15 @@ func (a *App) entries(given []string) (all []string, err error) {
 
 // measured opens the project that a report is of, for the PHP that it ran on.
 func (a *App) measured(in *chosen, of report.Header) (*workspace.Opened, error) {
+	layout, err := a.measuredLayout(in, of)
+	if err != nil {
+		return nil, err
+	}
+	return layout.Open()
+}
+
+// measuredLayout is measured for a command that may not need the code.
+func (a *App) measuredLayout(in *chosen, of report.Header) (workspace.Layout, error) {
 	root, relative := of.Base.Root()
 	if root = report.Bytes(root); in.dir == "" && relative && hostfs.IsDir(a.Host.FS, root) {
 		in.dir = root
@@ -127,7 +136,7 @@ func (a *App) measured(in *chosen, of report.Header) (*workspace.Opened, error) 
 	if in.options.PHPVersion == "" {
 		in.options.PHPVersion = of.Generator.PHP
 	}
-	return a.open(in)
+	return a.layout(in)
 }
 
 // ran gives the directory that the tests of a report ran in, which the paths that it was told to measure are relative to.

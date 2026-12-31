@@ -105,7 +105,11 @@ func (a *App) changedSince(baseline string, by *patch, in *chosen, gone, ignored
 	}); err != nil {
 		return nil, err
 	}
-	project, err := a.measured(in, header)
+	layout, err := a.measuredLayout(in, header)
+	if err != nil {
+		return nil, err
+	}
+	project, err := touched.Unopened(layout)
 	if err != nil {
 		return nil, err
 	}

@@ -85,14 +85,23 @@ func (a *App) read(c *chosen) (workspace.Layout, error) {
 
 // open reads the project that the flags are about, with its code.
 func (a *App) open(c *chosen) (*workspace.Opened, error) {
-	l, err := a.read(c)
+	l, err := a.layout(c)
 	if err != nil {
 		return nil, err
+	}
+	return l.Open()
+}
+
+// layout reads the configuration of a project, and tells what of it is not followed.
+func (a *App) layout(c *chosen) (workspace.Layout, error) {
+	l, err := a.read(c)
+	if err != nil {
+		return workspace.Layout{}, err
 	}
 	for _, part := range l.Unfollowed() {
 		a.warn(part)
 	}
-	return l.Open()
+	return l, nil
 }
 
 func (a *App) directory(given string) (string, error) {

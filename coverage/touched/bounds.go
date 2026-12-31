@@ -3,14 +3,13 @@ package touched
 import (
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/stubbedev/phpkit/changes"
 	"github.com/stubbedev/phpkit/names"
 	"github.com/stubbedev/phpkit/parser"
-	"github.com/stubbedev/phpkit/plugins"
 	"github.com/stubbedev/phpkit/symbols"
 	"github.com/stubbedev/phpkit/tests"
-	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/phpelt/coverage/report"
 )
@@ -27,14 +26,6 @@ func (t Tests) Add(found tests.Table) {
 			t[one.File] = append(of, one.Class)
 		}
 	}
-}
-
-// Code is what is known of the project that changed.
-type Code struct {
-	Changes   []changes.Change
-	Templates plugins.Templates
-	Tests     Tests
-	Version   token.Version
 }
 
 // Run is how the tests ran for the report of before the change.
@@ -68,16 +59,16 @@ type testFile struct {
 	declares, madeUp []string
 }
 
-// Bound tells what a change can reach, or is a Refusal where only a run of every test tells. What it
-// cannot tell without the files of the report, Was and Settle do. Changes of files that are ignored
-// are left out.
-func (s *Set) Bound(of Code, run Run, disk Disk, ignored func(path string) bool) (*Bounds, error) {
-	b := &Bounds{disk: disk, was: map[string]report.Digest{}, refused: map[string]error{}, gone: map[string]bool{}, runs: map[string]bool{}}
-	for _, classes := range of.Tests {
-		for _, class := range classes {
-			b.runs[class] = true
-		}
+// Within tells what a change can reach, by the project as it is after it, or is a Refusal where only a
+// run of every test tells. What it cannot tell without the files of the report, Was and Settle do.
+// Changes of files that are ignored are left out.
+func (s *Set) Within(project Project, run Run, ignored func(path string) bool) (*Bounds, error) {
+	all, err := changes.Of(s.Versions, project.Templates, project.Version)
+	if err != nil {
+		return nil, err
 	}
+	b := &Bounds{disk: project.Disk, was: map[string]report.Digest{}, refused: map[string]error{}, gone: map[string]bool{}, runs: map[string]bool{}}
+	project.Tests = sync.OnceValues(project.Tests)
 	before := map[string]string{}
 	for _, v := range s.Versions {
 		if v.Before != nil {
@@ -98,14 +89,14 @@ func (s *Set) Bound(of Code, run Run, disk Disk, ignored func(path string) bool)
 			return nil, err
 		}
 		switch {
-		case of.Templates.Of(f.Was) != nil:
+		case project.Templates.Of(f.Was) != nil:
 			err = unbounded(f.Was, "it changed and is a template")
 		case measured:
-			b.refused[f.Was] = measuredOnly(f, of.Changes)
+			b.refused[f.Was] = measuredOnly(f, all)
 		case why == report.NoPHP || why.Undecided():
 			err = unbounded(f.Was, "it changed and is not measured")
 		default:
-			err = b.test(f, before[f.Was], of)
+			err = b.test(f, before[f.Was], project)
 		}
 		if err != nil {
 			return nil, err
@@ -150,8 +141,8 @@ func measuredOnly(f *File, all []changes.Change) error {
 	return nil
 }
 
-func (b *Bounds) test(f *File, before string, of Code) error {
-	tree, err := parser.Parse(before, of.Version)
+func (b *Bounds) test(f *File, before string, project Project) error {
+	tree, err := parser.Parse(before, project.Version)
 	if err != nil {
 		return fmt.Errorf("reading %s as it was: %w", f.Was, err)
 	}
@@ -159,7 +150,16 @@ func (b *Bounds) test(f *File, before string, of Code) error {
 	if table.NumFunctions() > 0 {
 		return unbounded(f.Was, "it changed and has functions besides its tests")
 	}
-	t := testFile{path: f.Was, madeUp: of.Tests[f.Path]}
+	now, err := project.Tests()
+	if err != nil {
+		return err
+	}
+	for _, classes := range now {
+		for _, class := range classes {
+			b.runs[class] = true
+		}
+	}
+	t := testFile{path: f.Was, madeUp: now[f.Path]}
 	for class := range table.Classes() {
 		if name := class.Name(); name != "" {
 			t.declares = append(t.declares, name)

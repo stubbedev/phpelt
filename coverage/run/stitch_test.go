@@ -85,7 +85,7 @@ func TestReportsAreBroughtUpToDate(t *testing.T) {
 			write("run/"+parts+"/1"+partSuffix, reportOf(dir, tc.now, tc.partial, tc.hits))
 			ready := &Run{dir: filepath.Join(dir, "run")}
 			set := touched.Of(differs)
-			bounds, err := set.Within(project, touched.Run{Header: last.Header(), Selection: report.FormerSelectionBelow(dir)}, change.Below(dir, []string{"run"}))
+			bounds, err := set.Within(touched.Opened(project), touched.Run{Header: last.Header(), Selection: report.FormerSelectionBelow(dir)}, change.Below(dir, []string{"run"}))
 			if err == nil {
 				err = last.Read(func(from io.Reader) error {
 					return files.Write(to, func(out io.Writer) error {

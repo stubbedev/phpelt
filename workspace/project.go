@@ -325,6 +325,23 @@ func (l Layout) Open() (*Opened, error) {
 	return &Opened{Session: s, Layout: l}, nil
 }
 
+// Languages gives the templates of the project, as Templates does once its code is read.
+func (l *Layout) Languages() (plugins.Templates, error) {
+	read, err := plugins.Read(l.Root)
+	if err != nil {
+		return nil, err
+	}
+	found, err := all.Plugins().Discover(read)
+	if err != nil {
+		return nil, err
+	}
+	var languages plugins.Templates
+	for _, facts := range found {
+		languages = append(languages, facts.Templates...)
+	}
+	return languages, nil
+}
+
 // Issues gives those of what the analyzer finds in a file that the project wants to know of.
 func (o *Opened) Issues(path string, found []analyzer.Issue) []analyzer.Issue {
 	return o.Settings.Filter(path, found)

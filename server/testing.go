@@ -331,7 +331,7 @@ func (v *view) bounds(now *workspace.Opened, differs *change.Change, last *lates
 	}
 	set := touched.Of(differs)
 	before := touched.Run{Header: last.Header(), Selection: report.FormerSelectionBelow(v.Root.Dir)}
-	return set.Within(now, before, change.Below(v.Root.Dir, slices.Concat(ignored, cached)))
+	return set.Within(touched.Opened(now), before, change.Below(v.Root.Dir, slices.Concat(ignored, cached)))
 }
 
 // upToDate brings the last report up to date with a run. Without bounds the run is one of every test.

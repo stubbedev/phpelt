@@ -4,9 +4,10 @@ import (
 	"errors"
 	"io/fs"
 
-	"github.com/stubbedev/phpkit/changes"
 	"github.com/stubbedev/phpkit/hostfs"
+	"github.com/stubbedev/phpkit/plugins"
 	"github.com/stubbedev/phpkit/tests"
+	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/workspace"
@@ -23,15 +24,33 @@ func OnDisk(system fs.FS) Disk {
 	}
 }
 
-// Within is Bound for a project as it is after the change.
-func (s *Set) Within(project *workspace.Opened, before Run, ignored func(path string) bool) (*Bounds, error) {
-	code := Code{Templates: project.Templates(), Tests: Tests{}, Version: project.Version}
-	var err error
-	if code.Changes, err = changes.Of(s.Versions, code.Templates, code.Version); err != nil {
-		return nil, err
+// Project is what the bounds of a change rest on. Its code is only read for its Tests.
+type Project struct {
+	Templates plugins.Templates
+	Version   token.Version
+	Disk      Disk
+	Tests     func() (Tests, error)
+}
+
+// Opened gives a project of which the code is read.
+func Opened(project *workspace.Opened) Project {
+	return Project{Templates: project.Templates(), Version: project.Version, Disk: OnDisk(project.Root.Host.FS), Tests: func() (Tests, error) {
+		all := Tests{}
+		return all, project.Tests(func(_ tests.Runner, found tests.Table) { all.Add(found) })
+	}}
+}
+
+// Unopened gives a project of which only the configuration is read.
+func Unopened(layout workspace.Layout) (Project, error) {
+	templates, err := layout.Languages()
+	if err != nil {
+		return Project{}, err
 	}
-	if err := project.Tests(func(_ tests.Runner, found tests.Table) { code.Tests.Add(found) }); err != nil {
-		return nil, err
-	}
-	return s.Bound(code, before, OnDisk(project.Root.Host.FS), ignored)
+	return Project{Templates: templates, Version: layout.Version, Disk: OnDisk(layout.Root.Host.FS), Tests: func() (Tests, error) {
+		project, err := layout.Open()
+		if err != nil {
+			return nil, err
+		}
+		return Opened(project).Tests()
+	}}, nil
 }
