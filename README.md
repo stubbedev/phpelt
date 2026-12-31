@@ -64,7 +64,9 @@ when tests fail.
 - The phar of PHPUnit does not tell which test has a process of its own. The report
   has these as what ran outside of the tests, and a warning says how many.
 
-`coverage convert` makes the reports for people and other tools of it. Its `html` is
+`coverage convert` makes the reports for people and other tools of it. With
+`--coverage-targeting` a test counts only for what it names with `#[CoversClass]` and
+its like, and `--strict-coverage` leaves out the tests that run more, as PHPUnit does. Its `html` is
 its own; for that of php-code-coverage, give the `.cov` to `phpcov merge --html`.
 
 ### Check a change

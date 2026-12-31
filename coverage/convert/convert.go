@@ -70,6 +70,8 @@ type Options struct {
 	Statements        Statements
 	Deprecated, Paths bool
 	Warn              func(text string)
+	// Targets is nil where all that a test ran counts for it.
+	Targets *Targets
 	// Wanted tells which files to convert, by their paths in the file system. Nil wants all.
 	Wanted  func(path string) bool
 	Scratch Scratch
@@ -124,6 +126,7 @@ func each[T any](c *conversion, from *report.Reader, render func(p *page[T], src
 		if err != nil {
 			return err
 		}
+		c.target(f, path)
 		p.text = p.text[:0]
 		p.view.of(f, c.header.Tests)
 		return render(p, src)
@@ -152,6 +155,13 @@ func (c *conversion) source(f *report.File, path string) ([]byte, error) {
 		})
 	}
 	return src, err
+}
+
+// target leaves of a file only what counts for the tests that ran it.
+func (c *conversion) target(f *report.File, path string) {
+	if c.Targets != nil {
+		f.Keep(func(ran, line uint32) bool { return c.Targets.counts(ran, path, line) })
+	}
 }
 
 // unchanged reads the source that a file of the report is of.

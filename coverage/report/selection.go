@@ -57,6 +57,16 @@ func (s Selection) Why(path string, run Header) (Why, bool, error) {
 	if err != nil {
 		return Gone, false, nil //nolint:nilerr // What does not resolve is not there.
 	}
+	why, measured, err := s.Collects(real, run)
+	if measured && run.Settings.ExcludePattern != nil {
+		return MayBeExcluded, false, err
+	}
+	return why, measured, err
+}
+
+// Collects tells whether the paths that a run was told to measure have a file or directory, given by
+// its real path, or why not. It does not look at the pattern.
+func (s Selection) Collects(real string, run Header) (Why, bool, error) {
 	below := func(entries []string) (bool, error) {
 		found := false
 		for _, entry := range entries {
@@ -77,13 +87,8 @@ func (s Selection) Why(path string, run Header) (Why, bool, error) {
 		return NotCollected, false, nil
 	}
 	excluded, err := below(run.Settings.ExcludePaths)
-	switch {
-	case err != nil:
-		return 0, false, err
-	case excluded:
-		return Excluded, false, nil
-	case run.Settings.ExcludePattern != nil:
-		return MayBeExcluded, false, nil
+	if err != nil || excluded {
+		return Excluded, false, err
 	}
 	return 0, true, nil
 }

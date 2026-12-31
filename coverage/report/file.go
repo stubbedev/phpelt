@@ -257,6 +257,27 @@ func (f *File) Without(line func(uint32) bool) {
 	}
 }
 
+// Keep leaves only those hits of lines, branches and loops that count. It is not told of ways through
+// functions, which have many lines.
+func (f *File) Keep(counts func(ran, line uint32) bool) {
+	of := func(hits Hits, line uint32) Hits {
+		return slices.DeleteFunc(hits, func(ran uint32) bool { return !counts(ran, line) })
+	}
+	for i := range f.lines {
+		f.lines[i].Hits = of(f.lines[i].Hits, f.lines[i].Number)
+	}
+	for i := range f.functions {
+		fn := &f.functions[i]
+		for j := range fn.Outcomes {
+			fn.Outcomes[j].Hits = of(fn.Outcomes[j].Hits, fn.Outcomes[j].Line)
+		}
+		for j := range fn.Loops {
+			l := &fn.Loops[j]
+			l.Zero, l.Second = of(l.Zero, l.Line), of(l.Second, l.Line)
+		}
+	}
+}
+
 // EvalHost gives the file whose code compiled the code of a path, for code that has no file of its
 // own: what eval ran.
 func EvalHost(path string) (string, bool) {

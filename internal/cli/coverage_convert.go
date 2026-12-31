@@ -23,12 +23,15 @@ const (
 	flagDisableIgnore    = "disable-coverage-ignore"
 	flagIgnoreDeprecated = "ignore-deprecated-code"
 	flagPathCoverage     = "path-coverage"
+	flagStrict           = "strict-coverage"
+	// flagTargeting is the opposite of PHPUnit's --disable-coverage-targeting.
+	flagTargeting = "coverage-targeting"
 )
 
 func (a *App) coverageConvertCmd() *cobra.Command {
 	var format, to string
 	var only []string
-	everything, deprecated, paths := false, false, false
+	everything, deprecated, paths, targeted := false, false, false, targeting{}
 	cmd := &cobra.Command{
 		Use:   "convert <report>",
 		Short: "Write a report as Clover, Cobertura, HTML, lcov or .cov",
@@ -39,7 +42,11 @@ What @codeCoverageIgnore and its like leave out is not in the result. That takes
 the sources as they were when the report was written, as HTML does.
 
 The format php is the .cov of php-code-coverage 14, and php-12 that of 12 and 13,
-from which phpcov makes its reports.`,
+from which phpcov makes its reports.
+
+A report has all that each test ran. With --coverage-targeting only the code that a
+test names with #[CoversClass] and its like counts for it. That takes the tests as
+they were when the report was written.`,
 		Example: "  phpelt coverage convert build/coverage.json --format clover -o build/clover.xml\n  phpelt coverage convert build/coverage.json --format html -o build/coverage.html",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) (err error) {
@@ -50,6 +57,9 @@ from which phpcov makes its reports.`,
 			if (deprecated || paths) && options.Format != convert.CodeCoverage && options.Format != convert.CodeCoverage12 {
 				return fmt.Errorf("--%s and --%s are for %s and %s", flagIgnoreDeprecated, flagPathCoverage, convert.CodeCoverage, convert.CodeCoverage12)
 			}
+			if targeted.strict && !targeted.on {
+				return fmt.Errorf("--%s is for --%s", flagStrict, flagTargeting)
+			}
 			if len(only) > 0 {
 				in, err := a.scope(only)
 				if err != nil {
@@ -57,7 +67,7 @@ from which phpcov makes its reports.`,
 				}
 				options.Wanted = in.has
 			}
-			return a.convert(args[0], to, everything, options)
+			return a.convert(args[0], to, everything, &targeted, options)
 		},
 	}
 	cmd.Flags().StringVarP(&format, flagFormat, "f", "", "the format to write: "+strings.Join(convert.Names(), ", "))
@@ -65,6 +75,9 @@ from which phpcov makes its reports.`,
 	cmd.Flags().BoolVar(&everything, flagDisableIgnore, false, "count what annotations leave out as well")
 	cmd.Flags().BoolVar(&deprecated, flagIgnoreDeprecated, false, "leave out what is marked @deprecated as well, for php and php-12")
 	cmd.Flags().BoolVar(&paths, flagPathCoverage, false, "add the paths through functions, for php and php-12")
+	cmd.Flags().BoolVar(&targeted.on, flagTargeting, false, "count for each test only the code that it names, as PHPUnit does")
+	cmd.Flags().BoolVar(&targeted.strict, flagStrict, false, "leave out the tests that run code which they do not name")
+	targeted.in.project(cmd)
 	output(cmd, &to)
 	complete(cmd, flagFormat, convert.Names())
 	if err := cmd.MarkFlagRequired(flagFormat); err != nil {
@@ -73,7 +86,7 @@ from which phpcov makes its reports.`,
 	return cmd
 }
 
-func (a *App) convert(path, to string, everything bool, options convert.Options) error {
+func (a *App) convert(path, to string, everything bool, targeted *targeting, options convert.Options) error {
 	return a.reading(path, func(from *report.Reader) error {
 		version, err := token.ParseVersion(from.Header().Generator.PHP)
 		if err != nil {
@@ -82,6 +95,11 @@ func (a *App) convert(path, to string, everything bool, options convert.Options)
 		options.Statements = sourceCode(version)
 		if !everything {
 			options.Annotations = sourceCode(version)
+		}
+		if targeted.on {
+			if err := a.target(path, from.Header(), targeted, &options); err != nil {
+				return err
+			}
 		}
 		aside, err := os.CreateTemp("", name+"-*")
 		if err != nil {

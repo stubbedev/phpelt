@@ -221,6 +221,8 @@ func TestCoverageDoctor(t *testing.T) {
 	check("--report sound.json", 1, "1 test, 3 files\napp/A.php: error: the source changed since the report was written [source-changed]\napp/C.php: error: the source is gone [source-missing]\n", "2 problems\n")
 }
 
+const testUno = "<?php\nnamespace T;\nclass A extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testUno(): void {}\n}\n"
+
 // withTests gives a test class, and PHPUnit to find it by.
 func withTests(class string) map[string]string {
 	return map[string]string{
@@ -232,6 +234,27 @@ func withTests(class string) map[string]string {
 	}
 }
 
+func TestCoverageTargetsThatAreNotKnown(t *testing.T) {
+	for _, tc := range []struct{ name, class, args, err string }{
+		{"a test that is gone", strings.ReplaceAll(testUno, "testUno", "testDos"), "--coverage-targeting", `the project has no test T\A::testUno, so what it covers is not known`},
+		{"a target that only a run tells", strings.Replace(testUno, "class A", `#[\PHPUnit\Framework\Attributes\CoversFile(X)] class A`, 1), "--coverage-targeting", `A.php tells what T\A::testUno covers`},
+		{"strict without targets", testUno, "--strict-coverage", "--strict-coverage is for --coverage-targeting"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sources := withTests(tc.class)
+			sources["app/Foo.php"] = shop
+			dir := project(t, sources)
+			start, _, _ := strings.Cut(reportOfA, `"app/Foo.php"`)
+			if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(changed(t, start, "/srv/app", dir, testOfA, `"T\\A::testUno"`)+"}}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if exit, _, told := run(dir, "", false, "coverage", "convert", "report.json", "--format", "lcov", tc.args); exit != 2 || !strings.Contains(told, tc.err) {
+				t.Errorf("exit %d: %s, want %s", exit, told, tc.err)
+			}
+		})
+	}
+}
+
 func TestCoverageStitch(t *testing.T) {
 	const (
 		edited = "<?php\nnamespace App;\nclass Shop\n{\n    public function open(): int\n    {\n        return 2;\n    }\n}\n"
@@ -240,7 +263,6 @@ func TestCoverageStitch(t *testing.T) {
 	)
 	const (
 		diffOfShop = "diff --git a/app/Foo.php b/app/Foo.php\n--- a/app/Foo.php\n+++ b/app/Foo.php\n@@ -7 +7 @@\n-        return 1;\n+        return 2;\n"
-		testClass  = "<?php\nnamespace T;\nclass A extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testUno(): void {}\n}\n"
 		diffOfTest = "--- a/tests/A.php\n+++ b/tests/A.php\n@@ -5 +5 @@\n-    public function testOne(): void {}\n+    public function testUno(): void {}\n"
 		diffOfDocs = "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-old\n+new\n"
 	)
@@ -328,15 +350,15 @@ func TestCoverageStitch(t *testing.T) {
 			want: suite, wanted: files{"app/Bar.php": {shop, "[1,2]"}, "app/Foo.php": {edited, "[0]"}},
 		},
 		{
-			name: "a diff of tests", diff: diffOfShop + diffOfTest, added: withTests(testClass), tests: suite, partial: `"T\\A::testUno"`, was: measured, is: again,
+			name: "a diff of tests", diff: diffOfShop + diffOfTest, added: withTests(testUno), tests: suite, partial: `"T\\A::testUno"`, was: measured, is: again,
 			want: `"T\\A::testUno","T\\B::two","T\\C::three"`, wanted: files{"app/Bar.php": {shop, "[1,2]"}, "app/Foo.php": {edited, "[0]"}},
 		},
 		{
-			name: "a diff of tests that did not run again", diff: diffOfTest, added: withTests(testClass), tests: suite, partial: `"T\\B::two"`, was: files{}, is: files{},
+			name: "a diff of tests that did not run again", diff: diffOfTest, added: withTests(testUno), tests: suite, partial: `"T\\B::two"`, was: files{}, is: files{},
 			exit: 1, err: []string{`T\A has tests that changed and did not run again in partial.json`},
 		},
 		{
-			name: "a diff of a helper of the tests", diff: strings.ReplaceAll(diffOfTest, "A.php", "Helper.php"), added: map[string]string{"tests/Helper.php": strings.Replace(testClass, "class A", "class Helper", 1)}, tests: suite, partial: `"T\\A::one"`, was: files{}, is: files{},
+			name: "a diff of a helper of the tests", diff: strings.ReplaceAll(diffOfTest, "A.php", "Helper.php"), added: map[string]string{"tests/Helper.php": strings.Replace(testUno, "class A", "class Helper", 1)}, tests: suite, partial: `"T\\A::one"`, was: files{}, is: files{},
 			exit: 1, err: []string{`tests/Helper.php: it changed and has T\Helper, of which the baseline has no test`},
 		},
 		{
@@ -396,9 +418,19 @@ func TestCoverageConvertAsPHPCodeCoverage(t *testing.T) {
 	usual := map[string]string{"coverage.cov": "php", "coverage-12.cov": "php-12", "disregard/coverage-12.cov": "php-12 --disable-coverage-ignore --ignore-deprecated-code"}
 	for name, goldens := range map[string]map[string]string{
 		"edge": usual, "foo": usual, "tree": usual,
-		"paths": {"path-coverage/coverage.cov": "php --path-coverage", "path-coverage/coverage-12.cov": "php-12 --path-coverage", "path-coverage/disable-ignore.cov": "php --path-coverage --disable-coverage-ignore"},
+		"paths": {
+			"path-coverage/coverage.cov": "php --path-coverage", "path-coverage/coverage-12.cov": "php-12 --path-coverage", "path-coverage/disable-ignore.cov": "php --path-coverage --disable-coverage-ignore",
+			"path-coverage-targeting/coverage.cov": "php --path-coverage --coverage-targeting", "path-coverage-targeting/coverage-12.cov": "php-12 --path-coverage --coverage-targeting",
+		},
+		"targets": {
+			"targeting/coverage.cov": "php --coverage-targeting", "targeting/coverage-12.cov": "php-12 --coverage-targeting",
+			"strict/coverage.cov": "php --coverage-targeting --strict-coverage", "strict/coverage-12.cov": "php-12 --coverage-targeting --strict-coverage",
+		},
 	} {
 		dir := t.TempDir()
+		if err := os.CopyFS(dir, os.DirFS(filepath.Join(cases, "phpunit"))); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.CopyFS(dir, os.DirFS(filepath.Join(cases, name, "project"))); err != nil {
 			t.Fatal(err)
 		}
@@ -413,6 +445,12 @@ func TestCoverageConvertAsPHPCodeCoverage(t *testing.T) {
 			if exit != 0 {
 				t.Errorf("%s, %s: exit %d: %s", name, golden, exit, told)
 				continue
+			}
+			if name == "targets" {
+				notices := strings.NewReplacer("coverage", "warnings", ".cov", ".txt").Replace(golden)
+				if got, want := strings.ReplaceAll(told, dir, rootMark), read(t, filepath.Join(cases, name, "golden", notices)); got != want {
+					t.Errorf("%s: got\n%s\nwant\n%s", notices, got, want)
+				}
 			}
 			got := text.ReplaceAllStringFunc(out, func(value string) string {
 				if inner := text.FindStringSubmatch(value)[1]; strings.Contains(inner, dir) {

@@ -275,7 +275,8 @@ type placed struct {
 	lines, functions span
 }
 
-func (c *conversion) release() codecoverage.Release {
+// Release gives the release of php-code-coverage that a format goes by.
+func (c *Options) Release() codecoverage.Release {
 	if c.Format == CodeCoverage12 {
 		return codecoverage.Release12
 	}
@@ -331,11 +332,21 @@ func (c *conversion) codeCoverage(from *report.Reader, to io.Writer) error {
 }
 
 func (c *conversion) find(f *report.File, p *found) error {
+	if err := c.measure(f, p); err != nil {
+		return err
+	}
+	p.lines.reset()
+	appendCounted(&p.lines, p.measured.lines)
+	return c.branches(f, p)
+}
+
+// measure finds the lines of a file that php-code-coverage counts, and what ran them.
+func (c *conversion) measure(f *report.File, p *found) error {
 	src, err := c.unchanged(f, p.disk)
 	if err != nil {
 		return err
 	}
-	release := c.release()
+	release := c.Release()
 	is, err := c.Statements.Statements(p.disk, src, release)
 	if err != nil {
 		return err
@@ -349,10 +360,9 @@ func (c *conversion) find(f *report.File, p *found) error {
 	}
 	last := f.Lines()[len(f.Lines())-1].Number
 	p.statements.of(src, is, last, release, left...)
+	c.target(f, p.disk)
 	p.of(f, c.header.Tests)
-	p.lines.reset()
-	appendCounted(&p.lines, p.measured.lines)
-	return c.branches(f, p)
+	return nil
 }
 
 func appendCounted(to *pieces, lines []counted) {
@@ -473,6 +483,7 @@ func (c *conversion) paths(p *found, fn *report.Function) error {
 		p.functions.integer(listed.Number)
 		p.functions.object(classPath, 2)
 		p.functions.text("path")
+		hits := listed.Hits[:c.header.Tests.Count(listed.Hits)]
 		through := slices.DeleteFunc(listed.Outcomes, func(outcome uint32) bool { return branch(outcome) == nil })
 		p.functions.array(len(through))
 		for i, outcome := range through {
@@ -481,7 +492,12 @@ func (c *conversion) paths(p *found, fn *report.Function) error {
 		}
 		p.functions.close()
 		p.functions.text(propertyHit)
-		p.functions.hits(listed.Hits[:c.header.Tests.Count(listed.Hits)])
+		if c.Targets != nil {
+			hits = slices.DeleteFunc(slices.Clone(hits), func(test uint32) bool {
+				return slices.ContainsFunc(through, func(outcome uint32) bool { return !c.Targets.counts(test, p.disk, branch(outcome).line) })
+			})
+		}
+		p.functions.hits(hits)
 		p.functions.close()
 	}
 	return nil
@@ -652,7 +668,7 @@ func (c *cov) release12(out *php) {
 	out.object(classCoverage, 9)
 	out.private(classCoverage, "cacheDirectory")
 	out.null()
-	out.flag(classCoverage, "checkForUnintentionallyCoveredCode", false)
+	out.flag(classCoverage, "checkForUnintentionallyCoveredCode", c.Targets.isStrict())
 	out.flag(classCoverage, "includeUncoveredFiles", true)
 	out.flag(classCoverage, "ignoreDeprecatedCode", c.Deprecated)
 	out.private(classCoverage, "parentClassesExcludedFromUnintentionallyCoveredCodeCheck")
