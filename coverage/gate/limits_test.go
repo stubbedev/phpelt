@@ -15,9 +15,9 @@ import (
 	"github.com/stubbedev/phpkit/parser"
 	"github.com/stubbedev/phpkit/token"
 
-	"github.com/stubbedev/phpelt/coverage/change"
 	"github.com/stubbedev/phpelt/coverage/gate"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/coverage/touched"
 )
 
 const (
@@ -93,7 +93,7 @@ func TestLimitsOfTheGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		last := change.File{Path: fmt.Sprintf("/srv/app/app/C%07d.php", files-1), Extent: change.Parts, Lines: []change.Lines{{First: 4, Last: 4}}}
+		last := touched.File{Path: fmt.Sprintf("/srv/app/app/C%07d.php", files-1), Extent: touched.Parts, Lines: []touched.Lines{{First: 4, Last: 4}}}
 		found, err := gate.Check(from, gate.Request{Files: []gate.Wanted{{File: last}}}, oneFile{})
 		if err != nil {
 			t.Fatal(err)

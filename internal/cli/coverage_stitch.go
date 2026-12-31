@@ -14,8 +14,8 @@ import (
 	"github.com/stubbedev/phpkit/changes"
 	"github.com/stubbedev/phpkit/tests"
 
-	"github.com/stubbedev/phpelt/coverage/change"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/coverage/touched"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
@@ -27,7 +27,7 @@ const (
 func (a *App) coverageStitchCmd() *cobra.Command {
 	var baseline, partial, to string
 	var gone, ignored []string
-	var by changed
+	var by patch
 	var in chosen
 	cmd := &cobra.Command{
 		Use:   "stitch",
@@ -91,7 +91,7 @@ every test after the one, and name the class with --gone for the other.`,
 }
 
 // changedSince gives the project as it is now for a baseline, and what is left to check once that was read.
-func (a *App) changedSince(baseline string, by *changed, in *chosen, gone, ignored []string) (now report.Project, settle func() error, err error) {
+func (a *App) changedSince(baseline string, by *patch, in *chosen, gone, ignored []string) (now report.Project, settle func() error, err error) {
 	if by.diff == "" {
 		if len(ignored) > 0 {
 			return nil, nil, fmt.Errorf("--ignore is for a --%s", flagDiff)
@@ -117,7 +117,7 @@ func (a *App) changedSince(baseline string, by *changed, in *chosen, gone, ignor
 	if err != nil {
 		return nil, nil, err
 	}
-	code := change.Code{Templates: project.Templates(), Tests: change.Tests{}, Version: project.Version}
+	code := touched.Code{Templates: project.Templates(), Tests: touched.Tests{}, Version: project.Version}
 	if code.Changes, err = changes.Of(set.Versions, code.Templates, code.Version); err != nil {
 		return nil, nil, err
 	}
@@ -133,9 +133,9 @@ func (a *App) changedSince(baseline string, by *changed, in *chosen, gone, ignor
 		return nil, nil, err
 	}
 	for i := range ignored {
-		ignored[i] = filepath.Join(a.from(by.base), ignored[i])
+		ignored[i] = filepath.Join(a.from(by.root), ignored[i])
 	}
-	bounds, err := set.Bound(code, change.Run{Header: header, Selection: a.selection(by, header, resolveGone)}, digestNow, func(path string) bool {
+	bounds, err := set.Bound(code, touched.Run{Header: header, Selection: a.selection(by, header, resolveGone)}, digestNow, func(path string) bool {
 		return slices.ContainsFunc(ignored, func(dir string) bool { return workspace.Under(dir, path) })
 	})
 	if err != nil {

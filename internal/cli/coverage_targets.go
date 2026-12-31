@@ -32,7 +32,7 @@ func (a *App) target(path string, of report.Header, by *targeting, options *conv
 	}); err != nil {
 		return err
 	}
-	disk := measuredDisk{a.selection(&changed{}, of, filepath.EvalSymlinks), of}
+	disk := measuredDisk{a.selection(&patch{}, of, filepath.EvalSymlinks), of}
 	project.Read(func(known session.Declarations) {
 		if options.Targets, err = convert.Target(of.Tests, suites, known, disk, options.Release()); err != nil || !by.strict {
 			return

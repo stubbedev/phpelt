@@ -15,9 +15,9 @@ import (
 	"github.com/stubbedev/phpkit/names"
 	"github.com/stubbedev/phpkit/session"
 
-	"github.com/stubbedev/phpelt/coverage/change"
 	"github.com/stubbedev/phpelt/coverage/gate"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/coverage/touched"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
@@ -31,7 +31,7 @@ const (
 // gating are the flags of the gate.
 type gating struct {
 	chosen
-	changed
+	patch
 	report    string
 	files     []string
 	format    string
@@ -129,7 +129,7 @@ func (g *gating) rule(cmd *cobra.Command) (*gate.PathRule, error) {
 }
 
 // change reads what changed from the one place that says it.
-func (a *App) change(ctx context.Context, g *gating, revisions []string) (change.Set, error) {
+func (a *App) change(ctx context.Context, g *gating, revisions []string) (touched.Set, error) {
 	given := 0
 	for _, is := range [...]bool{len(revisions) > 0, g.diff != "", len(g.files) > 0} {
 		if is {
@@ -138,28 +138,28 @@ func (a *App) change(ctx context.Context, g *gating, revisions []string) (change
 	}
 	switch {
 	case g.depth < 0:
-		return change.Set{}, fmt.Errorf("--%s takes a number from 0, not %d", flagDepth, g.depth)
+		return touched.Set{}, fmt.Errorf("--%s takes a number from 0, not %d", flagDepth, g.depth)
 	case given != 1:
-		return change.Set{}, fmt.Errorf("give either a revision to compare with, or --%s, or --%s", flagDiff, flagFiles)
+		return touched.Set{}, fmt.Errorf("give either a revision to compare with, or --%s, or --%s", flagDiff, flagFiles)
 	case g.diff != "":
-		return a.diffed(&g.changed)
+		return a.diffed(&g.patch)
 	case len(revisions) > 0:
 		return a.since(ctx, revisions)
 	}
 	entries, err := a.entries(g.files)
 	if err != nil {
-		return change.Set{}, err
+		return touched.Set{}, err
 	}
-	return change.Entries(entries, a.from(g.base))
+	return touched.Entries(entries, a.from(g.root))
 }
 
-func (a *App) gate(ctx context.Context, from *report.Reader, g *gating, set change.Set, rule *gate.PathRule) (*gate.Report, error) {
+func (a *App) gate(ctx context.Context, from *report.Reader, g *gating, set touched.Set, rule *gate.PathRule) (*gate.Report, error) {
 	g.options.Proof = true
 	project, err := a.measured(&g.chosen, from.Header())
 	if err != nil {
 		return nil, err
 	}
-	request := gate.Request{Paths: rule, Selection: a.selection(&g.changed, from.Header(), filepath.EvalSymlinks)}
+	request := gate.Request{Paths: rule, Selection: a.selection(&g.patch, from.Header(), filepath.EvalSymlinks)}
 	templates := project.Templates()
 	for _, f := range set.Files {
 		request.Files = append(request.Files, gate.Wanted{File: f, Template: templates.Of(f.Path) != nil})

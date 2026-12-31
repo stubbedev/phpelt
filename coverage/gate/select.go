@@ -5,7 +5,7 @@ import (
 
 	"github.com/stubbedev/phpkit/branches"
 
-	"github.com/stubbedev/phpelt/coverage/change"
+	"github.com/stubbedev/phpelt/coverage/touched"
 )
 
 // selected gives for each unit why it is checked, which is nothing for one that is not.
@@ -18,11 +18,11 @@ func (c *Code) selected(of *Wanted) [][]Reason {
 	}
 	changed := Reason{}
 	switch of.Extent {
-	case change.Whole, change.Opaque:
+	case touched.Whole, touched.Opaque:
 		for i := range why {
 			add(i, changed)
 		}
-	case change.Parts:
+	case touched.Parts:
 		for _, lines := range of.Lines {
 			for line := lines.First; line <= min(lines.Last, uint32(len(c.lines))); line++ {
 				if unit := c.owner(line); c.declares(unit, line) {

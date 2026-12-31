@@ -15,37 +15,37 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stubbedev/phpkit/hostfs"
 
-	"github.com/stubbedev/phpelt/coverage/change"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/coverage/touched"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
 const (
 	flagDiff  = "diff"
 	flagStrip = "strip"
-	flagBase  = "base"
+	flagRoot  = "root"
 
 	standardInput = "-"
 )
 
-// changed are the flags for what changed, by a diff.
-type changed struct {
-	diff, base string
+// patch are the flags for what changed, by a diff.
+type patch struct {
+	diff, root string
 	strip      int
 }
 
-func (c *changed) flags(cmd *cobra.Command) {
+func (p *patch) flags(cmd *cobra.Command) {
 	flags := cmd.Flags()
-	flags.StringVar(&c.diff, flagDiff, "", "a unified `diff` up to the files as they are now, or - for standard input")
-	flags.IntVar(&c.strip, flagStrip, 1, "how many directories to take off the `paths` of the diff, as patch -p does")
-	flags.StringVar(&c.base, flagBase, "", "the `directory` that paths of changed files are relative to (default: the current one)")
+	flags.StringVar(&p.diff, flagDiff, "", "a unified `diff` up to the files as they are now, or - for standard input")
+	flags.IntVar(&p.strip, flagStrip, 1, "how many directories to take off the `paths` of the diff, as patch -p does")
+	flags.StringVar(&p.root, flagRoot, "", "the `directory` that paths of changed files are relative to (default: the current one)")
 }
 
-func (a *App) from(base string) string {
-	if base == "" {
+func (a *App) from(root string) string {
+	if root == "" {
 		return a.Dir
 	}
-	return a.absolute(base)
+	return a.absolute(root)
 }
 
 func (a *App) input(path string) ([]byte, error) {
@@ -60,28 +60,28 @@ func readText(path string) (string, error) {
 	return string(src), err
 }
 
-func (a *App) diffed(c *changed) (change.Set, error) {
+func (a *App) diffed(c *patch) (touched.Set, error) {
 	diff, err := a.input(c.diff)
 	if err != nil {
-		return change.Set{}, err
+		return touched.Set{}, err
 	}
-	return change.Diff(string(diff), c.strip, a.from(c.base), readText)
+	return touched.Diff(string(diff), c.strip, a.from(c.root), readText)
 }
 
 // since gives what changed since the first revision parted from the second, or from the files as
 // they are now, with those that Git does not know yet.
-func (a *App) since(ctx context.Context, revisions []string) (change.Set, error) {
+func (a *App) since(ctx context.Context, revisions []string) (touched.Set, error) {
 	top, err := a.git(ctx, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return change.Set{}, err
+		return touched.Set{}, err
 	}
 	base := filepath.FromSlash(strings.TrimSuffix(top, "\n"))
 	args := []string{"diff", "--merge-base", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "--find-renames", "--end-of-options"}
 	diff, err := a.git(ctx, append(append(args, revisions...), "--")...)
 	if err != nil {
-		return change.Set{}, err
+		return touched.Set{}, err
 	}
-	set, err := change.Diff(diff, 1, base, readText)
+	set, err := touched.Diff(diff, 1, base, readText)
 	if err != nil || len(revisions) > 1 {
 		return set, err
 	}
@@ -150,9 +150,9 @@ func (a *App) measured(in *chosen, of report.Header) (*workspace.Opened, error) 
 }
 
 // selection finds the paths that a run was told to measure, which are relative to where it ran.
-func (a *App) selection(by *changed, of report.Header, resolve func(string) (string, error)) report.Selection {
-	ran := a.from(by.base)
-	if root, relative := of.Base.Root(); by.base == "" && relative {
+func (a *App) selection(by *patch, of report.Header, resolve func(string) (string, error)) report.Selection {
+	ran := a.from(by.root)
+	if root, relative := of.Base.Root(); by.root == "" && relative {
 		ran = report.Bytes(root)
 	}
 	return report.Selection{Resolve: func(path string) (string, error) {

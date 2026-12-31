@@ -1,6 +1,6 @@
-// Package change has what somebody did to the files of a project: the lines that are new, the
+// Package touched has what somebody did to the files of a project: the lines that are new, the
 // places where some are gone, and both versions of each file.
-package change
+package touched
 
 import (
 	"fmt"

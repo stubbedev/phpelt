@@ -1,4 +1,4 @@
-package change_test
+package touched_test
 
 import (
 	"fmt"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/phpelt/coverage/change"
+	"github.com/stubbedev/phpelt/coverage/touched"
 )
 
 const (
@@ -17,7 +17,7 @@ const (
 )
 
 // told writes a change as one line for each file: its paths, then its lines and gaps.
-func told(set change.Set) string {
+func told(set touched.Set) string {
 	var out strings.Builder
 	for _, f := range set.Files {
 		path, _ := filepath.Rel(root, f.Path)
@@ -29,8 +29,8 @@ func told(set change.Set) string {
 		if f.Gone {
 			out.WriteString(" gone")
 		}
-		if f.Extent != change.Parts {
-			out.WriteString([]string{change.Whole: " whole", change.Opaque: " opaque"}[f.Extent])
+		if f.Extent != touched.Parts {
+			out.WriteString([]string{touched.Whole: " whole", touched.Opaque: " opaque"}[f.Extent])
 		}
 		out.WriteString("\n")
 	}
@@ -60,7 +60,7 @@ func TestDiff(t *testing.T) {
 			if tc.strip == 0 {
 				tc.strip = 1
 			}
-			set, err := change.Diff(tc.diff, tc.strip, root, func(path string) (string, error) {
+			set, err := touched.Diff(tc.diff, tc.strip, root, func(path string) (string, error) {
 				if path != filepath.Join(root, "a.php") {
 					return "", fmt.Errorf("reading %s: %w", path, fs.ErrNotExist)
 				}
@@ -93,7 +93,7 @@ func TestEntries(t *testing.T) {
 		{entries: "a.php:", err: `"" is not a line range`},
 		{entries: ":4", err: `":4" names no file`},
 	} {
-		set, err := change.Entries(strings.Fields(tc.entries), root)
+		set, err := touched.Entries(strings.Fields(tc.entries), root)
 		if tc.err != "" {
 			if err == nil || !strings.Contains(err.Error(), tc.err) {
 				t.Errorf("%s: no %q in %v", tc.entries, tc.err, err)

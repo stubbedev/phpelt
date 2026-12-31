@@ -12,8 +12,8 @@ import (
 
 	"github.com/stubbedev/phpkit/session"
 
-	"github.com/stubbedev/phpelt/coverage/change"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/coverage/touched"
 )
 
 // Request is what is to be checked.
@@ -30,14 +30,14 @@ type Request struct {
 // Wanted is a file with something to check in it. One that did not change itself has Parts as its
 // Extent and no lines.
 type Wanted struct {
-	change.File
+	touched.File
 	// Users are what of the file uses something that changed.
 	Users []User
 	// Template tells that the file is in a template language.
 	Template bool
 }
 
-func (w *Wanted) changed() bool { return w.Extent != change.Parts || len(w.Lines)+len(w.Gaps) > 0 }
+func (w *Wanted) changed() bool { return w.Extent != touched.Parts || len(w.Lines)+len(w.Gaps) > 0 }
 
 // User is code that uses a member that changed.
 type User struct {
@@ -135,7 +135,7 @@ func (r *Report) unloaded(w *Wanted, run report.Header, by report.Selection) err
 		}
 		return nil
 	}
-	one := Unloaded{Path: w.Path, Whole: w.Extent != change.Parts, Lines: texts(w.Lines), Gaps: w.Gaps}
+	one := Unloaded{Path: w.Path, Whole: w.Extent != touched.Parts, Lines: texts(w.Lines), Gaps: w.Gaps}
 	for _, user := range w.Users {
 		if !slices.Contains(one.Uses, user.Of) {
 			one.Uses = append(one.Uses, user.Of)
@@ -147,7 +147,7 @@ func (r *Report) unloaded(w *Wanted, run report.Header, by report.Selection) err
 	return nil
 }
 
-func texts(lines []change.Lines) []string {
+func texts(lines []touched.Lines) []string {
 	all := make([]string, len(lines))
 	for i, l := range lines {
 		all[i] = l.String()
