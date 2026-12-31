@@ -37,6 +37,9 @@ type Taker struct {
 	How string `json:"how"`
 }
 
+// mostNamed is of how many a use is shown that may be of any of many, as a call on an interface is.
+const mostNamed = 8
+
 // Way is one use: what is used, on which line, how sure that is, and what makes it.
 type Way struct {
 	Of        string `json:"of"`
@@ -45,6 +48,8 @@ type Way struct {
 	// By is written, implied by PHP, or what a framework runs it as, and On what has the framework do so.
 	By string `json:"by"`
 	On string `json:"on,omitzero"`
+	// More counts the others that the same use may be of, which are as far from what was asked about or further.
+	More int `json:"more,omitzero"`
 }
 
 // User is code that uses what was asked about, by so many uses one after the other as Depth tells. Certainty
@@ -296,17 +301,18 @@ func Of(ctx context.Context, at *workspace.Opened, asked []Asked, depth int) (*U
 	for i, step := range found.Steps {
 		names[i] = p.code(step.Code)
 	}
-	for _, a := range found.Arrivals {
+	for a, more := range found.Nearest(mostNamed) {
 		place, err := p.place(a.Location)
 		if err != nil {
 			return nil, err
 		}
 		way := wayOf(a, names[a.To].Name, place.Line)
+		way.More = more
 		if a.From == session.Outside {
 			u.Outside = append(u.Outside, Outer{place.Path, way})
 			continue
 		}
-		if a.From != a.To && !slices.Contains(ways[a.From], way) {
+		if (a.From != a.To || more > 0) && !slices.Contains(ways[a.From], way) {
 			ways[a.From] = append(ways[a.From], way)
 		}
 	}
@@ -350,7 +356,7 @@ func (p *project) unresolved(u *Uses, found session.Callers, names []Code) error
 		node ast.NodeID
 	}
 	seen := map[use]struct{}{}
-	for _, open := range found.Open {
+	for open := range found.Open() {
 		key := use{open.Location, open.Node}
 		if _, twice := seen[key]; twice {
 			continue

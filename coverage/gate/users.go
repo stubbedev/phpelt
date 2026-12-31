@@ -68,7 +68,7 @@ func (r *Request) Follow(ctx context.Context, s *session.Session, files []change
 		return err
 	}
 	unresolved := map[string]int{}
-	for _, a := range callers.Arrivals {
+	for a := range callers.Arrivals() {
 		of := nameOf(callers.Steps[a.To].Code)
 		switch {
 		case a.From == session.Outside:
@@ -78,7 +78,7 @@ func (r *Request) Follow(ctx context.Context, s *session.Session, files []change
 			add(callers.Steps[a.From].Code, of, a.Certainty)
 		}
 	}
-	for _, open := range callers.Open {
+	for open := range callers.Open() {
 		unresolved[nameOf(callers.Steps[open.To].Code)]++
 	}
 	for _, step := range callers.Steps {

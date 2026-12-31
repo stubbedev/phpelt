@@ -54,6 +54,9 @@ phpelt uses --base main -f markdown       # what uses all that changed, for a re
 git diff -U0 | phpelt uses --diff -
 ```
 
+A call that may run any of many methods, as one on an interface does, is shown for the 8 nearest of them, with the
+number of the others.
+
 A use may be written, implied by PHP, or made by a framework, as a route that runs its
 action, and is `certain`, `possible` or `by name`. A use of which it is not known what it
 is of is listed apart, with the reason. What changed is what git has as different: new

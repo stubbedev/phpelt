@@ -236,7 +236,7 @@ func (d *drawing) leading(ctx context.Context, of []int, depth int) (next []int,
 			}
 			names[i] = d.Nodes[nodes[i]].Code
 		}
-		for _, a := range found.Arrivals {
+		for a := range found.Arrivals() {
 			place, err := p.place(a.Location)
 			if err != nil {
 				return nil, err

@@ -162,7 +162,14 @@ func (a *App) way(way review.Way) string {
 	if way.On != "" {
 		text += " " + way.On
 	}
-	return text + ", " + way.Certainty
+	return text + ", " + way.Certainty + others(way)
+}
+
+func others(way review.Way) string {
+	if way.More == 0 {
+		return ""
+	}
+	return ", or any of " + counted(way.More, "other")
 }
 
 func (a *App) asked(out io.Writer, asked []review.Asked) {
@@ -210,7 +217,7 @@ func usesMarkdown(out io.Writer, found *review.Uses) {
 	doc.Table("Gone, and used before by", columns, userRows(found.Former))
 	var items []string
 	for _, by := range found.Outside {
-		items = append(items, fmt.Sprintf("%s: %s, %s", markdown.Code(by.Path+":"+strconv.Itoa(by.Line)), markdown.Code(by.Of), strings.TrimSpace(by.By+" "+by.On)))
+		items = append(items, fmt.Sprintf("%s: %s, %s", markdown.Code(by.Path+":"+strconv.Itoa(by.Line)), markdown.Code(by.Of), strings.TrimSpace(by.By+" "+by.On)+others(by.Way)))
 	}
 	doc.List("Run without the code of the project", items)
 	doc.List("Not known what is used", openItems(found.Open))
@@ -221,7 +228,7 @@ func userRows(users []review.User) (rows [][]string) {
 	for _, user := range users {
 		var uses []string
 		for _, way := range user.Uses {
-			uses = append(uses, fmt.Sprintf("line %d: %s, %s", way.Line, markdown.Code(way.Of), strings.TrimSpace(way.By+" "+way.On)))
+			uses = append(uses, fmt.Sprintf("line %d: %s, %s", way.Line, markdown.Code(way.Of), strings.TrimSpace(way.By+" "+way.On)+others(way)))
 		}
 		rows = append(rows, []string{markdown.Code(user.String()), markdown.Code(lines(user.Lines)), strconv.Itoa(user.Depth), user.Certainty, strings.Join(uses, "<br>")})
 	}
