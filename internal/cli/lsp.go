@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"path/filepath"
-	"runtime/debug"
 	"strconv"
 	"time"
 
@@ -18,8 +17,6 @@ import (
 
 const (
 	dialTimeout = 10 * time.Second
-	// serverGC trades some processor time for memory in a process that lives as long as the editor.
-	serverGC = 50
 
 	flagStdio   = "stdio"
 	flagSocket  = "socket"
@@ -41,7 +38,6 @@ func (a *App) lspCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			debug.SetGCPercent(serverGC)
 			on := server.Machine{Host: a.Host}
 			if a.Cache != "" {
 				on.Cache = filepath.Join(a.Cache, name)
