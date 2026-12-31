@@ -155,12 +155,29 @@ func texts(lines []touched.Lines) []string {
 	return all
 }
 
-func check(w *Wanted, ran *report.File, tests report.Tests, code *Code, rule *PathRule) (*File, error) {
-	if report.DigestOf([]byte(code.Text)) != ran.Digest() {
-		return nil, fmt.Errorf("%s changed since the report was written", w.Path)
+// Evaluate lays what a report has of a file over its code, for all functions of it. It leaves out what ran each line,
+// which the file of the report has.
+func Evaluate(path string, code *Code, ran *report.File, tests report.Tests) (*File, error) {
+	e, err := evaluating(path, code, ran, tests, nil)
+	if err != nil {
+		return nil, err
 	}
-	e := &evaluation{Code: code, ran: ran, tests: tests, rule: rule, path: w.Path}
-	e.markers()
+	file := &File{Path: path, Untyped: !code.typed, Functions: make([]Function, len(code.Branches.Units))}
+	for unit := range file.Functions {
+		f, err := e.function(unit)
+		if err != nil {
+			return nil, err
+		}
+		file.Functions[unit] = *f
+	}
+	return file, nil
+}
+
+func check(w *Wanted, ran *report.File, tests report.Tests, code *Code, rule *PathRule) (*File, error) {
+	e, err := evaluating(w.Path, code, ran, tests, rule)
+	if err != nil {
+		return nil, err
+	}
 	file := &File{Path: w.Path, Untyped: !code.typed}
 	for unit, why := range code.selected(w) {
 		if len(why) == 0 {
@@ -170,7 +187,7 @@ func check(w *Wanted, ran *report.File, tests report.Tests, code *Code, rule *Pa
 		if err != nil {
 			return nil, err
 		}
-		f.Why = why
+		f.Why, f.Ran = why, e.ranIn(unit)
 		file.Functions = append(file.Functions, *f)
 	}
 	return file, nil

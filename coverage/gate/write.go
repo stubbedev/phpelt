@@ -148,17 +148,15 @@ func (f *Function) messages() (all []message) {
 	}
 	for i := range f.Unseen {
 		o := &f.Unseen[i]
-		all = append(all, finding("unseen %s at %s%s", o.named(), o.place(), doubt(o.Unproven, o.Unlocated)))
+		all = append(all, finding("%s", o.unseen(" at "+o.place())))
 	}
-	for _, l := range f.NeverZero {
-		iterates := ""
-		if l.Iterates != "" && l.Unproven == nil {
-			iterates = "; it iterates " + l.Iterates
-		}
-		all = append(all, finding("%s never ran zero times%s%s", l.named(), iterates, doubt(l.Unproven, l.Unlocated)))
+	for i := range f.NeverZero {
+		l := &f.NeverZero[i]
+		all = append(all, finding("%s", l.neverZero(l.named())))
 	}
-	for _, l := range f.NeverTwice {
-		all = append(all, finding("%s never ran two or more times%s", l.named(), doubt(l.Unproven, l.Unlocated)))
+	for i := range f.NeverTwice {
+		l := &f.NeverTwice[i]
+		all = append(all, finding("%s", l.neverTwice(l.named())))
 	}
 	for _, m := range f.Markers {
 		all = append(all, finding("marker on line %d: %s", m.Line, m.Problem))
@@ -181,6 +179,22 @@ func (f *Function) messages() (all []message) {
 		all = append(all, note("%s %s at line %d only outside tests: %s", o.ID, o.What, o.Line, strings.Join(o.In, ", ")))
 	}
 	return all
+}
+
+func (o *Outcome) unseen(at string) string {
+	return "unseen " + o.named() + at + doubt(o.Unproven, o.Unlocated)
+}
+
+func (l *Loop) neverZero(named string) string {
+	iterates := ""
+	if l.Iterates != "" && l.Unproven == nil {
+		iterates = "; it iterates " + l.Iterates
+	}
+	return named + " never ran zero times" + iterates + doubt(l.Unproven, l.Unlocated)
+}
+
+func (l *Loop) neverTwice(named string) string {
+	return named + " never ran two or more times" + doubt(l.Unproven, l.Unlocated)
 }
 
 func (l *Loop) named() string { return fmt.Sprintf("loop %s (%s, line %d)", l.ID, l.Kind, l.Line) }
@@ -241,17 +255,8 @@ func told(way []Outcome) string {
 // ranges writes line numbers, with a range for those that follow each other.
 func ranges(lines []uint32) string {
 	var out []string
-	for i := 0; i < len(lines); {
-		last := i
-		for last+1 < len(lines) && lines[last+1] == lines[last]+1 {
-			last++
-		}
-		text := strconv.FormatUint(uint64(lines[i]), 10)
-		if last > i {
-			text += "-" + strconv.FormatUint(uint64(lines[last]), 10)
-		}
-		out = append(out, text)
-		i = last + 1
+	for _, run := range runs(lines) {
+		out = append(out, run.String())
 	}
 	return strings.Join(out, ", ")
 }

@@ -24,6 +24,16 @@ type evaluation struct {
 	paths  pathReader
 }
 
+// evaluating begins an evaluation of the code that ran.
+func evaluating(path string, code *Code, ran *report.File, tests report.Tests, rule *PathRule) (*evaluation, error) {
+	if report.DigestOf([]byte(code.Text)) != ran.Digest() {
+		return nil, fmt.Errorf("%s changed since the report was written", path)
+	}
+	e := &evaluation{Code: code, ran: ran, tests: tests, rule: rule, path: path}
+	e.markers()
+	return e, nil
+}
+
 func (e *evaluation) function(unit int) (*Function, error) {
 	key, err := e.key(e.ran.Path(), unit)
 	if err != nil {
@@ -31,7 +41,7 @@ func (e *evaluation) function(unit int) (*Function, error) {
 	}
 	f := &Function{
 		Key: key, Name: key.String(), Span: Span{e.span(e.Branches.Units[unit].Span)}, Uncovered: []uint32{}, Unseen: []Outcome{}, NeverZero: []Loop{}, NeverTwice: []Loop{}, Markers: []Stray{},
-		Unreachable: []Line{}, Impossible: []Outcome{}, NeverEmpty: []Loop{}, NeverRepeated: []Loop{}, OnlyOutside: []Outside{}, Ran: []Ran{},
+		Unreachable: []Line{}, Impossible: []Outcome{}, NeverEmpty: []Loop{}, NeverRepeated: []Loop{}, OnlyOutside: []Outside{},
 	}
 	f.Markers = append(f.Markers, e.marked.stray[unit]...)
 	e.lines(f, unit)
@@ -77,13 +87,11 @@ func (e *evaluation) lines(f *Function, unit int) {
 		marked = marked && l.Number == last
 		because := e.whyUnreached(l.Number)
 		if len(l.Hits) > 0 {
-			f.Ran = append(f.Ran, Ran{Number: l.Number, Tests: e.names(l.Hits[:e.tests.Count(l.Hits)]), Outside: e.names(e.tests.Outside(l.Hits))})
 			if marked {
 				f.Markers = append(f.Markers, Stray{ends.line, fmt.Sprintf("the marker is stale: line %d ran in %s", l.Number, e.listed(l.Hits))})
 			}
 			continue
 		}
-		f.Ran = append(f.Ran, Ran{Number: l.Number, Tests: []string{}})
 		switch {
 		case because != nil:
 			f.Unreachable = append(f.Unreachable, Line{l.Number, *because})
@@ -96,6 +104,22 @@ func (e *evaluation) lines(f *Function, unit int) {
 			f.Uncovered = append(f.Uncovered, l.Number)
 		}
 	}
+}
+
+// ranIn gives the lines of a unit with what ran them.
+func (e *evaluation) ranIn(unit int) []Ran {
+	all := []Ran{}
+	for _, l := range e.ran.Lines() {
+		if e.owner(l.Number) != unit {
+			continue
+		}
+		one := Ran{Number: l.Number, Tests: e.names(l.Hits[:e.tests.Count(l.Hits)])}
+		if len(l.Hits) > 0 {
+			one.Outside = e.names(e.tests.Outside(l.Hits))
+		}
+		all = append(all, one)
+	}
+	return all
 }
 
 // whyUnreached tells why a line cannot run, if that is proven.
