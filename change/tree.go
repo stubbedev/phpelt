@@ -86,6 +86,9 @@ func (t *Tree) Parted(ctx context.Context, revision string) (from, commit string
 	return revision, commit, err
 }
 
+// Seen gives the paths of the files of which git tells when they change.
+func (t *Tree) Seen(ctx context.Context) (map[string]struct{}, error) { return t.repository.Files(ctx) }
+
 // Forgotten is that git does not have the commit of a Snapshot any more.
 type Forgotten struct{ Commit string }
 

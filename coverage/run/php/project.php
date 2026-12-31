@@ -8,6 +8,8 @@ use PHPUnit\TextUI\Configuration\SourceMapper;
 (static function (string $result, string $phpunit, string ...$options): void {
     $scanned = getenv('PHP_INI_SCAN_DIR');
     $found = ['scanned' => $scanned === false ? null : $scanned, 'prepended' => (string) ini_get('auto_prepend_file')];
+    $settings = [php_ini_loaded_file(), ...array_map(trim(...), explode(',', (string) php_ini_scanned_files()))];
+    $found['settings'] = array_values(array_filter($settings));
     try {
         if ($phpunit !== '') {
             // The archive of PHPUnit takes variables of its own away again.

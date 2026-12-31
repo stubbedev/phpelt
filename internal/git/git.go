@@ -204,7 +204,11 @@ func (r Repository) Changed(ctx context.Context, from, to string) ([]Difference,
 // unknown gives the names of the files on disk that git does not have and does not ignore. One that ends
 // in a slash is another repository.
 func (r Repository) unknown(ctx context.Context) ([]string, error) {
-	out, err := r.run(ctx, nil, "ls-files", "--others", "--exclude-standard", "-z", "--full-name", "--", ":/")
+	return r.listed(ctx, "--others")
+}
+
+func (r Repository) listed(ctx context.Context, which ...string) ([]string, error) {
+	out, err := r.run(ctx, nil, slices.Concat([]string{"ls-files"}, which, []string{"--exclude-standard", "-z", "--full-name", "--", ":/"})...)
 	if err != nil || len(out) == 0 {
 		return nil, err
 	}
@@ -212,6 +216,16 @@ func (r Repository) unknown(ctx context.Context) ([]string, error) {
 }
 
 func isRepository(name string) bool { return strings.HasSuffix(name, "/") }
+
+// Files gives the paths of all files that git has or does not ignore.
+func (r Repository) Files(ctx context.Context) (map[string]struct{}, error) {
+	names, err := r.listed(ctx, "--cached", "--others")
+	paths := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		paths[r.path(name)] = struct{}{}
+	}
+	return paths, err
+}
 
 // Unknown gives the paths of the files on disk that git does not have and does not ignore.
 func (r Repository) Unknown(ctx context.Context) ([]string, error) {

@@ -19,6 +19,7 @@ import (
 
 const (
 	scanVariable = "PHP_INI_SCAN_DIR"
+	iniVariable  = "PHPRC"
 	extensionINI = "opcov."
 	prependINI   = "auto_prepend_file"
 	autoloadFile = "autoload.php"
@@ -39,6 +40,8 @@ type told struct {
 	Include  []string `json:"include"`
 	Exclude  []string `json:"exclude"`
 	Problem  string   `json:"problem"`
+	// Settings are the INI files that PHP read.
+	Settings []string `json:"settings"`
 }
 
 // ask has PHP tell its settings, and those of the PHPUnit that the command runs.

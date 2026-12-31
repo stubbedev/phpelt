@@ -118,7 +118,7 @@ echo '`+strings.ReplaceAll(reported, `\n`, " ")+`' > "$6"
 echo '`+entry+`' > "$dir/report.json"
 echo hello >&2
 `)
-	got, err := Examine(t.Context(), php)
+	got, err := Examine(t.Context(), php, "")
 	if err != nil || got.SelfTest != Passed || len(got.Findings) > 0 || got.Output != "hello\n" || got.Binary != php {
 		t.Errorf("%v, %+v", err, got)
 	}
@@ -128,11 +128,11 @@ echo hello >&2
 		"echo '{}' > \"$6\"\n":  "does not name the version",
 		"echo '{' > \"$6\"\n":   "reading the result",
 	} {
-		if _, err := Examine(t.Context(), fake(t, script)); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := Examine(t.Context(), fake(t, script), ""); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", script, err)
 		}
 	}
-	if _, err := Examine(t.Context(), filepath.Join(t.TempDir(), "php")); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := Examine(t.Context(), filepath.Join(t.TempDir(), "php"), ""); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("no such PHP: %v", err)
 	}
 }

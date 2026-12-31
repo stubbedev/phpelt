@@ -47,7 +47,7 @@ are those that ran. Whether each branch in it is one of the source is not looked
 				}
 				return a.tell(format, found, len(found.Findings), func(w io.Writer) { a.tellReport(w, found) })
 			}
-			found, err := extension.Examine(cmd.Context(), php)
+			found, err := extension.Examine(cmd.Context(), php, "")
 			if err != nil {
 				return err
 			}

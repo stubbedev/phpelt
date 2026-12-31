@@ -44,21 +44,25 @@ const (
 //go:embed php/*.php
 var code embed.FS
 
-// Tests are the tests to run, and how.
+// Tests are the tests to run, and how. The fields are part of Means by the names given here, but for those that
+// do not decide what comes of the tests.
 type Tests struct {
 	// Commands are the command lines that run them, one after the other.
-	Commands [][]string
+	Commands [][]string `json:"command"`
 	// Dir is the directory to run it in, and Root that of the project, both absolute.
-	Dir, Root string
+	Dir  string `json:"directory"`
+	Root string `json:"project"`
 	// PHP is the binary to look at. Where it is empty, it is the one that the first command names, or that on the PATH.
-	PHP string
+	PHP string `json:"name of PHP"`
 	// Settings are more settings for PHP, as name=value.
-	Settings []string
+	Settings []string `json:"settings of PHP"`
 	// Configuration is the phpunit.xml, or empty for the one that PHPUnit finds.
-	Configuration string
+	Configuration string `json:"phpunit.xml"`
 	// Paths has the way of each call through its function recorded.
-	Paths bool
-	Host  composer.Host
+	Paths bool `json:"recording of paths"`
+	// Work is where the directory for the run is made, or empty for where the system has those that are temporary.
+	Work string        `json:"-"`
+	Host composer.Host `json:"-"`
 }
 
 // Unmeasurable is that PHP does not measure, and why. Nothing was run then.
@@ -76,6 +80,8 @@ type Run struct {
 	// Loaded are the directories and files that are measured because composer.json loads them. It is empty
 	// where PHPUnit has a <source>.
 	Loaded []string
+	// Read are the settings files that PHP and PHPUnit have read, as far as they were asked.
+	Read []string
 }
 
 func (t *Tests) absolute(path string) string {
@@ -95,14 +101,14 @@ func (t Tests) Prepare(ctx context.Context) (_ *Run, err error) {
 	if err != nil {
 		return nil, err
 	}
-	checkup, err := extension.Examine(ctx, t.PHP, t.Settings...)
+	checkup, err := extension.Examine(ctx, t.PHP, t.Work, t.Settings...)
 	if err != nil {
 		return nil, err
 	}
 	if len(checkup.Findings) > 0 {
 		return nil, &Unmeasurable{checkup}
 	}
-	if r.dir, err = os.MkdirTemp("", "phpelt-coverage-*"); err != nil {
+	if r.dir, err = os.MkdirTemp(t.Work, "phpelt-coverage-*"); err != nil {
 		return nil, err
 	}
 	defer func() {
@@ -110,6 +116,9 @@ func (t Tests) Prepare(ctx context.Context) (_ *Run, err error) {
 			err = errors.Join(err, r.Close())
 		}
 	}()
+	if strings.ContainsAny(r.dir, "'\r\n"+string(filepath.ListSeparator)) {
+		return nil, fmt.Errorf("PHP cannot be told to read its settings from %q, for the characters in it", r.dir)
+	}
 	return r, t.fill(ctx, r, first)
 }
 
@@ -149,10 +158,7 @@ func (t *Tests) ready() (r *Run, first command, err error) {
 		}
 		if i == 0 {
 			first = c
-			t.PHP = cmp.Or(t.PHP, c.php, "php")
-			if strings.ContainsRune(t.PHP, filepath.Separator) {
-				t.PHP = t.absolute(t.PHP)
-			}
+			t.PHP = t.binary(c)
 		}
 		switch {
 		case c.byName:
@@ -166,6 +172,15 @@ func (t *Tests) ready() (r *Run, first command, err error) {
 		return nil, first, errors.New("no command runs the tests")
 	}
 	return r, first, nil
+}
+
+// binary gives the PHP that runs a command.
+func (t *Tests) binary(c command) string {
+	php := cmp.Or(t.PHP, c.php, "php")
+	if strings.ContainsRune(php, filepath.Separator) {
+		return t.absolute(php)
+	}
+	return php
 }
 
 // Instead gives the run of other commands, each a runner with its arguments, in the way that the command
@@ -240,6 +255,9 @@ func (t *Tests) fill(ctx context.Context, r *Run, c command) error {
 	ini, err := t.ini(r.dir, chosen)
 	if err != nil {
 		return err
+	}
+	if r.Read = is.Settings; is.File != "" {
+		r.Read = append(r.Read, is.File)
 	}
 	if is.Scanned != nil {
 		r.scanned = *is.Scanned

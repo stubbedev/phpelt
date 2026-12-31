@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,7 @@ func checkable(t *testing.T) (dir string) {
 	t.Helper()
 	dir = repository(t, "plain")
 	apply(t, dir,
-		edit{path: "php", to: strings.Replace(fakePHP, "\n", "\necho \"$*\" >> \"$"+callsVariable+"\"\n", 1)},
+		edit{path: "php", to: strings.Replace(fakePHP, "\n", "\necho \"$*\" >> \"$"+callsVariable+"\"\neval \"$BEFORE\"\n", 1)},
 		edit{path: "vendor/bin/phpunit", to: "#!/usr/bin/env php\n<?php\n"},
 		edit{path: ".gitignore", to: "/ran\n"})
 	if err := os.Chmod(filepath.Join(dir, "php"), 0o700); err != nil {
@@ -105,7 +106,7 @@ func TestCoverageCheck(t *testing.T) {
 	}
 	golden(t, "check-flow", regexp.MustCompile(`\w+ \([0-9a-f]{12}\)`).ReplaceAllString(strings.ReplaceAll(told.String(), dir, "<project>"), "<branch> (<commit>)"))
 	left, err := os.ReadDir(state)
-	if err != nil || len(left) != 4 {
+	if err != nil || len(left) != 5 {
 		t.Errorf("left are %v, %v", left, err)
 	}
 }
@@ -236,5 +237,78 @@ func TestCoverageCheckOfWhatIsNotFound(t *testing.T) {
 				t.Errorf("%s: ran %q", c.command, line[1])
 			}
 		}
+	}
+}
+
+// What the tests depend on besides the code that git has runs every one of them, and only once.
+func TestCoverageCheckOfWhatGitDoesNotTell(t *testing.T) {
+	dir := checkable(t)
+	settings := filepath.Join(t.TempDir(), "php.ini")
+	apply(t, dir,
+		edit{path: "php", from: `"prepended":""`, to: `"prepended":"","settings":["` + settings + `"]`},
+		edit{path: ".gitignore", to: "/ran\n.env.*\n/phpunit.xml\n"},
+		edit{path: "phpunit.xml.dist", to: read(t, filepath.Join(dir, "phpunit.xml"))},
+		edit{path: "phpunit.xml", gone: true},
+		edit{path: "vendor/composer/installed.json", from: `"packages": [`, to: `"packages": [{"name": "symfony/framework-bundle", "version": "7.4.0", "install-path": "../symfony/framework-bundle"},`})
+	if err := os.WriteFile(settings, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	commit(t, dir)
+	state := t.TempDir()
+	left := filepath.Join(state, "work", "phpelt-coverage-1")
+	t.Setenv("WHOLE", reportFor(t, dir, "src", plainTests, plainRan()))
+	var args []string
+	php := []string{"./php"}
+	check := func() string {
+		exit, _, told := run(dir, "", false, slices.Concat([]string{"coverage", "check", "--state", state}, args, []string{"--"}, php, []string{"vendor/bin/phpunit"})...)
+		if exit != 0 {
+			t.Fatalf("exit %d: %s", exit, told)
+		}
+		return told
+	}
+	for _, c := range []struct {
+		name, why string
+		change    func() error
+	}{
+		{"the first check", "no check", func() error { return nil }},
+		{"a setting of PHP", "another way than at the last check: settings of PHP\n", func() error { args = []string{"--define", "memory_limit=1G"}; return nil }},
+		{"another PHP of that name", "another way than at the last check: PHP, program\n", func() error {
+			return os.WriteFile(filepath.Join(dir, "php"), []byte(read(t, filepath.Join(dir, "php"))+"\n"), 0o700)
+		}},
+		{"other options of PHP", "another way than at the last check: command\n", func() error { php = append(php, "-d", "precision=9"); return nil }},
+		{"an environment that turns up", ".env.testing changed", func() error { return os.WriteFile(filepath.Join(dir, ".env.testing"), []byte("A=1"), 0o600) }},
+		{"an environment that changes", ".env.testing changed", func() error { return os.WriteFile(filepath.Join(dir, ".env.testing"), []byte("A=2"), 0o600) }},
+		{"an environment that is gone", ".env.testing changed", func() error { return os.Remove(filepath.Join(dir, ".env.testing")) }},
+		{"a phpunit.xml before the one of git", "phpunit.xml changed", func() error {
+			return os.WriteFile(filepath.Join(dir, "phpunit.xml"), []byte(read(t, filepath.Join(dir, "phpunit.xml.dist"))), 0o600)
+		}},
+		{"an INI file", "php.ini changed", func() error { return os.WriteFile(settings, []byte("precision=3"), 0o600) }},
+		{"the leftovers of a check that was killed", "", func() error { return os.MkdirAll(filepath.Join(left, "parts"), 0o700) }},
+	} {
+		if err := c.change(); err != nil {
+			t.Fatal(err)
+		}
+		if told := check(); strings.Contains(told, "running every test") != (c.why != "") || !strings.Contains(told, c.why) {
+			t.Errorf("%s: %s", c.name, told)
+		}
+		if ran := calls(t); (ran == "no PHP was started\n") != (c.why == "") {
+			t.Errorf("%s: %s", c.name, ran)
+		}
+		if told := check(); !strings.Contains(told, "nothing changed") || calls(t) != "no PHP was started\n" {
+			t.Errorf("%s, once more: %s", c.name, told)
+		}
+		if rest, err := os.ReadDir(filepath.Dir(left)); err != nil || len(rest) > 0 {
+			t.Errorf("%s: left are %v, %v", c.name, rest, err)
+		}
+	}
+	// It changes while the check gets ready to run some of the tests.
+	apply(t, dir, edit{path: "src/Vat.php", from: "PERCENT, 100", to: "PERCENT, 100 + 0"})
+	t.Setenv("WHOLE", reportFor(t, dir, "src", plainTests, plainRan()))
+	t.Setenv("BEFORE", "echo A=3 > '"+filepath.Join(dir, ".env.testing")+"'")
+	if told := check(); !strings.Contains(told, "running 2 tests") || !strings.Contains(told, "running every test: .env.testing changed") {
+		t.Error(told)
+	}
+	if ran := calls(t); strings.Contains(ran, "--filter") {
+		t.Errorf("ran %s", ran)
 	}
 }

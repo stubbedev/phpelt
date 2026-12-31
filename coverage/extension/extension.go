@@ -97,9 +97,9 @@ type Checkup struct {
 }
 
 // Examine runs a PHP, with its own settings and those given as name=value, on a small file in a directory that
-// is removed again.
-func Examine(ctx context.Context, php string, settings ...string) (c Checkup, err error) {
-	dir, err := os.MkdirTemp("", "phpelt-doctor-*")
+// is removed again. That is made in work, or where the system has such directories if that is empty.
+func Examine(ctx context.Context, php, work string, settings ...string) (c Checkup, err error) {
+	dir, err := os.MkdirTemp(work, "phpelt-doctor-*")
 	if err != nil {
 		return c, err
 	}

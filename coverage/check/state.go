@@ -15,13 +15,16 @@ import (
 	"strings"
 
 	"github.com/stubbedev/phpelt/change"
+	"github.com/stubbedev/phpelt/coverage/run"
 	"github.com/stubbedev/phpelt/internal/files"
 )
 
 // State is what is known since the last check whose tests passed.
 type State struct {
-	// Command is the one that the user gave to run every test, or empty.
-	Command []string `json:"command"`
+	// Means is how the tests ran.
+	Means run.Means `json:"means"`
+	// Unseen are the files that the project is set up by and git does not tell of.
+	Unseen Marks `json:"unseen"`
 	// Installed is the digest of the list of installed packages, which git mostly ignores.
 	Installed string `json:"installed"`
 	// Ignored are the files and directories that were said to reach no test.
@@ -56,6 +59,7 @@ type Answer struct {
 const (
 	stateFile = "state.json"
 	lockFile  = "lock"
+	workDir   = "work"
 	// ignoreFile has git leave the directory out, wherever it is.
 	ignoreFile   = ".gitignore"
 	reportPrefix = "report-"
@@ -88,8 +92,15 @@ func Open(done <-chan struct{}, dir string, waiting func()) (*Store, error) {
 	if err := os.WriteFile(filepath.Join(dir, ignoreFile), []byte("*\n"), private); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
+	// What is there is of a check that was killed, as each one clears up after itself.
+	if err := errors.Join(os.RemoveAll(s.Work()), os.Mkdir(s.Work(), own)); err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
 	return s, nil
 }
+
+// Work is a directory for what is only there during a check.
+func (s *Store) Work() string { return filepath.Join(s.dir, workDir) }
 
 // Close lets go of the directory.
 func (s *Store) Close() error { return s.lock.Close() }

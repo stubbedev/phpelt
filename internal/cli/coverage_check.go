@@ -51,8 +51,9 @@ the report of the last check, and tell what the change leaves untested as covera
 does. Where nothing changed, the last answer is given again and no PHP starts.
 
 The first check runs every test, and so does one where the last report does not tell
-which tests a change reaches; it says why. What git ignores is not seen to change, but
-for the installed packages: run every test after such a change with --all.
+which tests a change reaches, or where other packages, another PHP or other settings are
+there, as in .env or an INI file; it says why. Of other files that git ignores, databases
+and services it does not know: run every test after those change with --all.
 
 What is gated is what changed since the branch went apart from its upstream, or from the
 default branch where that is its own, or from --base.
@@ -144,6 +145,10 @@ type checker struct {
 	ignores func(path string) bool
 	now     *change.Tree
 	opened  func() (*workspace.Opened, error)
+	last    *check.State
+	// touched are the files that opening the project asked for, with whether that was for their text.
+	touched map[string]bool
+	means   run.Means
 	// installed is the digest of the list of packages.
 	installed string
 	// against has what the change is gated against.
@@ -170,8 +175,16 @@ func (k *checker) run(ctx context.Context) (err error) {
 	if k.installed, err = k.packages(); err != nil {
 		return err
 	}
-	k.opened = sync.OnceValues(func() (*workspace.Opened, error) { return k.open(&k.chosen) })
+	common, err := k.tests(nil)
+	if err != nil {
+		return err
+	}
+	if k.means, err = common.Means(); err != nil {
+		return err
+	}
+	k.opened = sync.OnceValues(k.tracedOpen)
 	last, err := k.store.Load()
+	k.last = last
 	why := k.anew(last, err)
 	if why == "" {
 		var same bool
@@ -182,7 +195,7 @@ func (k *checker) run(ctx context.Context) (err error) {
 			return k.again(ctx, last)
 		}
 	}
-	next := &check.State{Command: k.command, Installed: k.installed, Ignored: k.ignored, Passed: k.now.Snapshot}
+	next := &check.State{Means: k.means, Installed: k.installed, Ignored: k.ignored, Passed: k.now.Snapshot}
 	var reached *some
 	if why == "" {
 		next.Measured = last.Measured
@@ -193,6 +206,16 @@ func (k *checker) run(ctx context.Context) (err error) {
 	if reached != nil {
 		k.sayReached(reached)
 		if len(reached.plan.Commands) == 0 {
+			if err := k.mark(ctx, next, nil); err != nil {
+				return err
+			}
+			if _, why, err = k.unchanged(ctx, last); err != nil {
+				return err
+			}
+			if why != "" {
+				k.sayEvery(why)
+				return k.runEvery(ctx, next)
+			}
 			if last.Uncovered {
 				return k.uncovered(ctx, next)
 			}
@@ -205,6 +228,71 @@ func (k *checker) run(ctx context.Context) (err error) {
 	}
 	k.sayEvery(why)
 	return k.runEvery(ctx, next)
+}
+
+// tracedOpen opens the project and keeps what that asked of the disk.
+func (k *checker) tracedOpen() (*workspace.Opened, error) {
+	var lock sync.Mutex
+	k.touched = map[string]bool{}
+	traced := *k.App
+	done := false
+	traced.Host.FS = hostfs.Trace(k.Host.FS, func(path string, by hostfs.Access) {
+		lock.Lock()
+		defer lock.Unlock()
+		if done || by == hostfs.List {
+			return
+		}
+		if read, known := k.touched[path]; !known {
+			k.touched[strings.Clone(path)] = by == hostfs.Read
+		} else if by == hostfs.Read && !read {
+			k.touched[path] = true
+		}
+	})
+	project, err := traced.open(&k.chosen)
+	if err != nil {
+		return nil, err
+	}
+	// The settings of the runners are only read when they are asked for.
+	_, err = impact.Caches(project)
+	lock.Lock()
+	defer lock.Unlock()
+	done = true
+	return project, err
+}
+
+// mark notes in a state what else the tests are set up by than what git tells of, before they run. Further are
+// files that PHP read.
+func (k *checker) mark(ctx context.Context, next *check.State, further []string) error {
+	project, err := k.opened()
+	if err != nil {
+		return err
+	}
+	if next.Caches, err = impact.Caches(project); err != nil {
+		return err
+	}
+	seen, err := k.now.Seen(ctx)
+	if err != nil {
+		return err
+	}
+	files := map[string]bool{}
+	add := func(path string, read bool) {
+		if _, is := seen[path]; !is && !project.Autoload.Vendored(path) && !hostfs.IsDir(k.Host.FS, path) {
+			files[path] = files[path] || read
+		}
+	}
+	for path, read := range k.touched {
+		add(path, read)
+	}
+	for _, path := range further {
+		add(path, true)
+	}
+	if k.last != nil {
+		for path, read := range k.last.Unseen.Asked() {
+			add(path, read)
+		}
+	}
+	next.Unseen, err = check.Mark(k.Host.FS, k.dir, project.Environment(), files)
+	return err
 }
 
 // packages gives the digest of what Composer lists as installed, or nothing where there is no such list.
@@ -233,8 +321,8 @@ func (k *checker) anew(last *check.State, unread error) every {
 		return "no check of the project passed before"
 	case k.all:
 		return "--all asks for it"
-	case !slices.Equal(last.Command, k.command):
-		return "the command is another one than that of the last check"
+	case len(k.means.Differs(last.Means)) > 0:
+		return every("the tests run in another way than at the last check: " + strings.Join(k.means.Differs(last.Means), ", "))
 	case last.Installed != k.installed:
 		return "other packages are installed than at the last check"
 	}
@@ -250,8 +338,26 @@ func (k *checker) unchanged(ctx context.Context, last *check.State) (same bool, 
 	if err != nil || why != "" {
 		return false, why, err
 	}
+	if why, err := k.unseen(last, since); err != nil || why != "" {
+		return false, why, err
+	}
 	ignored := k.reachesNone(last)
 	return !slices.ContainsFunc(since.Paths(), func(path string) bool { return !ignored(path) }), "", nil
+}
+
+// unseen gives why every test has to run where a file is not as it was that git does not tell of.
+func (k *checker) unseen(last *check.State, since *change.Change) (every, error) {
+	paths, err := last.Unseen.Differ(k.Host.FS, k.dir)
+	if err != nil {
+		return "", err
+	}
+	ignored := k.reachesNone(last)
+	for _, path := range paths {
+		if !ignored(path) && !slices.Contains(since.Paths(), path) {
+			return every(k.shown(path) + " changed, which the project or PHP reads and git does not tell of"), nil
+		}
+	}
+	return "", nil
 }
 
 // reachesNone tells of what no test depends on, and of what the runners write themselves.
@@ -367,7 +473,7 @@ func (k *checker) sayReached(reached *some) {
 
 // tests gives how to run some commands of the runners of the project, or every test without any.
 func (k *checker) tests(runners [][]string) (run.Tests, error) {
-	t := run.Tests{Dir: k.dir, Root: k.dir, Settings: k.settings, Host: k.Host, Commands: runners}
+	t := run.Tests{Dir: k.dir, Root: k.dir, Settings: k.settings, Work: k.store.Work(), Host: k.Host, Commands: runners}
 	if len(k.command) == 0 {
 		return t, nil
 	}
@@ -384,11 +490,15 @@ func (k *checker) runReached(ctx context.Context, next *check.State, reached *so
 	if err != nil {
 		return "", err
 	}
-	ready, err := k.ready(ctx, tests)
+	ready, err := k.ready(ctx, next, tests)
 	if err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, ready.Close()) }()
+	// What changed until it was marked is only seen now.
+	if _, why, err := k.unchanged(ctx, k.last); err != nil || why != "" {
+		return why, err
+	}
 	if err := k.pass(ctx, ready); err != nil {
 		return "", err
 	}
@@ -445,7 +555,7 @@ func (k *checker) runEvery(ctx context.Context, next *check.State) (err error) {
 	if err != nil {
 		return err
 	}
-	ready, err := k.ready(ctx, tests)
+	ready, err := k.ready(ctx, next, tests)
 	if err != nil {
 		return err
 	}
@@ -464,15 +574,21 @@ func (k *checker) runEvery(ctx context.Context, next *check.State) (err error) {
 	return k.passed(ctx, next)
 }
 
-// ready prepares a run, which does not measure where PHP has no extension for it.
-func (k *checker) ready(ctx context.Context, tests run.Tests) (*run.Run, error) {
+// ready prepares a run, which does not measure where PHP has no extension for it, and marks what it is set up by.
+func (k *checker) ready(ctx context.Context, next *check.State, tests run.Tests) (*run.Run, error) {
 	ready, err := tests.Prepare(ctx)
 	if cannot, is := errors.AsType[*run.Unmeasurable](err); is {
 		k.tellCheckup(k.Stderr, cannot.Checkup)
 		k.warn(cannot.Error() + ", so coverage is not checked")
-		return tests.Unmeasured()
+		ready, err = tests.Unmeasured()
 	}
-	return ready, err
+	if err != nil {
+		return nil, err
+	}
+	if err := k.mark(ctx, next, ready.Read); err != nil {
+		return nil, errors.Join(err, ready.Close())
+	}
+	return ready, nil
 }
 
 // pass runs tests, and has told where they do not pass.
@@ -503,13 +619,6 @@ func (k *checker) uncovered(ctx context.Context, next *check.State) error {
 }
 
 func (k *checker) answer(ctx context.Context, next *check.State, find func(context.Context, *check.State) (*check.Answer, error)) error {
-	project, err := k.opened()
-	if err != nil {
-		return err
-	}
-	if next.Caches, err = impact.Caches(project); err != nil {
-		return err
-	}
 	if err := k.store.Save(next); err != nil {
 		return err
 	}
