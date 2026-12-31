@@ -4,7 +4,8 @@ go 1.27.5
 
 require (
 	github.com/spf13/cobra v1.10.2
-	github.com/stubbedev/phpkit v0.0.0-20261231085153-711046477015
+	github.com/stubbedev/memory-go v0.10.0
+	github.com/stubbedev/phpkit v0.0.0-20261231131235-ba383c31e31e
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 )
@@ -14,7 +15,6 @@ require (
 	github.com/ajitpratap0/GoSQLX v1.19.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
-	github.com/stubbedev/memory-go v0.10.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 )
 
