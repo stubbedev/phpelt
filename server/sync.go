@@ -260,7 +260,7 @@ func (s *Server) refresh(ctx context.Context) {
 	open := s.open
 	s.lock.Unlock()
 	for uri, d := range open {
-		if s.mirror == "" && document.Virtual(d.Path) {
+		if !s.mirror.is() && document.Virtual(d.Path) {
 			if _, err := ask(ctx, s, protocol.TextDocumentContentRefreshRequest, protocol.TextDocumentContentRefreshParams{URI: uri}); err != nil && ctx.Err() == nil {
 				s.log(protocol.MessageTypeWarning, err.Error())
 			}

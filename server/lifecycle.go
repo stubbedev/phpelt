@@ -18,13 +18,18 @@ func initialize(s *Server, p protocol.InitializeParams) (protocol.InitializeResu
 	s.phase, s.client, s.settings = initialized, clientOf(p), set
 	s.reports.wanted, s.marks.wanted = !s.client.pulls(), s.client.marks
 	if s.client.workspace.TextDocumentContent != nil {
-		s.mirror = ""
+		s.mirror = mirror{}
 	}
 	if p.Trace != "" {
 		s.trace = p.Trace
 	}
 	s.work = workspace.New(s.ctx, s.host, set.Options, s)
 	folders := s.foldersOf(p)
+	if s.mirror.is() {
+		if s.mirror, err = s.mirror.of(folders, set.Options); err != nil {
+			return protocol.InitializeResult{}, err
+		}
+	}
 	s.homeless = len(folders) == 0
 	s.work.Change(folders, nil)
 	return protocol.InitializeResult{

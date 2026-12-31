@@ -88,7 +88,7 @@ type Machine struct {
 
 func New(stream *jsonrpc.Stream, on Machine, version string) *Server {
 	s := &Server{
-		host: on.Host, mirror: mirror(on.Cache), version: version, routes: table(handled()), trace: protocol.TraceValueOff,
+		host: on.Host, mirror: mirror{dir: on.Cache}, version: version, routes: table(handled()), trace: protocol.TraceValueOff,
 		reports: reporter{publish: publishReports}, marks: reporter{publish: publishMarks},
 	}
 	s.conn = jsonrpc.NewConn(stream, func(c *jsonrpc.Conn, id jsonrpc.ID) {

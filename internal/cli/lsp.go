@@ -40,7 +40,7 @@ func (a *App) lspCmd() *cobra.Command {
 			}
 			on := server.Machine{Host: a.Host}
 			if a.Cache != "" {
-				on.Cache = filepath.Join(a.Cache, name)
+				on.Cache = filepath.Join(a.Cache, name, "sources")
 			}
 			err = server.New(jsonrpc.NewStream(stream), on, a.Version).Serve(cmd.Context())
 			if errors.Is(err, context.Canceled) {

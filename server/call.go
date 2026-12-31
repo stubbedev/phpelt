@@ -100,7 +100,7 @@ func (v *view) parts(path string) ([]part, error) {
 	if err != nil {
 		return nil, err
 	}
-	if v.mirror != "" && document.Virtual(path) {
+	if v.mirror.is() && document.Virtual(path) {
 		if err := v.mirror.write(path, src); err != nil {
 			return nil, err
 		}
