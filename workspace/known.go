@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 
+	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/hostfs"
 	"github.com/stubbedev/phpkit/session"
 )
@@ -12,6 +13,7 @@ type Answers interface {
 	Files() []string
 	Read(use func(session.Declarations))
 	Source(path string) (string, error)
+	Lines(path string) (ast.Lines, error)
 	CodeAt(path string, offset uint32) (session.Code, error)
 	Declaration(of session.Symbol) (session.Location, bool)
 	Whole(of session.Symbol) (session.Location, bool)
@@ -34,6 +36,15 @@ func (g graphed) In(path string) []session.Code { return g.graph.In(path) }
 
 func (g graphed) To(ctx context.Context, limit session.Limit, of ...session.Code) (session.Callers, error) {
 	return g.graph.To(ctx, limit, of...)
+}
+
+// Graph gives what tells what uses what. It is the same each time for a project that a Keeper gave, which one goroutine is
+// to ask at a time, and else a new one.
+func (o *Opened) Graph() *session.Graph {
+	if o.graph != nil {
+		return o.graph
+	}
+	return o.Session.Graph()
 }
 
 // Known gives the project as what it and a graph of it know of its code. Who asks more than once keeps the graph, as each

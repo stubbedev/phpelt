@@ -58,6 +58,8 @@ type Project struct {
 type Opened struct {
 	*session.Session
 	Layout
+	// graph is that of a project that a Keeper gave, which knows already what is kept.
+	graph *session.Graph
 }
 
 // Layout is what a project says of itself: where its code is and how to look at it.

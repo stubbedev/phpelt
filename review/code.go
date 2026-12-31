@@ -67,6 +67,17 @@ func (p *project) text(path string) (string, error) {
 	return p.ReadFile(path)
 }
 
+func (p *project) linesOf(path string) (ast.Lines, error) {
+	if _, own := p.own[path]; own {
+		return p.Lines(path)
+	}
+	src, err := p.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return ast.NewLines(src), nil
+}
+
 // shown gives a path as it is below the project.
 func (p *project) shown(path string) string {
 	if below, err := filepath.Rel(p.Root.Dir, path); err == nil && filepath.IsLocal(below) {
@@ -87,12 +98,9 @@ func (p *project) code(of session.Code) Code {
 func (p *project) line(path string, offset uint32) (int, error) {
 	lines, read := p.lines[path]
 	if !read {
-		src, err := p.text(path)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		var err error
+		if lines, err = p.linesOf(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return 0, err
-		}
-		if err == nil {
-			lines = ast.NewLines(src)
 		}
 		p.lines[path] = lines
 	}

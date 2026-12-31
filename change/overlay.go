@@ -20,6 +20,34 @@ type overlay map[string]*string
 type layered struct {
 	disk fs.FS
 	over overlay
+	// dirs are what the overlay has in each directory, with those below it that lead to a file, or nil for what is not there.
+	dirs map[string]map[string]*info
+}
+
+// lay lays an overlay over a disk, which is to stay as it is from then on.
+func lay(disk fs.FS, over overlay) layered {
+	dirs := map[string]map[string]*info{}
+	in := func(dir string) map[string]*info {
+		if dirs[dir] == nil {
+			dirs[dir] = map[string]*info{}
+		}
+		return dirs[dir]
+	}
+	for file, src := range over {
+		dir, name := filepath.Split(file)
+		dir = filepath.Clean(dir)
+		if src == nil {
+			if in(dir)[name] == nil {
+				in(dir)[name] = nil
+			}
+			continue
+		}
+		in(dir)[name] = &info{name, int64(len(*src)), overlaid}
+		for above := filepath.Dir(dir); above != dir; dir, above = above, filepath.Dir(above) {
+			in(above)[filepath.Base(dir)] = &info{name: filepath.Base(dir), mode: overlaidDirs}
+		}
+	}
+	return layered{disk, over, dirs}
 }
 
 const (
@@ -93,50 +121,47 @@ func (l layered) stat(name string, disk func(fs.FS, string) (fs.FileInfo, error)
 		return is, err
 	}
 	found, err := disk(l.disk, name)
-	if err != nil && len(l.entries(name)) > 0 {
-		return info{name: path.Base(name), mode: overlaidDirs}, nil
+	over := l.dirs[hostfs.Abs(name)]
+	if err != nil {
+		if there(over) {
+			return info{name: path.Base(name), mode: overlaidDirs}, nil
+		}
+		return nil, err
 	}
-	return found, err
+	// What the disk tells of a directory is not when the overlay changed the names in it.
+	if len(over) > 0 && found.IsDir() {
+		return info{path.Base(name), found.Size(), found.Mode()}, nil
+	}
+	return found, nil
 }
 
-// entries gives what the overlay has in a directory, with those below it that lead to a file.
-func (l layered) entries(name string) map[string]*info {
-	dir := hostfs.Abs(name)
-	found := map[string]*info{}
-	for file, src := range l.over {
-		below, is := hostfs.Within(dir, file)
-		if !is {
-			continue
-		}
-		first, _, deeper := strings.Cut(filepath.ToSlash(below), "/")
-		switch {
-		case deeper && src != nil:
-			found[first] = &info{name: first, mode: overlaidDirs}
-		case !deeper && src != nil:
-			found[first] = &info{first, int64(len(*src)), overlaid}
-		case !deeper:
-			found[first] = nil
+// there tells whether an overlay has anything in a directory.
+func there(over map[string]*info) bool {
+	for _, is := range over {
+		if is != nil {
+			return true
 		}
 	}
-	return found
+	return false
 }
 
 func (l layered) ReadDir(name string) ([]fs.DirEntry, error) {
-	over := l.entries(name)
+	over := l.dirs[hostfs.Abs(name)]
 	entries, err := fs.ReadDir(l.disk, name)
-	if err != nil && len(over) == 0 {
+	if len(over) == 0 || err != nil && !there(over) {
 		return entries, err
 	}
+	kept := map[string]bool{}
 	entries = slices.DeleteFunc(entries, func(e fs.DirEntry) bool {
 		is, known := over[e.Name()]
 		if known && is != nil && is.IsDir() {
-			delete(over, e.Name())
+			kept[e.Name()] = true
 			return false
 		}
 		return known
 	})
-	for _, is := range over {
-		if is != nil {
+	for name, is := range over {
+		if is != nil && !kept[name] {
 			entries = append(entries, is)
 		}
 	}

@@ -202,6 +202,39 @@ func TestUsesOfAKeptProject(t *testing.T) {
 	}
 }
 
+// TestAChangeOfAKeptProject compares what is told of a change by what is kept with what is told by reading both sides of it.
+func TestAChangeOfAKeptProject(t *testing.T) {
+	const settled = 60 * time.Millisecond
+	dir, cache := repository(t, "plain"), t.TempDir()
+	base := strings.TrimSpace(git(t, dir, "rev-parse", "HEAD"))
+	compare := func(what string, commands ...[]string) {
+		t.Helper()
+		time.Sleep(settled)
+		for _, args := range commands {
+			for _, asked := range []string{"first", "second", "third"} {
+				wantExit, want, wantTold := run(dir, "", false, args...)
+				got, out, told := cached(cache, dir, "", false, args...)
+				if got != wantExit || out != want || told != wantTold {
+					t.Errorf("%s, %v for the %s time: exit %d and\n%s%s\nand not %d and\n%s%s", what, args, asked, got, out, told, wantExit, want, wantTold)
+				}
+			}
+		}
+	}
+	uses, graph, impact := []string{"uses", "--depth", "0"}, []string{"graph", "--format", "json"}, []string{"coverage", "impact", "--format", "json"}
+	compare("nothing changed", uses, graph, impact)
+	apply(t, dir, edit{path: "src/Vat.php", from: "self::PERCENT, 100", to: "self::PERCENT, 100) + (0"})
+	compare("a body", graph, uses, impact)
+	apply(t, dir, edit{path: "src/Vat.php", gone: true}, edit{path: "src/deep/er/Late.php", to: "<?php\n\nnamespace Shop;\n\nfunction late(Cart $cart): int\n{\n    return $cart->total() + Vat::of(1);\n}\n"})
+	compare("a file is gone and one is new", uses, graph, impact)
+	commit(t, dir)
+	head := strings.TrimSpace(git(t, dir, "rev-parse", "HEAD"))
+	compare("it is committed", graph, append(graph, "--base", base), append(impact, "--base", base))
+	git(t, dir, "checkout", "--quiet", base)
+	compare("another version is on disk", graph, append(graph, "--base", base, "--head", head), append(uses, "--base", base, "--head", head))
+	apply(t, dir, edit{path: "composer.json", from: "{", to: "{ "})
+	compare("the manifest is another", graph, uses)
+}
+
 // keptProjects gives the files of projects below a cache with when each was written.
 func keptProjects(t *testing.T, cache string) map[string]time.Time {
 	t.Helper()

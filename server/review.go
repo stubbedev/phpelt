@@ -152,15 +152,11 @@ func drawChange(ctx context.Context, c *call, given []protocol.LSPAny) (any, err
 	if err != nil {
 		return nil, err
 	}
-	differs, open, err := v.changed(ctx, of)
+	differs, before, err := v.changed(ctx, of)
 	if err != nil {
 		return nil, err
 	}
-	before, err := open()
-	if err != nil {
-		return nil, err
-	}
-	found, err := review.Draw(ctx, before, v.Opened, differs, int(of.Depth))
+	found, err := review.Draw(ctx, before, v.now, differs, int(of.Depth))
 	if err := errors.Join(err, v.stable()); err != nil {
 		return nil, err
 	}

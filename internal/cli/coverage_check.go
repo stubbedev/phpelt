@@ -121,7 +121,11 @@ func (a *App) check(ctx context.Context, c *checking) (err error) {
 	if err != nil {
 		return err
 	}
-	return errors.Join(k.run(ctx), k.store.Close())
+	failed := k.run(ctx)
+	if k.compared != nil {
+		failed = errors.Join(failed, k.compared.Close())
+	}
+	return errors.Join(failed, k.store.Close())
 }
 
 // kept gives the directory for the state of a project.
@@ -146,6 +150,8 @@ type checker struct {
 	now     *change.Tree
 	opened  func() (*workspace.Opened, error)
 	last    *check.State
+	// compared are the last checked version of the project and this one, to which what is selected may refer.
+	compared *sides
 	// touched are the files that opening the project asked for, with whether that was for their text.
 	touched map[string]bool
 	means   run.Means
@@ -383,7 +389,11 @@ func (k *checker) reached(ctx context.Context, last *check.State) (*some, every,
 	if err != nil || why != "" {
 		return nil, why, err
 	}
-	sides := k.around(k.dir, k.options, since)
+	sides, err := k.around(ctx, k.dir, k.options, since)
+	if err != nil {
+		return nil, "", err
+	}
+	k.compared = sides
 	baseline, err := k.baseline(k.store.Path(last.Measured.Report), sides)
 	if stale, is := errors.AsType[*impact.Stale](err); is {
 		return nil, every("the last report is not of the code that was checked: " + stale.Files[0]), nil
@@ -697,12 +707,16 @@ type unchecked struct {
 }
 
 // listed lists the change with what uses it, as there is no report of it.
-func (k *checker) listed(ctx context.Context, of *check.State) (*check.Answer, error) {
+func (k *checker) listed(ctx context.Context, of *check.State) (answer *check.Answer, failed error) {
 	between, err := change.FromGit(ctx, k.Host.FS, k.dir, change.Revisions{Base: k.parted}, nil)
 	if err != nil {
 		return nil, err
 	}
-	sides := k.around(k.dir, k.options, between)
+	sides, err := k.around(ctx, k.dir, k.options, between)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { failed = errors.Join(failed, sides.Close()) }()
 	found, err := impact.WithoutReport(ctx, impact.Question{Change: between, Before: sides.Before, After: k.opened, Project: k.dir, Ignored: k.reachesNone(of)})
 	if err != nil {
 		return nil, err

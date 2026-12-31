@@ -35,15 +35,18 @@ type Change struct {
 }
 
 // Before gives the files as they were before the change.
-func (c *Change) Before() fs.FS { return layered{c.disk, c.before} }
+func (c *Change) Before() fs.FS { return lay(c.disk, c.before) }
 
 // After gives the files as they are after the change.
 func (c *Change) After() fs.FS {
-	if len(c.after) == 0 {
+	if c.OnDisk() {
 		return c.disk
 	}
-	return layered{c.disk, c.after}
+	return lay(c.disk, c.after)
 }
+
+// OnDisk tells whether the files after the change are those on disk.
+func (c *Change) OnDisk() bool { return len(c.after) == 0 }
 
 // Paths gives every file that differs, sorted.
 func (c *Change) Paths() []string {
@@ -159,7 +162,7 @@ func FromGit(ctx context.Context, disk fs.FS, dir string, of Revisions, unsaved 
 		for path, text := range unsaved {
 			texts[path] = &text
 		}
-		disk = layered{disk, texts}
+		disk = lay(disk, texts)
 	}
 	c := over(disk)
 	head, err := r.Commit(ctx, cmp.Or(of.Head, here))

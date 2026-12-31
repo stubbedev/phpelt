@@ -59,7 +59,8 @@ number of the others.
 
 The first answer for a project reads all of it. What it finds is kept in the cache directory of the
 user, so the next one takes a fraction of a second. After an edit it reads only what rests on that, and all again when
-the configuration or what Composer installed changed. `phpelt analyze` does the same. Any number of them may run at
+the configuration or what Composer installed changed. `phpelt analyze`, `phpelt graph` and
+`phpelt coverage impact` do the same, also for what changed. Any number of them may run at
 once, in the same project, in other ones and in worktrees. What nobody asked for in 30 days is removed, as is what is of a
 directory that is gone.
 

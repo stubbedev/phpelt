@@ -3,8 +3,10 @@ package cli
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,21 +50,30 @@ func (c *changed) flags(cmd *cobra.Command) {
 
 func (c *changed) given() bool { return c.diff != "" || c.of != (change.Revisions{}) }
 
-// sides are a project before and after a change. Each is read once it is asked for.
+// sides are a project before and after a change. Each is read once it is asked for, and goes on from what is kept of the
+// project where that is possible. Both may be asked for at once.
 type sides struct {
 	*change.Change
 	dir           string
 	Before, After func() (*workspace.Opened, error)
+
+	// versions is nil where nothing is kept.
+	versions *workspace.Versions
+	// disk is the side after the change if it is the project on disk.
+	disk *workspace.Reading
+	lock sync.Mutex
+	// read are the sides that were asked for.
+	read []*workspace.Reading
 }
 
-// sides reads a change, and gives the project of the flags on both sides of it.
-func (a *App) sides(ctx context.Context, c *chosen, of *changed) (*sides, error) {
-	dir, err := a.directory(c.dir)
+// between gives the project of the flags on both sides of a change, and keeps it once it was used.
+func (a *App) between(ctx context.Context, c *chosen, of *changed, use func(*sides) error) error {
+	dir, err := a.at(c)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
-		return nil, err
+		return err
 	}
 	var between *change.Change
 	if of.diff == "" {
@@ -71,37 +82,93 @@ func (a *App) sides(ctx context.Context, c *chosen, of *changed) (*sides, error)
 		between, err = a.patched(&of.patch)
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return a.around(dir, c.options, between), nil
+	s, err := a.around(ctx, dir, c.options, between)
+	if err != nil {
+		return err
+	}
+	used := use(s)
+	if s.versions != nil && (used == nil || errors.Is(used, errFound)) {
+		used = errors.Join(used, s.closeOthers(), a.keeping(ctx, s.versions.Keep(ctx, s.disk)))
+	}
+	return errors.Join(used, s.Close())
+}
+
+// Close ends the use of both sides.
+func (s *sides) Close() error {
+	failed := s.closeOthers()
+	if s.disk != nil {
+		failed = errors.Join(failed, s.disk.Close())
+	}
+	if s.versions != nil {
+		failed = errors.Join(failed, s.versions.Close())
+	}
+	return failed
+}
+
+// closeOthers ends the use of all but the project on disk.
+func (s *sides) closeOthers() error {
+	var failed []error
+	for _, read := range s.read {
+		if read != s.disk {
+			failed = append(failed, read.Close())
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // around gives the project in a directory on both sides of a change.
-func (a *App) around(dir string, options workspace.Options, between *change.Change) *sides {
+func (a *App) around(ctx context.Context, dir string, options workspace.Options, between *change.Change) (*sides, error) {
+	keeper, err := a.keeps()
+	if err != nil {
+		return nil, err
+	}
 	s := &sides{Change: between, dir: dir}
-	open := func(version *change.Change, told bool) (*workspace.Opened, error) {
-		if err := options.Check(); err != nil {
+	read := func(files fs.FS) (*workspace.Opened, *workspace.Reading, error) {
+		host := a.Host
+		host.FS = files
+		l, err := workspace.Read(host, dir, options)
+		if err != nil {
+			return nil, nil, err
+		}
+		opened, err := l.Open()
+		return opened, nil, err
+	}
+	if keeper != nil {
+		if s.versions, err = keeper.Versions(ctx, a.Host, dir, options); err != nil {
 			return nil, err
 		}
-		host := a.Host
-		host.FS = version.Before()
-		if told {
-			host.FS = version.After()
-		}
-		l, err := workspace.Read(host, dir, options)
+		read = s.version
+	}
+	s.Before = sync.OnceValues(func() (*workspace.Opened, error) {
+		opened, _, err := read(between.Before())
+		return opened, err
+	})
+	s.After = sync.OnceValues(func() (*workspace.Opened, error) {
+		opened, reading, err := read(between.After())
 		if err != nil {
 			return nil, err
 		}
-		if told {
-			for _, part := range l.Unfollowed() {
-				a.warn(part)
-			}
+		if between.OnDisk() {
+			s.disk = reading
 		}
-		return l.Open()
+		a.unfollowed(&opened.Layout)
+		return opened, nil
+	})
+	return s, nil
+}
+
+// version reads one from what is kept.
+func (s *sides) version(files fs.FS) (*workspace.Opened, *workspace.Reading, error) {
+	reading, err := s.versions.Read(files)
+	if err != nil {
+		return nil, nil, err
 	}
-	s.Before = sync.OnceValues(func() (*workspace.Opened, error) { return open(s.Change, false) })
-	s.After = sync.OnceValues(func() (*workspace.Opened, error) { return open(s.Change, true) })
-	return s
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	s.read = append(s.read, reading)
+	return reading.Opened, reading, nil
 }
 
 func (a *App) patched(by *patch) (*change.Change, error) {

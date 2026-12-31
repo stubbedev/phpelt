@@ -71,11 +71,13 @@ with the reason.
 			if len(args) > 0 {
 				return a.usesOf(cmd.Context(), &of, args, int(depth), show)
 			}
-			found, dir, err := a.usesOfChange(cmd.Context(), &of, &changed, int(depth))
-			if err != nil {
-				return err
-			}
-			return show(found, dir)
+			return a.between(cmd.Context(), &of, &changed, func(s *sides) error {
+				found, err := review.OfChange(cmd.Context(), s.Before, s.After, s.Change, int(depth))
+				if err != nil {
+					return err
+				}
+				return show(found, s.dir)
+			})
 		},
 	}
 	of.project(cmd)
@@ -103,15 +105,6 @@ func (a *App) usesOf(ctx context.Context, of *chosen, names []string, depth int,
 		}
 		return show(found, project.Root.Dir)
 	})
-}
-
-func (a *App) usesOfChange(ctx context.Context, of *chosen, changed *changed, depth int) (*review.Uses, string, error) {
-	s, err := a.sides(ctx, of, changed)
-	if err != nil {
-		return nil, "", err
-	}
-	found, err := review.OfChange(ctx, s.Before, s.After, s.Change, depth)
-	return found, s.dir, err
 }
 
 func lines(at review.Lines) string {

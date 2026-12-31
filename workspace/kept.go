@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	memory "github.com/stubbedev/memory-go"
@@ -98,6 +100,8 @@ type keptFront struct{ format, dir, record, beside uint64 }
 type kept struct {
 	file                       *memory.ConstFile
 	dir, record, beside, state []byte
+	// users are how many have yet to close it.
+	users atomic.Int32
 }
 
 // openKept opens a file, or gives nil where there is none or it is none of a kept project.
@@ -110,6 +114,7 @@ func openKept(path string) (*kept, error) {
 		return nil, err
 	}
 	of := &kept{file: file}
+	of.users.Store(1)
 	var front keptFront
 	rest := file.Bytes()
 	begins := len(memory.BorrowValueBytes(&front))
@@ -133,8 +138,16 @@ func openKept(path string) (*kept, error) {
 // filled gives the length of something with what the next part is to begin after.
 func filled(length uint64) uint64 { return (length + wordSize - 1) / wordSize * wordSize }
 
+// share gives it to one more who is to close it.
+func (k *kept) share() *kept {
+	if k != nil {
+		k.users.Add(1)
+	}
+	return k
+}
+
 func (k *kept) Close() error {
-	if k == nil {
+	if k == nil || k.users.Add(-1) > 0 {
 		return nil
 	}
 	return k.file.Close()
@@ -152,11 +165,47 @@ func (k *kept) changes(host composer.Host) (paths []string, known bool) {
 // on from, and is good until it is closed.
 type Reading struct {
 	*Opened
-	graph     *session.Graph
 	keeping   *keeping
 	recording *composer.Recording
 	was       *kept
 	changed   []string
+	// same tells that nothing is another than was kept.
+	same bool
+}
+
+// Read gives a project with its code. It goes on from what is kept for who asks for uses, where only code changed since,
+// and is else read.
+func (k *Keeper) Read(host composer.Host, dir string, options Options) (*Reading, error) {
+	of, err := k.of(dir, options, keptUses)
+	if err != nil {
+		return nil, err
+	}
+	if read, err := of.again(host); read != nil || err != nil {
+		return read, err
+	}
+	return of.anew(host)
+}
+
+// again goes on from what is kept, or gives nil where that is not possible.
+func (k *keeping) again(host composer.Host) (*Reading, error) {
+	was, err := openKept(k.path())
+	if err != nil {
+		return nil, err
+	}
+	changed, known := was.changes(host)
+	return k.goOn(host, was, changed, known)
+}
+
+// KeepUses keeps the project with what uses what in it, unless it is kept or changed since it was read. It ends the use of
+// the project.
+func (r *Reading) KeepUses(ctx context.Context) error {
+	if r.same {
+		return nil
+	}
+	if err := r.graph.ReadAll(ctx); err != nil {
+		return err
+	}
+	return r.keep(func(string) []byte { return nil }, func(to io.Writer, identity string) error { return r.graph.Store(ctx, to, identity) })
 }
 
 // Changed gives the files in which something else may be found than was kept, and tells whether the project goes on from
@@ -177,11 +226,12 @@ func (k *keeping) anew(host composer.Host) (*Reading, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Reading{Opened: opened, graph: opened.Graph(), keeping: k, recording: recording}, nil
+	opened.graph = opened.Session.Graph()
+	return &Reading{Opened: opened, keeping: k, recording: recording}, nil
 }
 
-// goOn reads the files that changed of a project, or all where it is not known that nothing else did. It closes what was
-// kept, unless the reading is to.
+// goOn reads the files that changed of a project, or gives nil where it is not known that nothing else did. It closes what
+// was kept, unless the reading is to.
 func (k *keeping) goOn(host composer.Host, was *kept, changed []string, known bool) (*Reading, error) {
 	if known {
 		read, err := k.edited(host, was, changed)
@@ -192,10 +242,7 @@ func (k *keeping) goOn(host composer.Host, was *kept, changed []string, known bo
 			return read, nil
 		}
 	}
-	if err := was.Close(); err != nil {
-		return nil, err
-	}
-	return k.anew(host)
+	return nil, was.Close()
 }
 
 // edited gives a project in which some code changed since it was kept, or nil where that is not all.
@@ -216,7 +263,7 @@ func (k *keeping) edited(host composer.Host, was *kept, changed []string) (*Read
 	if err != nil {
 		return nil, err
 	}
-	return &Reading{&Opened{Session: now.Session, Layout: l}, now.Graph, k, recording, was, now.Change.Files}, used(k.path())
+	return &Reading{&Opened{now.Session, l, now.Graph}, k, recording, was, now.Change.Files, len(changed) == 0}, used(k.path())
 }
 
 // keep writes what is known of the project, unless that changed since it was read. After an edit of few files the next one

@@ -44,33 +44,23 @@ changed them, routes to what is gone, and what no test ran.
 			if links != "" && changed.of.Head == "" {
 				return errors.New("a link leads to a commit: name that of the change with --head")
 			}
-			s, err := a.sides(cmd.Context(), &of, &changed)
-			if err != nil {
-				return err
-			}
-			before, err := s.Before()
-			if err != nil {
-				return err
-			}
-			after, err := s.After()
-			if err != nil {
-				return err
-			}
-			found, err := review.Draw(cmd.Context(), before, after, s.Change, int(depth))
-			if err != nil {
-				return err
-			}
-			if path != "" {
-				if err := a.opened(path, func(from io.Reader) error { return impact.Test(found, from, s.dir, s.Change) }); err != nil {
+			return a.between(cmd.Context(), &of, &changed, func(s *sides) error {
+				found, err := review.Draw(cmd.Context(), s.Before, s.After, s.Change, int(depth))
+				if err != nil {
 					return err
 				}
-			}
-			return files.Buffered(a.Stdout, func(out io.Writer) error {
-				if format == formatJSON {
-					return asJSON(out, found)
+				if path != "" {
+					if err := a.opened(path, func(from io.Reader) error { return impact.Test(found, from, s.dir, s.Change) }); err != nil {
+						return err
+					}
 				}
-				drawn{found, links}.markdown(out)
-				return nil
+				return files.Buffered(a.Stdout, func(out io.Writer) error {
+					if format == formatJSON {
+						return asJSON(out, found)
+					}
+					drawn{found, links}.markdown(out)
+					return nil
+				})
 			})
 		},
 	}

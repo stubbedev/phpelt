@@ -132,11 +132,19 @@ func (a *App) known(ctx context.Context, c *chosen, use func(*workspace.Known) e
 // the flags are about.
 func (a *App) keeper(c *chosen) (*workspace.Keeper, string, error) {
 	dir, err := a.at(c)
-	if err != nil || a.Cache == "" {
-		return nil, dir, err
+	if err != nil {
+		return nil, "", err
 	}
-	keeper, err := workspace.NewKeeper(filepath.Join(a.Cache, name, "projects"))
+	keeper, err := a.keeps()
 	return keeper, dir, err
+}
+
+// keeps gives what keeps projects, or nothing where there is no place for them.
+func (a *App) keeps() (*workspace.Keeper, error) {
+	if a.Cache == "" {
+		return nil, nil
+	}
+	return workspace.NewKeeper(filepath.Join(a.Cache, name, "projects"))
 }
 
 // keeping tells what kept a project from being kept, which is no error of a command that has done its work.

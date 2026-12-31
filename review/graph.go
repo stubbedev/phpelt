@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/stubbedev/phpkit/changes"
 	"github.com/stubbedev/phpkit/session"
@@ -122,7 +123,26 @@ type Risks struct {
 type Tested func(path string, first, last int) (Ran, bool)
 
 // Draw finds what leads to the members that a change is of, on both sides of it.
-func Draw(ctx context.Context, before, after *workspace.Opened, of *change.Change, depth int) (*Graph, error) {
+func Draw(ctx context.Context, before, after func() (*workspace.Opened, error), of *change.Change, depth int) (*Graph, error) {
+	var was, is *workspace.Opened
+	err := bothSides(func() (err error) { was, err = before(); return err }, func() (err error) { is, err = after(); return err })
+	if err != nil {
+		return nil, err
+	}
+	return draw(ctx, was, is, of, depth)
+}
+
+// bothSides does the same for each side of a change, at once.
+func bothSides(before, after func() error) error {
+	var failed error
+	var other sync.WaitGroup
+	other.Go(func() { failed = before() })
+	err := after()
+	other.Wait()
+	return cmp.Or(failed, err)
+}
+
+func draw(ctx context.Context, before, after *workspace.Opened, of *change.Change, depth int) (*Graph, error) {
 	found, err := changes.Of(of.Files, after.Templates(), after.Version)
 	if err != nil {
 		return nil, err
@@ -193,33 +213,26 @@ func (d *drawing) node(p *project, code session.Code) int {
 // leading adds what uses some members, on both sides of the change: what is only found on one is looked
 // for on the other as well. It gives what is to be followed in turn, which a use by name only is not.
 func (d *drawing) leading(ctx context.Context, of []int, depth int) (next []int, err error) {
+	added := map[int]bool{}
 	add := func(at int) {
-		if !slices.Contains(next, at) {
+		if !added[at] {
+			added[at] = true
 			next = append(next, at)
 		}
 	}
-	for _, after := range []bool{false, true} {
-		p := d.before
-		if after {
-			p = d.after
+	was, is := &arrived{project: d.before}, &arrived{project: d.after}
+	for _, at := range of {
+		n := d.Nodes[at]
+		is.ask(at, n.is)
+		if n.How != Added {
+			was.ask(at, n.was)
 		}
-		var asked []int
-		var codes []session.Code
-		for _, at := range of {
-			switch n := d.Nodes[at]; {
-			case after:
-				asked, codes = append(asked, at), append(codes, n.is)
-			case n.How != Added:
-				asked, codes = append(asked, at), append(codes, n.was)
-			}
-		}
-		if len(codes) == 0 {
-			continue
-		}
-		found, err := p.To(ctx, session.Limit{Depth: 1}, codes...)
-		if err != nil {
-			return nil, err
-		}
+	}
+	if err := bothSides(func() error { return was.find(ctx) }, func() error { return is.find(ctx) }); err != nil {
+		return nil, err
+	}
+	for _, side := range []*arrived{was, is} {
+		p, found, asked, after := side.project, side.found, side.nodes, side == is
 		nodes := make([]int, len(found.Steps))
 		names := make([]Code, len(found.Steps))
 		for i, step := range found.Steps {
@@ -237,27 +250,20 @@ func (d *drawing) leading(ctx context.Context, of []int, depth int) (next []int,
 			}
 			names[i] = d.Nodes[nodes[i]].Code
 		}
-		for a := range found.Arrivals() {
-			place, err := p.place(a.Location)
-			if err != nil {
-				return nil, err
+		for _, use := range side.outside {
+			to := &d.Nodes[nodes[use.To]]
+			if entry := (Outer{use.Path, wayOf(use.Arrival, to.Name, use.Line)}); !slices.Contains(to.Entries, entry) {
+				to.Entries = append(to.Entries, entry)
 			}
-			to := &d.Nodes[nodes[a.To]]
-			if a.From == session.Outside {
-				if entry := (Outer{place.Path, wayOf(a, to.Name, place.Line)}); !slices.Contains(to.Entries, entry) {
-					to.Entries = append(to.Entries, entry)
-				}
-				continue
-			}
-			if a.To >= len(asked) {
-				continue
-			}
-			d.edge(nodes[a.From], nodes[a.To], a, place.Line, after)
-			from := &d.Nodes[nodes[a.From]]
-			if sure := max(a.Certainty, to.sure); from.Certainty == "" || sure < from.sure {
+		}
+		for _, use := range side.uses {
+			to := &d.Nodes[nodes[use.to]]
+			d.edge(nodes[use.from], nodes[use.to], use, after)
+			from := &d.Nodes[nodes[use.from]]
+			if sure := max(use.sure, to.sure); from.Certainty == "" || sure < from.sure {
 				from.sure, from.Certainty = sure, sure.String()
 				if sure < session.ByName {
-					add(nodes[a.From])
+					add(nodes[use.from])
 				}
 			}
 		}
@@ -272,28 +278,75 @@ func (d *drawing) leading(ctx context.Context, of []int, depth int) (next []int,
 	return next, nil
 }
 
-func (d *drawing) edge(from, to int, a session.Arrival, line int, after bool) {
+// arrived are the uses of some members on one side of a change, which are nodes.
+type arrived struct {
+	*project
+	nodes []int
+	codes []session.Code
+	found session.Callers
+	// uses are those by code, and outside those that a framework makes without any.
+	uses    []codeUse
+	outside []outsideUse
+}
+
+// codeUse is on a line of one step and of another one that was asked for.
+type codeUse struct {
+	from, to, line int
+	by             string
+	sure           session.Certainty
+}
+
+type outsideUse struct {
+	session.Arrival
+	Place
+}
+
+func (a *arrived) ask(node int, code session.Code) {
+	a.nodes, a.codes = append(a.nodes, node), append(a.codes, code)
+}
+
+func (a *arrived) find(ctx context.Context) (err error) {
+	if len(a.codes) == 0 {
+		return nil
+	}
+	if a.found, err = a.To(ctx, session.Limit{Depth: 1}, a.codes...); err != nil {
+		return err
+	}
+	for use := range a.found.Arrivals() {
+		place, err := a.place(use.Location)
+		if err != nil {
+			return err
+		}
+		if use.From == session.Outside {
+			a.outside = append(a.outside, outsideUse{use, place})
+		} else if use.To < len(a.nodes) {
+			a.uses = append(a.uses, codeUse{use.From, use.To, place.Line, wayOf(use, "", place.Line).By, use.Certainty})
+		}
+	}
+	return nil
+}
+
+func (d *drawing) edge(from, to int, use codeUse, after bool) {
 	if from == to {
 		return
 	}
-	way := wayOf(a, "", line)
-	key := edgeKey{from, to, way.By}
+	key := edgeKey{from, to, use.by}
 	at, known := d.edges[key]
 	if !known {
 		at = len(d.Edges)
 		d.edges[key] = at
-		d.Edges = append(d.Edges, Edge{From: d.Nodes[from].Code, To: d.Nodes[to].Code, By: way.By, Certainty: way.Certainty, Before: []int{}, After: []int{}, sure: a.Certainty})
+		d.Edges = append(d.Edges, Edge{From: d.Nodes[from].Code, To: d.Nodes[to].Code, By: use.by, Certainty: use.sure.String(), Before: []int{}, After: []int{}, sure: use.sure})
 	}
 	e := &d.Edges[at]
-	if a.Certainty < e.sure {
-		e.sure, e.Certainty = a.Certainty, way.Certainty
+	if use.sure < e.sure {
+		e.sure, e.Certainty = use.sure, use.sure.String()
 	}
 	lines := &e.Before
 	if after {
 		lines = &e.After
 	}
-	if !slices.Contains(*lines, line) {
-		*lines = append(*lines, line)
+	if !slices.Contains(*lines, use.line) {
+		*lines = append(*lines, use.line)
 	}
 }
 
@@ -326,32 +379,33 @@ func (d *drawing) lines() error {
 // broken finds what the project lacks of all that frameworks are told to run, and had before.
 func (d *drawing) broken(ctx context.Context, before, after *session.Graph) error {
 	missing := func(p *project, graph *session.Graph) ([]Outer, error) {
-		calls, err := graph.Calls(ctx)
+		calls, err := graph.Broken(ctx)
 		if err != nil {
 			return nil, err
 		}
 		var all []Outer
+		known := map[Outer]bool{}
 		for _, call := range calls {
-			if call.Runs.Path != "" {
-				continue
-			}
 			place, err := p.place(call.Location)
 			if err != nil {
 				return nil, err
 			}
 			by, on := run(call.Kind, call.On)
-			if one := (Outer{place.Path, Way{Of: call.Runs.Symbol.Qualified(), Line: place.Line, Certainty: call.Certainty.String(), By: by, On: on}}); !slices.Contains(all, one) {
+			if one := (Outer{place.Path, Way{Of: call.Runs.Symbol.Qualified(), Line: place.Line, Certainty: call.Certainty.String(), By: by, On: on}}); !known[one] {
+				known[one] = true
 				all = append(all, one)
 			}
 		}
 		return all, nil
 	}
-	was, err := missing(d.before, before)
-	if err != nil {
+	var was, is []Outer
+	if err := bothSides(func() (err error) {
+		was, err = missing(d.before, before)
 		return err
-	}
-	is, err := missing(d.after, after)
-	if err != nil {
+	}, func() (err error) {
+		is, err = missing(d.after, after)
+		return err
+	}); err != nil {
 		return err
 	}
 	d.Risks.Broken = slices.DeleteFunc(append([]Outer{}, is...), func(o Outer) bool {

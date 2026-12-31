@@ -28,7 +28,11 @@ func (k *Keeper) Findings(host composer.Host, dir string, options Options, found
 	if known && len(changed) == 0 {
 		return nil, errors.Join(used(of.path()), was.Close())
 	}
-	return of.goOn(host, was, changed, known)
+	read, err := of.goOn(host, was, changed, known)
+	if read != nil || err != nil {
+		return read, err
+	}
+	return of.anew(host)
 }
 
 // found reads findings, and tells whether they are what was kept.

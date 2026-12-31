@@ -3,7 +3,6 @@ package workspace
 import (
 	"context"
 	"errors"
-	"io"
 
 	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/session"
@@ -40,10 +39,13 @@ func (k *Keeper) Uses(host composer.Host, dir string, options Options) (*Uses, e
 		known = false
 	}
 	read, err := of.goOn(host, was, changed, known)
+	if err == nil && read == nil {
+		read, err = of.anew(host)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &Uses{Known: read.Known(read.graph), reading: read}, nil
+	return &Uses{Known: read.Known(read.Graph()), reading: read}, nil
 }
 
 // restored gives a project in which nothing changed since it was kept, or nil where what was kept is of no use.
@@ -67,10 +69,7 @@ func (u *Uses) Keep(ctx context.Context) error {
 	if u.reading == nil {
 		return nil
 	}
-	if err := u.reading.graph.ReadAll(ctx); err != nil {
-		return err
-	}
-	return u.reading.keep(func(string) []byte { return nil }, func(to io.Writer, identity string) error { return u.reading.graph.Store(ctx, to, identity) })
+	return u.reading.KeepUses(ctx)
 }
 
 // Close ends the use of the project.
