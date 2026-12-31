@@ -23,7 +23,8 @@ const (
 	exitOK      = 0
 	exitFound   = 1
 	exitFailure = 2
-	// exitUnmeasurable is for tests that did not run, as PHP cannot measure them.
+	// exitUnmeasurable is for what cannot be measured: by PHP that has no extension for it, or of code
+	// that is in no report.
 	exitUnmeasurable = 3
 
 	groupCode     = "code"
@@ -131,7 +132,8 @@ Exit codes:
   1  something was found
   2  the command could not do its work
 
-coverage run gives the exit code of the tests, or 3 where PHP cannot measure.`,
+coverage run gives the exit code of the tests, or 3 where PHP cannot measure. coverage gate
+gives 3 where it found nothing, but cannot tell of all that changed.`,
 		Version:       a.Version,
 		SilenceErrors: true,
 		SilenceUsage:  true,

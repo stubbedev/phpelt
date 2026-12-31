@@ -1,0 +1,13 @@
+app/Ended.php
+  App\Ended::abort (lines 7-10)
+    line 10 cannot run: marked impossible: fail() always throws
+  App\Ended::stop (lines 12-15)
+    marker on line 15: the marker is redundant: line 15 cannot run: the statement before it has type never
+    line 15 cannot run: the statement before it has type never
+app/Tokens.php
+  App\Tokens::ensureTokensLeft (lines 7-14)
+    line 14 cannot run: the statement before it has type never
+  App\Tokens::returning (lines 16-19)
+    uncovered lines: 19
+--
+2 findings, 4 functions checked

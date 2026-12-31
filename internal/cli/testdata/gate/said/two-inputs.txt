@@ -1,0 +1,2 @@
+--
+error: give either a revision to compare with, or --diff, or --files

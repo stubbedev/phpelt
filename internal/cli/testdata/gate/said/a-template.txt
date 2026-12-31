@@ -1,0 +1,3 @@
+not in the report: templates/cart.html.twig (a template, which PHP runs from the file that it is compiled to)
+--
+nothing found, but not all that changed can be told of, 0 functions checked

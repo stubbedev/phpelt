@@ -118,15 +118,31 @@ type sourceCode token.Version
 
 func (v sourceCode) Statements(path string, src []byte, release codecoverage.Release) (is codecoverage.File, err error) {
 	code := string(src)
-	tree, err := parser.Parse(code, token.Version(v))
-	if err == nil && len(tree.Errors) > 0 {
-		line, _ := ast.NewLines(code).Position(tree.Errors[0].Start)
-		err = fmt.Errorf("line %d: %s", line+1, tree.Errors[0].Message)
-	}
+	tree, err := v.parse(path, code)
 	if err != nil {
-		return is, fmt.Errorf("reading %s as PHP %s: %w", path, token.Version(v), err)
+		return is, err
 	}
 	return codecoverage.Read(tree, code, release), nil
+}
+
+func (v sourceCode) parse(path, code string) (*ast.File, error) {
+	tree, err := parser.Parse(code, token.Version(v))
+	if err == nil {
+		err = sound(tree, code)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading %s as PHP %s: %w", path, token.Version(v), err)
+	}
+	return tree, nil
+}
+
+// sound gives the first error of code that PHP does not compile.
+func sound(tree *ast.File, code string) error {
+	if len(tree.Errors) == 0 {
+		return nil
+	}
+	line, _ := ast.NewLines(code).Position(tree.Errors[0].Start)
+	return fmt.Errorf("line %d: %s", line+1, tree.Errors[0].Message)
 }
 
 // Ignored looks first for the word that every annotation has, as reading the code takes far longer.

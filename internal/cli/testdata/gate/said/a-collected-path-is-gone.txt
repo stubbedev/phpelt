@@ -1,0 +1,2 @@
+--
+error: report.json: the report measured src, which is not found any more: lstat @root@/src: no such file or directory

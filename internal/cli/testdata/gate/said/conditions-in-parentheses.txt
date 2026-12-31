@@ -1,0 +1,6 @@
+app/Wrapped.php
+  App\Wrapped::chosen (lines 7-15)
+    outcome o1 IfFalse at line 9 cannot be taken: its operand has type App\Wrapped, which is always truthy
+    outcome o3 IfFalse at line 11 cannot be taken: its operand has type App\Wrapped, which is always truthy
+--
+nothing found, 1 function checked

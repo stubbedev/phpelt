@@ -1,0 +1,7 @@
+app/Guard.php
+  App\Guard::check (lines 7-13)
+    unseen outcome o0 IfTrue at line 9
+    paths: 1 of 2 feasible taken (50%), below 51%
+    untaken path: o1 IfFalse at line 9 -> o3 IfFalse at line 12
+--
+2 findings, 1 function checked

@@ -1,0 +1,10 @@
+app/Foo.php
+  App\Foo::bar (lines 7-17)
+    o1 CoalesceValue at line 9 only outside tests: data providers of T\A
+    o4 IfFalse at line 10 only outside tests: data providers of T\A
+    o5 LoopBack at line 13 only outside tests: data providers of T\A
+    o6 LoopExit at line 13 only outside tests: data providers of T\A
+    l1 ran zero times at line 13 only outside tests: data providers of T\A
+    l1 ran two or more times at line 13 only outside tests: data providers of T\A
+--
+nothing found, 1 function checked

@@ -1,0 +1,7 @@
+app/Guard.php
+  App\Guard::check (lines 7-13)
+    unseen outcome o0 IfTrue at line 9
+    paths: not counted: the run could not follow them
+    paths are recorded incompletely: irreducible_loop
+--
+2 findings, 1 function checked

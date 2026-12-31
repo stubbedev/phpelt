@@ -1,0 +1,2 @@
+--
+error: --paths takes a percentage from 1 to 100, not 0

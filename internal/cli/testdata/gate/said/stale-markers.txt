@@ -1,0 +1,12 @@
+app/Marked.php
+  {main}@app/Marked.php (lines 1-25)
+    not in the report: only its lines are checked
+  App\Marked::pick (lines 7-14)
+    marker on line 9: the marker is stale: outcome o2 IfFalse was taken in T\B::two
+    marker on line 10: the marker is redundant: outcome o4 CoalesceFallback cannot be taken: its operand has type App\CleanType, which is never null
+    outcome o4 CoalesceFallback at line 10 cannot be taken: its operand has type App\CleanType, which is never null
+    outcome o6 CoalesceFallback at line 13 cannot be taken: marked impossible: maybe is set whenever this runs
+  App\Marked::arm (lines 16-23)
+    outcome o2 MatchArm(1) at line 18 cannot be taken: marked impossible: a count is never one here
+--
+2 findings, 3 functions checked

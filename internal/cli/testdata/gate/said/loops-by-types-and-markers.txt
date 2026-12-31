@@ -1,0 +1,8 @@
+app/Builder.php
+  App\Builder::build (lines 13-27)
+    loop l1 (Foreach, line 16) never ran zero times; only a docblock says that it iterates non-empty-list<string>
+    loop l3 (Foreach, line 22) never ran zero times; it iterates array
+    marker on line 25: no loop starts on this line
+    loop l2 (Foreach, line 19) cannot run zero times: marked non-empty: rows come from a fixed table
+--
+3 findings, 1 function checked

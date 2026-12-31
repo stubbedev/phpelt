@@ -1,0 +1,7 @@
+app/Foo.php
+  App\Foo::baz (lines 19-22)
+    uncovered lines: 21
+app/User.php
+  never loaded by any test: uses App\Foo::baz
+--
+2 findings, 1 function checked, 1 file that no test loads

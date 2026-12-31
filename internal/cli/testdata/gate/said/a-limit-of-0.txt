@@ -1,0 +1,2 @@
+--
+error: --path-limit takes a number of ways from 1, not 0

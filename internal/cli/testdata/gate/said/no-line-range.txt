@@ -1,0 +1,2 @@
+--
+error: app/Foo.php:5-3: "5-3" is not a line range

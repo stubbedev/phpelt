@@ -1,0 +1,4 @@
+app/Foo.php
+  {closure}@app/Foo.php:27-27 (lines 27-27)
+--
+nothing found, 1 function checked

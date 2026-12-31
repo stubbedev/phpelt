@@ -1,0 +1,9 @@
+app/Foo.php
+  App\Foo::bar (lines 7-17)
+    unseen outcome o6 LoopExit at line 13
+    loop l1 (Foreach, line 13) never ran zero times; it iterates array
+    loop l1 (Foreach, line 13) never ran two or more times
+  App\Foo::baz (lines 19-22)
+    uncovered lines: 21
+--
+4 findings, 2 functions checked

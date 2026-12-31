@@ -1,0 +1,25 @@
+app/Label.php
+  {main}@app/Label.php (lines 1-15)
+    not in the report: only its lines are checked
+  App\Label::of (lines 7-13)
+    outcome o3 MatchNoArm at line 11 cannot be taken: every value of its subject's type App\Suit has an arm
+app/Offers.php
+  {main}@app/Offers.php (lines 1-18)
+    not in the report: only its lines are checked
+  App\Offers::hasPicksFor (lines 7-16)
+app/Suit.php
+  {main}@app/Suit.php (lines 1-25)
+    not in the report: only its lines are checked
+  App\Suit::label (lines 10-16)
+    outcome o3 MatchNoArm at line 14 cannot be taken: every value of its subject's type $this(App\Suit) has an arm
+  App\Suit::isRed (lines 18-23)
+    unseen outcome o2 MatchNoArm at line 21
+app/UserQueries.php
+  {main}@app/UserQueries.php (lines 1-25)
+    not in the report: only its lines are checked
+  App\UserQueries::isSsoUser (lines 7-14)
+    outcome o4 MatchNoArm at line 12 cannot be taken: every value of its subject's type bool|null has an arm
+  App\UserQueries::ofCleanType (lines 16-23)
+    outcome o4 MatchNoArm at line 21 cannot be taken: every value of its subject's type App\CleanType|null has an arm
+--
+1 finding, 10 functions checked

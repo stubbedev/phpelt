@@ -1,0 +1,5 @@
+app/Page.php
+  never loaded by any test: uses cart.html.twig
+not in the report: templates/cart.html.twig (a template, which PHP runs from the file that it is compiled to)
+--
+1 finding, 0 functions checked, 1 file that no test loads

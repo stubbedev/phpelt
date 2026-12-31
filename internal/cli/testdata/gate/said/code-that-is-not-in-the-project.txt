@@ -1,0 +1,8 @@
+vendor/a/a.php
+  not among the files of the project: no type rules anything out
+  {main}@vendor/a/a.php (lines 1-6)
+    not in the report: only its lines are checked
+  a (lines 2-5)
+    unseen outcome o2 CoalesceFallback at line 4
+--
+1 finding, 2 functions checked

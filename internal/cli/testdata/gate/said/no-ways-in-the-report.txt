@@ -1,0 +1,2 @@
+--
+error: report.json: @root@/app/Foo.php: the report has no paths of App\Foo::bar: run the tests with opcov.path_coverage=1

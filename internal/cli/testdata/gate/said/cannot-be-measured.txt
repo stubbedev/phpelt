@@ -1,0 +1,7 @@
+not in the report: README.md (not a .php file)
+not in the report: app/Generated/Proxy.php (excluded by opcov.exclude_paths)
+not in the report: app/Gone.php (does not exist)
+not in the report: tests/FooTest.php (not in opcov.collect_paths)
+not in the report: ../outside.php (outside the report's root)
+--
+nothing found, 0 functions checked

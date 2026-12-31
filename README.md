@@ -17,6 +17,7 @@ go install github.com/stubbedev/phpelt@latest
 | `phpelt fix [path]...` | fix the issues that have one safe fix, or only those of a `--rule` |
 | `phpelt fmt [path]...` | format as Pint or mago does; `-` is standard input |
 | `phpelt coverage run -- <command>...` | run the tests and write the report of what each of them ran |
+| `phpelt coverage gate <revision>` | tell what a change leaves untested, as `text`, `json` or `markdown` |
 | `phpelt coverage merge <report>...` | make one report of the parts of a parallel run |
 | `phpelt coverage stitch` | lay a run of some tests over the report of all of them |
 | `phpelt coverage convert <report>` | write a report as `clover`, `cobertura`, `html`, `lcov` or a `.cov` of php-code-coverage |
@@ -32,7 +33,7 @@ Without a path a command takes the whole project, which begins at the closest
 | 0 | all is well |
 | 1 | something was found, `--check` has something to change, or reports do not fit together |
 | 2 | the command could not do its work |
-| 3 | `coverage run` ran nothing, as PHP cannot measure |
+| 3 | `coverage run` ran nothing, as PHP cannot measure, or `coverage gate` found nothing but cannot tell of all that changed |
 
 `coverage run` gives the exit code of the tests where these ran.
 
@@ -63,7 +64,57 @@ when tests fail.
 - The phar of PHPUnit does not tell which test has a process of its own. The report
   has these as what ran outside of the tests, and a warning says how many.
 
-`coverage convert` makes the reports for people and other tools of it.
+`coverage convert` makes the reports for people and other tools of it. Its `html` is
+its own; for that of php-code-coverage, give the `.cov` to `phpcov merge --html`.
+
+### Check a change
+
+```sh
+phpelt coverage gate origin/main
+phpelt coverage gate origin/main --report build/coverage.json --format markdown
+git diff | phpelt coverage gate --diff -
+phpelt coverage gate --files src/Cart.php:10-20,31 --paths 80
+```
+
+The gate looks at the functions that a change touches, and at those that use a changed
+member (`--depth` says how far). It finds:
+
+- lines that no test ran, and changed files that none loaded;
+- outcomes of a branch that no test had: a side of an `if`, `??`, `?->` or `&&`, an arm
+  of a `match`, a `catch`;
+- loops that no test ran zero times, or none more than once;
+- with `--paths`, functions of which tests took too few of the ways through, for a
+  report of `coverage run --paths`. `--path-limit` leaves out those with more ways.
+
+What cannot come about by the types that PHP holds code to is listed apart with the
+reason. A type that only a docblock gives rules nothing out, and the finding says so.
+A fact about the data is said by a comment on the line, with a reason:
+
+```php
+foreach ($order->rows as $row) { // phpelt: non-empty every order has a row
+$owner = $file->owner ?? $me; // phpelt: impossible CoalesceFallback owner_id is NOT NULL
+} // phpelt: impossible fail() always throws
+```
+
+The last one is for the closing line of a function. `opcov:` is read like `phpelt:`. A
+marker that names nothing, that the types already prove or that a test disproves is a
+finding.
+
+The report has to be of the files as they are. Templates are in no report, as PHP runs
+what they are compiled to: the gate checks what renders a changed one, and says that it
+cannot tell of the template.
+
+### Run only some tests
+
+```sh
+git diff main | phpelt coverage stitch --baseline main.json \
+  --partial build/coverage.json --diff - -o branch.json
+```
+
+`coverage stitch` makes the report of a run of every test from that of `main` and a run
+of the tests that a change can reach. It is refused where these are not enough: where
+a test that ran a changed file did not run again, or where the change does more than to
+run other code in measured functions. `--ignore` names files whose changes reach no test.
 
 What the project says comes from `phpstan.neon` with its baselines, else from
 `psalm.xml`, and the PHP version from there or from `composer.json`. The style

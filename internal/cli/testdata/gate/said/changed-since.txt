@@ -1,0 +1,2 @@
+--
+error: report.json: @root@/app/Foo.php changed since the report was written

@@ -1,0 +1,35 @@
+### Coverage of the change
+
+7 findings, 4 functions checked, 1 file that no test loads
+
+#### `app/Builder.php`
+
+- `App\Builder::build` (lines 13-27)
+  - loop l1 (Foreach, line 16) never ran zero times; only a docblock says that it iterates non-empty-list&lt;string&gt;
+  - loop l3 (Foreach, line 22) never ran zero times; it iterates array
+  - marker on line 25: no loop starts on this line
+
+#### `app/Foo.php`
+
+- `App\Foo::bar` (lines 7-17)
+  - unseen outcome o6 LoopExit at line 13
+  - loop l1 (Foreach, line 13) never ran zero times; it iterates array
+  - loop l1 (Foreach, line 13) never ran two or more times
+
+#### Files that no test loads
+
+- `app/New.php`: never loaded by any test
+
+<details><summary>Not counted</summary>
+
+- `app/Builder.php`: `{main}@app/Builder.php` (lines 1-29)
+  - not in the report: only its lines are checked
+- `app/Builder.php`: `App\Builder::width` (lines 8-11)
+  - not in the report: only its lines are checked
+- `app/Builder.php`: `App\Builder::build` (lines 13-27)
+  - loop l2 (Foreach, line 19) cannot run zero times: marked non-empty: rows come from a fixed table
+- `README.md` is not in the report: not a .php file
+
+</details>
+--
+7 findings, 4 functions checked, 1 file that no test loads

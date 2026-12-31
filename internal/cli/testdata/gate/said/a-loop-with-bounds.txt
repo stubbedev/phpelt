@@ -1,0 +1,7 @@
+app/Sweeper.php
+  App\Sweeper::sweep (lines 9-22)
+    loop l2 (PreTest, line 15) never ran zero times
+    loop l3 (PreTest, line 18) never ran zero times
+    loop l1 (PreTest, line 12) cannot run zero times: its first check always holds
+--
+2 findings, 1 function checked
