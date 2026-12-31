@@ -30,6 +30,7 @@ var (
 func commands() map[string]func(context.Context, *call, []protocol.LSPAny) (any, error) {
 	return map[string]func(context.Context, *call, []protocol.LSPAny) (any, error){
 		commandShow: showPlaces, commandRunTest: runTest, commandReopen: reopenAll,
+		commandUses: findUses, commandGraph: drawChange, commandImpact: selectTests,
 	}
 }
 

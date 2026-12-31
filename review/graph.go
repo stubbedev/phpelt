@@ -212,7 +212,7 @@ func (d *drawing) leading(ctx context.Context, of []int, depth int) (next []int,
 		if len(codes) == 0 {
 			continue
 		}
-		found, err := p.Graph().To(ctx, session.Limit{Depth: 1}, codes...)
+		found, err := p.graph.To(ctx, session.Limit{Depth: 1}, codes...)
 		if err != nil {
 			return nil, err
 		}
@@ -302,9 +302,6 @@ func (d *drawing) lines() error {
 			code session.Code
 			into **Lines
 		}{{d.before, cmp.Or(n.was, n.is), &n.Before}, {d.after, cmp.Or(n.is, n.was), &n.After}} {
-			if !slices.Contains(side.p.Graph().In(side.code.Path), side.code) && !slices.Contains(side.p.Files(), side.code.Path) {
-				continue
-			}
 			if side.code.Symbol != (session.Symbol{}) {
 				if _, there := side.p.Whole(side.code.Symbol); !there {
 					continue
@@ -314,7 +311,9 @@ func (d *drawing) lines() error {
 			if err != nil {
 				return err
 			}
-			*side.into = &at
+			if at.Last > 0 {
+				*side.into = &at
+			}
 		}
 	}
 	return nil
@@ -323,7 +322,7 @@ func (d *drawing) lines() error {
 // broken finds what the project lacks of all that frameworks are told to run, and had before.
 func (d *drawing) broken(ctx context.Context) error {
 	missing := func(p *project) ([]Outer, error) {
-		calls, err := p.Graph().Calls(ctx)
+		calls, err := p.graph.Calls(ctx)
 		if err != nil {
 			return nil, err
 		}

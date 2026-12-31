@@ -73,7 +73,7 @@ func (a *App) sides(ctx context.Context, c *chosen, of *changed) (*sides, error)
 	}
 	s := &sides{dir: dir}
 	if of.diff == "" {
-		s.Change, err = change.FromGit(ctx, a.Host.FS, dir, of.of)
+		s.Change, err = change.FromGit(ctx, a.Host.FS, dir, of.of, nil)
 	} else {
 		var text []byte
 		if text, err = a.input(of.diff); err == nil {
@@ -117,23 +117,14 @@ func (a *App) input(path string) ([]byte, error) {
 
 // inProject gives a filter for paths below the project by the files and directories that a flag names.
 func (a *App) inProject(dir string, paths []string) (func(path string) bool, error) {
-	in, err := a.real(paths)
-	return func(path string) bool { return in.has(filepath.Join(dir, filepath.FromSlash(path))) }, err
+	in, err := a.below(paths)
+	return func(path string) bool { return len(paths) == 0 || in(filepath.Join(dir, filepath.FromSlash(path))) }, err
 }
 
-// real gives the paths of files that may be gone by now, below the directory as git and a project name it.
-func (a *App) real(paths []string) (scope, error) {
+// below tells of files that may be gone by now, by the directory as git and a project name it.
+func (a *App) below(paths []string) (func(path string) bool, error) {
 	dir, err := filepath.EvalSymlinks(a.Dir)
-	if err != nil {
-		return nil, err
-	}
-	in := make(scope, len(paths))
-	for i, path := range paths {
-		if in[i] = filepath.Clean(path); !filepath.IsAbs(path) {
-			in[i] = filepath.Join(dir, path)
-		}
-	}
-	return in, nil
+	return change.Below(dir, paths), err
 }
 
 // known gives an error for a format that a command does not have.

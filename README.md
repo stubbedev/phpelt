@@ -229,6 +229,14 @@ The client gives them as the section `phpelt`, or as `initializationOptions`.
 | `phpelt.reopen` | read all projects again |
 | `phpelt.runTest` | run a test with Pest or PHPUnit, when its lens is chosen |
 | `phpelt.showLocations` | show the places of a lens |
+| `phpelt.uses` | give what `phpelt uses` finds, of `names`, of the member at a `position`, or of what changed |
+| `phpelt.graph` | give what `phpelt graph` draws |
+| `phpelt.impact` | give what `phpelt coverage impact` selects, with its `filter` |
+
+The last three answer as the commands do with `--format json`, from what the server has read and with
+what is not saved yet. They take one object: the `uri` of a file of the project, and if need be
+the `depth`, `0` for any, the revision `base` that the change begins at, the path of a `report`, and paths that
+are `ignored`.
 
 ## Work on it
 

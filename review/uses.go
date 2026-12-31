@@ -287,7 +287,7 @@ func Of(ctx context.Context, at *workspace.Opened, asked []Asked, depth int) (*U
 	for i, a := range asked {
 		codes[i] = a.is
 	}
-	found, err := at.Graph().To(ctx, session.Limit{Depth: depth}, codes...)
+	found, err := p.graph.To(ctx, session.Limit{Depth: depth}, codes...)
 	if err != nil {
 		return nil, err
 	}

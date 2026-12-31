@@ -7,9 +7,12 @@ export const clientCommands = {
 } as const;
 
 export const serverCommands = {
+  graph: "phpelt.graph",
+  impact: "phpelt.impact",
   reopen: "phpelt.reopen",
   runTest: "phpelt.runTest",
   showLocations: "phpelt.showLocations",
+  uses: "phpelt.uses",
 } as const;
 
 export const runningContext = "phpelt.running";

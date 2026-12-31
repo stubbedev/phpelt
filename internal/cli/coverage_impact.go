@@ -94,13 +94,9 @@ func (a *App) impact(ctx context.Context, of *chosen, changed *changed, path str
 	if err != nil {
 		return nil, err
 	}
-	out := func(string) bool { return false }
-	if len(ignored) > 0 {
-		in, err := a.real(ignored)
-		if err != nil {
-			return nil, err
-		}
-		out = in.has
+	out, err := a.below(ignored)
+	if err != nil {
+		return nil, err
 	}
 	question := impact.Question{Change: s.Change, Before: s.Before, After: s.After, Project: s.dir, Ignored: out, WholeFiles: whole}
 	if path == "" {

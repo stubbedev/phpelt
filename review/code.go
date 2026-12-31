@@ -44,14 +44,28 @@ type Place struct {
 	Line int    `json:"line"`
 }
 
-// project is one version of a project, with the lines of the files that were looked at.
+// project is one version of a project, with its graph and the lines of the files that were looked at.
 type project struct {
 	*workspace.Opened
+	graph *session.Graph
+	own   map[string]struct{}
 	lines map[string]ast.Lines
 }
 
 func looked(at *workspace.Opened) *project {
-	return &project{at, map[string]ast.Lines{}}
+	p := &project{at, at.Graph(), map[string]struct{}{}, map[string]ast.Lines{}}
+	for _, path := range at.Files() {
+		p.own[path] = struct{}{}
+	}
+	return p
+}
+
+// text gives that of a file as the project has it, which may not be saved.
+func (p *project) text(path string) (string, error) {
+	if _, own := p.own[path]; own {
+		return p.Source(path)
+	}
+	return p.ReadFile(path)
 }
 
 // shown gives a path as it is below the project.
@@ -74,7 +88,7 @@ func (p *project) code(of session.Code) Code {
 func (p *project) line(path string, offset uint32) (int, error) {
 	lines, read := p.lines[path]
 	if !read {
-		src, err := p.ReadFile(path)
+		src, err := p.text(path)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return 0, err
 		}
@@ -111,7 +125,7 @@ func (p *project) whole(of session.Code) (Lines, error) {
 			return p.span(at.Path, at.Span)
 		}
 	}
-	src, err := p.ReadFile(of.Path)
+	src, err := p.text(of.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Lines{Path: p.shown(of.Path)}, nil
 	}

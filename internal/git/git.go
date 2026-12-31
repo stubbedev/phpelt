@@ -13,18 +13,29 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/stubbedev/phpkit/hostfs"
 )
 
 // patience is how long one command of git may take.
 const patience = 2 * time.Minute
 
 // Repository is a working tree by its topmost directory.
-type Repository struct{ Dir string }
+type Repository struct {
+	Dir string
+	// asked is the directory that it was opened by, and real the same without symbolic links, which is how
+	// git names it.
+	asked, real string
+}
 
-// Open gives the repository that a directory is in.
+// Open gives the repository that a directory is in. The paths of files in that directory begin with it.
 func Open(ctx context.Context, dir string) (Repository, error) {
-	out, err := Repository{dir}.run(ctx, nil, "rev-parse", "--show-toplevel")
-	return Repository{filepath.FromSlash(strings.TrimSuffix(string(out), "\n"))}, err
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return Repository{}, err
+	}
+	out, err := Repository{Dir: dir}.run(ctx, nil, "rev-parse", "--show-toplevel")
+	return Repository{filepath.FromSlash(strings.TrimSuffix(string(out), "\n")), dir, real}, err
 }
 
 func (r Repository) run(ctx context.Context, in io.Reader, args ...string) ([]byte, error) {
@@ -119,7 +130,11 @@ func (r Repository) Changed(ctx context.Context, from, to string) ([]Difference,
 }
 
 func (r Repository) path(name string) string {
-	return filepath.Join(r.Dir, filepath.FromSlash(name))
+	path := filepath.Join(r.Dir, filepath.FromSlash(name))
+	if below, is := hostfs.Within(r.real, path); is {
+		return filepath.Join(r.asked, below)
+	}
+	return path
 }
 
 func side(mode, blob string) Side {

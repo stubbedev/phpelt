@@ -133,11 +133,19 @@ type Revisions struct{ Base, Head string }
 // here is the commit that the files on disk are made from.
 const here = "HEAD"
 
-// FromGit has git compare two versions of the repository that a directory is in.
-func FromGit(ctx context.Context, disk fs.FS, dir string, of Revisions) (*Change, error) {
+// FromGit has git compare two versions of the repository that a directory is in. The texts of files that
+// are not saved yet, by their path, stand for those on disk.
+func FromGit(ctx context.Context, disk fs.FS, dir string, of Revisions, unsaved map[string]string) (*Change, error) {
 	r, err := git.Open(ctx, dir)
 	if err != nil {
 		return nil, err
+	}
+	if len(unsaved) > 0 {
+		texts := overlay{}
+		for path, text := range unsaved {
+			texts[path] = &text
+		}
+		disk = layered{disk, texts}
 	}
 	c := over(disk)
 	head, err := r.Commit(ctx, cmp.Or(of.Head, here))
@@ -165,8 +173,34 @@ func FromGit(ctx context.Context, disk fs.FS, dir string, of Revisions) (*Change
 	if err != nil {
 		return nil, err
 	}
+	if err := c.edited(found, unsaved); err != nil {
+		return nil, err
+	}
 	c.sort()
 	return c, nil
+}
+
+// edited adds the texts that are not saved of files that are on disk as they were.
+func (c *Change) edited(found []git.Difference, unsaved map[string]string) error {
+	saved, layers := c.disk.(layered)
+	if !layers {
+		return nil
+	}
+	for path, text := range unsaved {
+		if slices.ContainsFunc(found, func(d git.Difference) bool { return d.Path == path }) {
+			continue
+		}
+		src, err := hostfs.ReadString(saved.disk, path)
+		if errors.Is(err, fs.ErrNotExist) {
+			c.add(path, nil, &plugins.Source{Path: path, Src: text})
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("reading %s: %w", path, err)
+		}
+		c.add(path, &plugins.Source{Path: path, Src: src}, &plugins.Source{Path: path, Src: text})
+	}
+	return nil
 }
 
 // checkout lays a commit over the files on disk.
@@ -242,4 +276,20 @@ func (c *Change) read(ctx context.Context, r git.Repository, found []git.Differe
 		take(d, before, after)
 	}
 	return nil
+}
+
+// Below tells which paths are, or are below, some files and directories, which are relative to a directory.
+func Below(dir string, given []string) func(path string) bool {
+	in := make([]string, len(given))
+	for i, path := range given {
+		if in[i] = filepath.Clean(path); !filepath.IsAbs(path) {
+			in[i] = filepath.Join(dir, path)
+		}
+	}
+	return func(path string) bool {
+		return slices.ContainsFunc(in, func(given string) bool {
+			_, below := hostfs.Within(given, path)
+			return below || given == path
+		})
+	}
 }
