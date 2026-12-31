@@ -10,9 +10,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/stubbedev/phpkit/branches"
-	"github.com/stubbedev/phpkit/compiled"
-	"github.com/stubbedev/phpkit/names"
 	"github.com/stubbedev/phpkit/session"
 
 	"github.com/stubbedev/phpelt/coverage/gate"
@@ -153,7 +150,6 @@ func (a *App) change(ctx context.Context, g *gating, revisions []string) (touche
 }
 
 func (a *App) gate(ctx context.Context, from *report.Reader, g *gating, set touched.Set, rule *gate.PathRule) (*gate.Report, error) {
-	g.options.Proof = true
 	project, err := a.measured(&g.chosen, from.Header())
 	if err != nil {
 		return nil, err
@@ -175,33 +171,19 @@ func (a *App) gate(ctx context.Context, from *report.Reader, g *gating, set touc
 type inspected struct{ *workspace.Opened }
 
 func (p inspected) Read(path string, use func(*gate.Code) error) error {
+	compiles := func(code *gate.Code) error {
+		if err := sound(code.Tree, code.Text); err != nil {
+			return fmt.Errorf("reading %s as PHP %s: %w", path, p.Version, err)
+		}
+		return use(code)
+	}
 	physical := p.Autoload.Physical(path)
-	if _, ours := slices.BinarySearch(p.Files(), physical); !ours {
-		return p.parse(path, use)
+	if _, ours := slices.BinarySearch(p.Files(), physical); ours {
+		return gate.Proven(p.Opened, physical, compiles)
 	}
-	seen, err := p.Inspect(physical)
-	if err != nil {
-		return err
-	}
-	if err := sound(seen.Tree, seen.Src); err != nil {
-		return fmt.Errorf("reading %s as PHP %s: %w", path, p.Version, err)
-	}
-	source := compiled.Source{Tree: seen.Tree, Text: seen.Src, Names: seen.Names, Branches: branches.Find(seen.Tree, seen.Src)}
-	p.Session.Read(func(in session.Declarations) { err = use(gate.Analyzed(source, in, seen.Scan, seen.Result)) })
-	return err
-}
-
-func (p inspected) parse(path string, use func(*gate.Code) error) error {
 	src, err := os.ReadFile(path) //nolint:gosec // The user trusts the report with the files to read.
 	if err != nil {
 		return err
 	}
-	code := string(src)
-	tree, err := sourceCode(p.Version).parse(path, code)
-	if err != nil {
-		return err
-	}
-	source := compiled.Source{Tree: tree, Text: code, Names: names.Resolve(tree, code), Branches: branches.Find(tree, code)}
-	p.Session.Read(func(in session.Declarations) { err = use(gate.Parsed(source, in)) })
-	return err
+	return gate.Untyped(p.Opened, path, string(src), compiles)
 }
