@@ -45,8 +45,8 @@ func WriteAs(path string, mode fs.FileMode, to func(io.Writer) error) error {
 }
 
 func replace(path string, permit func(next *os.File) error, to func(io.Writer) error) (err error) {
-	name := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+strconv.FormatUint(rand.Uint64(), 36)) //nolint:gosec // The name has to be free, not secret.
-	next, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666)                                     //nolint:gosec // The umask decides who reads a new file.
+	name := beside(path)
+	next, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666) //nolint:gosec // The umask decides who reads a new file.
 	if err != nil {
 		return err
 	}
@@ -59,6 +59,11 @@ func replace(path string, permit func(next *os.File) error, to func(io.Writer) e
 		return err
 	}
 	return os.Rename(name, path)
+}
+
+// beside gives a free name for what is to take the place of a path.
+func beside(path string) string {
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+strconv.FormatUint(rand.Uint64(), 36)) //nolint:gosec // The name has to be free, not secret.
 }
 
 // Buffered writes with few calls to the system.
