@@ -10,11 +10,20 @@ import (
 )
 
 type code struct {
-	gone []string
-	now  map[string]Digest
+	gone, runs []string
+	now, was   map[string]Digest
 }
 
 func (c code) Gone(class string) bool { return slices.Contains(c.gone, class) }
+
+func (c code) Runs(class string) bool { return slices.Contains(c.runs, class) }
+
+func (c code) Was(path string, recorded Digest) error {
+	if was, known := c.was[path]; known && was != recorded {
+		return errors.New(path + " was another one")
+	}
+	return nil
+}
 
 func (c code) Digest(path string) (Digest, bool, error) {
 	d, there := c.now[path]

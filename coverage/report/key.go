@@ -217,3 +217,49 @@ func identifier(name string) bool {
 	}
 	return name != ""
 }
+
+// Lines are the first and last line of something without a name, and its rank among those of the
+// same lines.
+type Lines struct{ First, Last, Rank uint32 }
+
+// Named is what tells the functions of a file apart.
+type Named struct {
+	Kind KeyKind
+	// Class is that of a method or a hook, or empty where it is an anonymous one at Made.
+	Class string
+	Made  Lines
+	// Name is that of a function or method, or of the property of a hook.
+	Name string
+	Hook string
+	// At is the place of a closure.
+	At Lines
+}
+
+// KeyOf gives the key that a function has in the report of a file.
+func KeyOf(path string, of Named) (Key, error) {
+	text := ""
+	switch of.Kind {
+	case MainKey:
+		text = mainPrefix + path
+	case FunctionKey:
+		text = escape(of.Name)
+	case MethodKey:
+		text = classText(path, of) + scope + escape(of.Name)
+	case HookKey:
+		text = classText(path, of) + scope + "$" + escape(of.Name) + scope + of.Hook
+	case ClosureKey:
+		text = closurePrefix + placeText(path, of.At)
+	}
+	return parseKey(text)
+}
+
+func classText(path string, of Named) string {
+	if of.Class != "" {
+		return escape(of.Class)
+	}
+	return anonymousPrefix + placeText(path, of.Made)
+}
+
+func placeText(path string, at Lines) string {
+	return path + ":" + Place{start: at.First, end: at.Last, ordinal: at.Rank}.String()
+}

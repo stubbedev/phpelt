@@ -10,15 +10,20 @@ type Project interface {
 	// Gone tells whether nothing of a test class is left but what the partial run ran. It is asked for
 	// the class of everything in the baseline.
 	Gone(class string) bool
+	// Runs tells whether there are tests of a class that is Gone, which the partial run then has to have.
+	Runs(class string) bool
+	// Was checks that a file of the baseline is what the change begins from.
+	Was(path string, recorded Digest) error
 	// Digest gives that of a source as it is now, by its path in the file system, if it is still there.
 	Digest(path string) (d Digest, there bool, err error)
 }
 
 // Stitch lays a run of some tests over the report of a run of all of them, and writes the report
-// that a run of all would give now. It tells how many files changed in between. It is a Refusal where something that did not run again had run a
-// file that changed, or where that ran outside every test, as nobody knows what the others do then.
+// that a run of all would give now. It tells how many files changed in between. It is a
+// Refusal where something that did not run again had run a file that changed, or where that ran outside
+// every test, as nobody knows what the others do then.
 //
-// It does not see which tests a changed declaration reaches that never ran a line of its file.
+// Which tests a changed declaration reaches that never ran a line of its file is for the project to tell.
 func Stitch(out io.Writer, baseline, partial Input, project Project) (changes int, err error) {
 	sources, err := openAll([]Input{baseline, partial})
 	if err != nil {
@@ -43,7 +48,7 @@ func Stitch(out io.Writer, baseline, partial Input, project Project) (changes in
 		}
 		if was != nil && changed {
 			if s, ran := before.stillRan(was, kept); ran {
-				return &Refusal{fmt.Sprintf("%s changed, and %s ran it in %s: what did not run again in %s may do something else now", was.path, s, baseline.Name, partial.Name)}
+				return Refuse("%s changed, and %s ran it in %s: what did not run again in %s may do something else now", was.path, s, baseline.Name, partial.Name)
 			}
 		}
 		if was == nil || changed {
@@ -77,7 +82,11 @@ func (b Base) compareToNow(was, is *File, partial string, project Project) (chan
 	if _, evaluated := EvalHost(either.path); evaluated {
 		return false, nil
 	}
-	now, there, err := project.Digest(b.Disk(either.path))
+	path := b.Disk(either.path)
+	now, there, err := project.Digest(path)
+	if err == nil && was != nil {
+		err = project.Was(path, was.digest)
+	}
 	switch {
 	case err != nil:
 		return false, err
@@ -120,8 +129,18 @@ func stitchTests(baseline, partial *source, project Project) (all Tests, err err
 	for _, s := range partial.reader.header.Tests.Names() {
 		reran[s.Class()] = true
 	}
+	gone := map[string]bool{}
+	for _, s := range before {
+		class := s.Class()
+		if _, asked := gone[class]; asked || class == "" {
+			continue
+		}
+		if gone[class] = project.Gone(class); gone[class] && !reran[class] && project.Runs(class) {
+			return all, Refuse("%s has tests that changed and did not run again in %s", class, partial.name)
+		}
+	}
 	replaced := func(s Subject) bool {
-		return project.Gone(s.Class()) || s.shared() || s.Kind != Test && reran[s.Name]
+		return gone[s.Class()] || s.shared() || s.Kind != Test && reran[s.Name]
 	}
 	baseline.to, partial.to = make([]uint32, 0, len(before)), make([]uint32, 0, len(after))
 	for len(before) > 0 || len(after) > 0 {

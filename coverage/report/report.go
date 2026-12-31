@@ -62,7 +62,7 @@ func parseVersion(schema string) (Version, error) {
 	case !ours || !sound || v < V1:
 		return 0, fmt.Errorf("%q is no version of %s<number>", schema, family)
 	case v > Newest:
-		return 0, &Refusal{fmt.Sprintf("the report is %s, and the newest version that is known here is %s", v, Newest)}
+		return 0, Refuse("the report is %s, and the newest version that is known here is %s", v, Newest)
 	default:
 		return v, nil
 	}
@@ -70,6 +70,9 @@ func parseVersion(schema string) (Version, error) {
 
 // Refusal is why sound reports are not laid together, or why a report is too new to be read.
 type Refusal struct{ why string }
+
+// Refuse gives a refusal with its reason.
+func Refuse(format string, args ...any) *Refusal { return &Refusal{fmt.Sprintf(format, args...)} }
 
 func (r *Refusal) Error() string { return r.why }
 

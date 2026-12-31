@@ -221,15 +221,37 @@ func TestCoverageDoctor(t *testing.T) {
 	check("--report sound.json", 1, "1 test, 3 files\napp/A.php: error: the source changed since the report was written [source-changed]\napp/C.php: error: the source is gone [source-missing]\n", "2 problems\n")
 }
 
+// withTests gives a test class, and PHPUnit to find it by.
+func withTests(class string) map[string]string {
+	return map[string]string{
+		"tests/A.php":                             class,
+		"phpunit.xml":                             `<phpunit><testsuites><testsuite name="all"><directory suffix=".php">tests</directory></testsuite></testsuites></phpunit>`,
+		"vendor/composer/installed.json":          `{"packages": [{"name": "phpunit/phpunit", "version": "12.0.0", "install-path": "../phpunit/phpunit"}]}`,
+		"composer.json":                           `{"require": {"php": "^8.5"}, "autoload": {"psr-4": {"App\\": "app/"}}, "autoload-dev": {"psr-4": {"T\\": "tests/", "PHPUnit\\Framework\\": "vendor/phpunit/phpunit/src/"}}}`,
+		"vendor/phpunit/phpunit/src/TestCase.php": "<?php\nnamespace PHPUnit\\Framework;\nabstract class TestCase {}\n",
+	}
+}
+
 func TestCoverageStitch(t *testing.T) {
 	const (
 		edited = "<?php\nnamespace App;\nclass Shop\n{\n    public function open(): int\n    {\n        return 2;\n    }\n}\n"
 		suite  = `"T\\A::one","T\\B::two","T\\C::three"`
 		setups = `{"bucket":"bootstrap"},{"bucket":"class_setup","class":"T\\B"},{"bucket":"class_setup","class":"T\\C"}`
 	)
+	const (
+		diffOfShop = "diff --git a/app/Foo.php b/app/Foo.php\n--- a/app/Foo.php\n+++ b/app/Foo.php\n@@ -7 +7 @@\n-        return 1;\n+        return 2;\n"
+		testClass  = "<?php\nnamespace T;\nclass A extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testUno(): void {}\n}\n"
+		diffOfTest = "--- a/tests/A.php\n+++ b/tests/A.php\n@@ -5 +5 @@\n-    public function testOne(): void {}\n+    public function testUno(): void {}\n"
+		diffOfDocs = "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-old\n+new\n"
+	)
 	type files map[string][2]string
+	measured := files{"app/Bar.php": {shop, "[1,2]"}, "app/Foo.php": {shop, "[0]"}}
+	again := files{"app/Foo.php": {edited, "[0]"}}
 	for _, tc := range []struct {
 		name string
+		// diff is given on standard input, and added are more files of the project.
+		diff  string
+		added map[string]string
 		// each report has its tests, and of each file the source and the hits of a line.
 		tests, partial string
 		was, is        files
@@ -277,10 +299,61 @@ func TestCoverageStitch(t *testing.T) {
 			name: "a class that has no tests", tests: suite, partial: `"T\\A::one"`, args: `--gone T\a`, exit: 2,
 			err: []string{`the baseline has no tests of the class T\a`},
 		},
+		{
+			name: "a diff", diff: diffOfShop, tests: suite, partial: `"T\\A::one"`, was: measured, is: again,
+			want: suite, wanted: files{"app/Bar.php": {shop, "[1,2]"}, "app/Foo.php": {edited, "[0]"}},
+		},
+		{
+			name: "a diff from other code", diff: diffOfShop, tests: suite, partial: `"T\\A::one"`, exit: 2, is: again,
+			was: files{"app/Foo.php": {fixed, "[0]"}}, err: []string{"the baseline is not of what the diff begins from", "app/Foo.php"},
+		},
+		{
+			name: "a diff without all that changed", diff: diffOfShop, tests: suite, partial: `"T\\A::one"`, exit: 2, is: again,
+			was: files{"app/Bar.php": {fixed, "[1]"}, "app/Foo.php": {shop, "[0]"}}, err: []string{"the baseline is not of what the diff begins from", "app/Bar.php"},
+		},
+		{
+			name: "a diff of another signature", diff: strings.NewReplacer("@@ -7 +7 @@", "@@ -5 +5 @@", "-        return 1;", "-    public function open()", "+        return 2;", "+    public function open(): int").Replace(diffOfShop),
+			tests: suite, partial: `"T\\A::one"`, was: files{"app/Foo.php": {strings.Replace(edited, "(): int", "()", 1), "[0]"}}, is: again, exit: 1, err: []string{`app/Foo.php: the signature of App\Shop::open changed, so nothing but a run of every test`},
+		},
+		{
+			name: "a diff of what no test loaded", diff: "--- a/app/Bar.php\n+++ b/app/Bar.php\n@@ -5 +5 @@\n-    public function open()\n+    public function open(): int\n", tests: suite, partial: `"T\\A::one"`, was: files{}, is: files{},
+			want: suite, wanted: files{},
+		},
+		{
+			name: "a diff of no PHP", diff: diffOfShop + diffOfDocs, added: map[string]string{"README.md": "new\n"}, tests: suite, partial: `"T\\A::one"`, was: measured, is: again,
+			exit: 1, err: []string{"README.md: it changed and is not measured"},
+		},
+		{
+			name: "a diff of no PHP that is ignored", args: "--ignore README.md", diff: diffOfShop + diffOfDocs, added: map[string]string{"README.md": "new\n"}, tests: suite, partial: `"T\\A::one"`, was: measured, is: again,
+			want: suite, wanted: files{"app/Bar.php": {shop, "[1,2]"}, "app/Foo.php": {edited, "[0]"}},
+		},
+		{
+			name: "a diff of tests", diff: diffOfShop + diffOfTest, added: withTests(testClass), tests: suite, partial: `"T\\A::testUno"`, was: measured, is: again,
+			want: `"T\\A::testUno","T\\B::two","T\\C::three"`, wanted: files{"app/Bar.php": {shop, "[1,2]"}, "app/Foo.php": {edited, "[0]"}},
+		},
+		{
+			name: "a diff of tests that did not run again", diff: diffOfTest, added: withTests(testClass), tests: suite, partial: `"T\\B::two"`, was: files{}, is: files{},
+			exit: 1, err: []string{`T\A has tests that changed and did not run again in partial.json`},
+		},
+		{
+			name: "a diff of a helper of the tests", diff: strings.ReplaceAll(diffOfTest, "A.php", "Helper.php"), added: map[string]string{"tests/Helper.php": strings.Replace(testClass, "class A", "class Helper", 1)}, tests: suite, partial: `"T\\A::one"`, was: files{}, is: files{},
+			exit: 1, err: []string{`tests/Helper.php: it changed and has T\Helper, of which the baseline has no test`},
+		},
+		{
+			name: "a diff of functions for the tests", diff: "--- a/tests/f.php\n+++ b/tests/f.php\n@@ -2 +2 @@\n-function f() { return 1; }\n+function f() { return 2; }\n", added: map[string]string{"tests/f.php": "<?php\nfunction f() { return 2; }\n"}, tests: suite, partial: `"T\\A::one"`, was: files{}, is: files{},
+			exit: 1, err: []string{"tests/f.php: it changed and has functions besides its tests"},
+		},
+		{name: "a path for nothing", args: "--ignore docs", exit: 2, err: []string{"--ignore is for a --diff"}},
+		{name: "a class and a diff", args: `--gone T\A`, diff: diffOfShop, exit: 2, err: []string{"[diff gone]"}},
 		{name: "no partial run", args: "--partial=nope.json", exit: 2, err: []string{"nope.json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := project(t, map[string]string{"app/Foo.php": edited, "app/Bar.php": shop, "lib/Foo.php": shop})
+			sources := map[string]string{"app/Foo.php": edited, "app/Bar.php": shop, "lib/Foo.php": shop}
+			maps.Copy(sources, tc.added)
+			if tc.diff != "" {
+				tc.args += " --diff -"
+			}
+			dir := project(t, sources)
 			document := func(tests string, of files) string {
 				var entries []string
 				for _, path := range slices.Sorted(maps.Keys(of)) {
@@ -295,7 +368,7 @@ func TestCoverageStitch(t *testing.T) {
 				}
 			}
 			args := append([]string{"coverage", "stitch", "--baseline", "baseline.json", "--partial", "partial.json", "-o", "out.json"}, strings.Fields(tc.args)...)
-			exit, _, told := run(dir, "", false, args...)
+			exit, _, told := run(dir, tc.diff, false, args...)
 			if exit != tc.exit {
 				t.Errorf("exit %d: %s", exit, told)
 			}

@@ -30,14 +30,16 @@ type sink struct{ *bytes.Buffer }
 
 func (sink) Close() error { return nil }
 
-// project writes files into a directory of their own.
+// project writes files into a directory of their own, with a composer.json unless they have one.
 func project(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	files["composer.json"] = manifest
+	if _, given := files["composer.json"]; !given {
+		files["composer.json"] = manifest
+	}
 	for name, src := range files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

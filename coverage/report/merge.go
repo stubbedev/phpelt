@@ -64,7 +64,7 @@ func openAll(inputs []Input) ([]*source, error) {
 	for _, other := range all[1:] {
 		for _, field := range fields {
 			if left, right := field.show(&first.reader.header), field.show(&other.reader.header); left != right {
-				return nil, &Refusal{fmt.Sprintf("the reports do not fit together: %s is %s in %s, and %s in %s", field.name, left, first.name, right, other.name)}
+				return nil, Refuse("the reports do not fit together: %s is %s in %s, and %s in %s", field.name, left, first.name, right, other.name)
 			}
 		}
 	}
@@ -201,7 +201,7 @@ func Merge(out io.Writer, inputs ...Input) error {
 }
 
 func (c *clash) refusal(path, first, second string) error {
-	return &Refusal{fmt.Sprintf("the reports do not fit together: %s of %s is %s in %s, and %s in %s", c.at, path, c.left, first, c.right, second)}
+	return Refuse("the reports do not fit together: %s of %s is %s in %s, and %s in %s", c.at, path, c.left, first, c.right, second)
 }
 
 // mergeTests gives the table with the tests of all, and tells each source where its own went.
