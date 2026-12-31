@@ -61,3 +61,18 @@ func TestGraphOfRevisions(t *testing.T) {
 		t.Errorf("exit %d: %s", exit, told)
 	}
 }
+
+func TestGraphOfWhatNoTestLoaded(t *testing.T) {
+	dir := repository(t, "plain")
+	ran := plainRan()
+	delete(ran, "src/Cart.php")
+	path := reportFor(t, dir, "src", plainTests, ran)
+	apply(t, dir, edit{path: "src/Vat.php", from: "* self::PERCENT", to: "* 2 * self::PERCENT"})
+	for _, format := range []string{"markdown", "json"} {
+		exit, out, told := run(dir, "", false, "graph", "--report", path, "--format", format)
+		if exit != 0 || told != "" {
+			t.Fatalf("exit %d: %s", exit, told)
+		}
+		golden(t, "graph-unloaded-"+format, strings.ReplaceAll(out, strings.TrimSpace(git(t, dir, "rev-parse", "HEAD")), "BASE"))
+	}
+}

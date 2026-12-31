@@ -164,13 +164,20 @@ func (a *App) impact(ctx context.Context, of *chosen, changed *changed, path str
 }
 
 // baseline reads a report of the code before a change.
-func (a *App) baseline(path string, s *sides) (*impact.Baseline, error) {
+func (a *App) baseline(path string, s *sides) (baseline *impact.Baseline, err error) {
+	err = a.opened(path, func(from io.Reader) error {
+		baseline, err = impact.Read(from, s.dir, s.Change)
+		return err
+	})
+	return baseline, err
+}
+
+func (a *App) opened(path string, use func(from io.Reader) error) error {
 	from, err := os.Open(a.absolute(path))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	baseline, err := impact.Read(from, s.dir, s.Change)
-	return baseline, errors.Join(err, from.Close())
+	return errors.Join(use(from), from.Close())
 }
 
 func (a *App) impactText(out io.Writer, s *impact.Selection) {

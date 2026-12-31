@@ -25,7 +25,7 @@ type Node struct {
 	Entries []Outer `json:"entries,omitzero"`
 	// Reach is how much leads to a member that changed.
 	Reach *Reach `json:"reach,omitzero"`
-	// Ran is what the tests ran of a member that changed, where there is a report.
+	// Ran is what the tests ran of a member before the change, where a report has it.
 	Ran *Ran `json:"ran,omitzero"`
 
 	was, is session.Code
@@ -46,9 +46,12 @@ func (r Reach) Compare(other Reach) int {
 
 // Ran is what the tests ran of a member before the change.
 type Ran struct {
-	Covered int      `json:"covered"`
-	Total   int      `json:"total"`
-	Tests   []string `json:"tests"`
+	// Unloaded tells that no test loaded the file, though the run measures it. How many lines there
+	// are is not known then.
+	Unloaded bool     `json:"unloaded,omitzero"`
+	Covered  int      `json:"covered"`
+	Total    int      `json:"total"`
+	Tests    []string `json:"tests"`
 }
 
 // Turn is what a change does to a use.
@@ -111,7 +114,7 @@ type Risks struct {
 	Broken []Outer `json:"broken"`
 	// Open are uses after the change that may be of a member that changed.
 	Open []Open `json:"open"`
-	// Untested are members that changed and that no test of the report ran. It is null without one.
+	// Untested are members that changed, or that lead to these, and that no test of the report ran. It is null without one.
 	Untested []Code `json:"untested"`
 }
 
@@ -119,7 +122,7 @@ type Risks struct {
 type Tested func(path string, first, last int) (Ran, bool)
 
 // Draw finds what leads to the members that a change is of, on both sides of it.
-func Draw(ctx context.Context, before, after *workspace.Opened, of *change.Change, depth int, tested Tested) (*Graph, error) {
+func Draw(ctx context.Context, before, after *workspace.Opened, of *change.Change, depth int) (*Graph, error) {
 	found, err := changes.Of(of.Files, after.Templates(), after.Version)
 	if err != nil {
 		return nil, err
@@ -155,7 +158,7 @@ func Draw(ctx context.Context, before, after *workspace.Opened, of *change.Chang
 	if err := d.broken(ctx); err != nil {
 		return nil, err
 	}
-	d.finish(tested)
+	d.finish()
 	return d.Graph, nil
 }
 
@@ -361,7 +364,7 @@ func (d *drawing) broken(ctx context.Context) error {
 
 // finish tells what the change does to each use, what leads to each member that changed, and what of that
 // deserves to be looked at.
-func (d *drawing) finish(tested Tested) {
+func (d *drawing) finish() {
 	how := make(map[Code]How, len(d.Nodes))
 	for _, n := range d.Nodes {
 		how[n.Code] = n.How
@@ -392,9 +395,6 @@ func (d *drawing) finish(tested Tested) {
 		}
 	}
 	slices.SortFunc(d.Nodes, func(x, y Node) int { return cmp.Or(cmp.Compare(x.Depth, y.Depth), x.compare(y.Code)) })
-	if tested != nil {
-		r.Untested = []Code{}
-	}
 	from := map[Code][]Edge{}
 	for _, e := range d.Edges {
 		from[e.To] = append(from[e.To], e)
@@ -405,20 +405,46 @@ func (d *drawing) finish(tested Tested) {
 	}
 	for i := range d.Nodes {
 		n := &d.Nodes[i]
-		if n.How == Unchanged {
-			continue
-		}
-		n.Reach = reachOf(n.Code, from, entered)
-		if tested == nil || n.Before == nil {
-			continue
-		}
-		if ran, has := tested(n.Before.Path, n.Before.First, n.Before.Last); has && ran.Total > 0 {
-			n.Ran = &ran
-			if len(ran.Tests) == 0 {
-				r.Untested = append(r.Untested, n.Code)
-			}
+		if n.How != Unchanged {
+			n.Reach = reachOf(n.Code, from, entered)
 		}
 	}
+}
+
+// Former gives the files that the members were in before the change, by their paths below the project.
+func (g *Graph) Former() map[string]bool {
+	files := map[string]bool{}
+	for _, n := range g.Nodes {
+		if n.Before != nil {
+			files[n.Before.Path] = true
+		}
+	}
+	return files
+}
+
+// Test adds what the tests ran of each member.
+func (g *Graph) Test(tested Tested) {
+	g.Risks.Untested = []Code{}
+	for i := range g.Nodes {
+		n := &g.Nodes[i]
+		if n.Before == nil {
+			continue
+		}
+		ran, has := tested(n.Before.Path, n.Before.First, n.Before.Last)
+		if !has || ran.Total == 0 && (!ran.Unloaded || !n.runs()) {
+			continue
+		}
+		n.Ran = &ran
+		if len(ran.Tests) == 0 {
+			g.Risks.Untested = append(g.Risks.Untested, n.Code)
+		}
+	}
+}
+
+// runs tells whether a member is code to run, and no declaration of something.
+func (n *Node) runs() bool {
+	kind := cmp.Or(n.was, n.is).Symbol.Kind
+	return kind == session.SymbolMethod || kind == session.SymbolFunction
 }
 
 func turnOf(e Edge, around How) Turn {

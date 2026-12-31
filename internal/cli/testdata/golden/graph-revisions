@@ -31,9 +31,9 @@
 
 ### Code that leads to it (5)
 
-- `method Shop\Cart::total` [`src/Cart.php:19-24`](https://example.com/HEAD/src/Cart.php#L19-L24), depth 1, possible
+- `method Shop\Cart::total` [`src/Cart.php:19-24`](https://example.com/HEAD/src/Cart.php#L19-L24), depth 1, possible, of which 3 tests ran 2 of 2 lines
 - `method Shop\Tests\FreeTest::testIsNothing` [`tests/FreeTest.php:10-13`](https://example.com/HEAD/tests/FreeTest.php#L10-L13), depth 1, certain
 - `file tests/FreeTest.php` [`tests/FreeTest.php:1-15`](https://example.com/HEAD/tests/FreeTest.php#L1-L15), depth 1, certain
-- `method Shop\Printer::receipt` [`src/Printer.php:7-10`](https://example.com/HEAD/src/Printer.php#L7-L10), depth 2, possible
+- `method Shop\Printer::receipt` [`src/Printer.php:7-10`](https://example.com/HEAD/src/Printer.php#L7-L10), depth 2, possible, of which 1 test ran 1 of 1 line
 - `method Shop\Tests\CartTest::testAddsVat` [`tests/CartTest.php:14-19`](https://example.com/HEAD/tests/CartTest.php#L14-L19), depth 2, possible
 

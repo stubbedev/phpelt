@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -125,16 +126,23 @@ func (v *view) usesOfChange(ctx context.Context, of reviewed) (*review.Uses, err
 }
 
 // baseline reads the report that a command names, below the project.
-func (v *view) baseline(path string, of *change.Change) (*impact.Baseline, error) {
+func (v *view) baseline(path string, of *change.Change) (baseline *impact.Baseline, err error) {
+	err = v.report(path, func(from io.Reader) error {
+		baseline, err = impact.Read(from, v.Root.Dir, of)
+		return err
+	})
+	return baseline, err
+}
+
+func (v *view) report(path string, use func(from io.Reader) error) error {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(v.Root.Dir, path)
 	}
 	from, err := os.Open(path) //nolint:gosec // The client names a report of its project.
 	if err != nil {
-		return nil, err
+		return err
 	}
-	read, err := impact.Read(from, v.Root.Dir, of)
-	return read, errors.Join(err, from.Close())
+	return errors.Join(use(from), from.Close())
 }
 
 // drawChange gives what changed with what leads to it, before and after.
@@ -147,20 +155,20 @@ func drawChange(ctx context.Context, c *call, given []protocol.LSPAny) (any, err
 	if err != nil {
 		return nil, err
 	}
-	var tested review.Tested
-	if of.Report != "" {
-		read, err := v.baseline(of.Report, differs)
-		if err != nil {
-			return nil, err
-		}
-		tested = read.Tested(v.Root.Dir)
-	}
 	before, err := open()
 	if err != nil {
 		return nil, err
 	}
-	found, err := review.Draw(ctx, before, v.Opened, differs, int(of.Depth), tested)
-	return found, errors.Join(err, v.stable())
+	found, err := review.Draw(ctx, before, v.Opened, differs, int(of.Depth))
+	if err := errors.Join(err, v.stable()); err != nil {
+		return nil, err
+	}
+	if of.Report != "" {
+		if err := v.report(of.Report, func(from io.Reader) error { return impact.Test(found, from, v.Root.Dir, differs) }); err != nil {
+			return nil, err
+		}
+	}
+	return found, nil
 }
 
 // selection is that of the tests, with the filter that runs them where there is one.

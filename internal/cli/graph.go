@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/stubbedev/phpelt/coverage/impact"
 	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/internal/markdown"
 	"github.com/stubbedev/phpelt/review"
@@ -47,14 +48,6 @@ changed them, routes to what is gone, and what no test ran.
 			if err != nil {
 				return err
 			}
-			var tested review.Tested
-			if path != "" {
-				baseline, err := a.baseline(path, s)
-				if err != nil {
-					return err
-				}
-				tested = baseline.Tested(s.dir)
-			}
 			before, err := s.Before()
 			if err != nil {
 				return err
@@ -63,9 +56,14 @@ changed them, routes to what is gone, and what no test ran.
 			if err != nil {
 				return err
 			}
-			found, err := review.Draw(cmd.Context(), before, after, s.Change, int(depth), tested)
+			found, err := review.Draw(cmd.Context(), before, after, s.Change, int(depth))
 			if err != nil {
 				return err
+			}
+			if path != "" {
+				if err := a.opened(path, func(from io.Reader) error { return impact.Test(found, from, s.dir, s.Change) }); err != nil {
+					return err
+				}
 			}
 			return files.Buffered(a.Stdout, func(out io.Writer) error {
 				if format == formatJSON {
@@ -141,11 +139,22 @@ func (d drawn) markdown(out io.Writer) {
 	var users []string
 	for _, n := range d.Nodes {
 		if n.How == review.Unchanged {
-			users = append(users, fmt.Sprintf("%s %s, depth %d, %s", markdown.Code(n.String()), d.where(n), n.Depth, n.Certainty))
+			user := fmt.Sprintf("%s %s, depth %d, %s", markdown.Code(n.String()), d.where(n), n.Depth, n.Certainty)
+			if n.Ran != nil {
+				user += ", " + tested(*n.Ran)
+			}
+			users = append(users, user)
 		}
 	}
 	doc.List("Code that leads to it", users)
 	doc.List("Changed, and not known what that does", unknownItems(d.Unknown))
+}
+
+func tested(of review.Ran) string {
+	if of.Unloaded {
+		return "which no test loaded"
+	}
+	return fmt.Sprintf("of which %s ran %d of %s", counted(len(of.Tests), "test"), of.Covered, counted(of.Total, "line"))
 }
 
 func ran(way review.Way) string {
@@ -210,7 +219,11 @@ func (d drawn) members(doc markdown.Document) {
 		row := []string{markdown.Code(n.String()), n.How.String(), d.where(n), strconv.Itoa(n.Reach.Users), strconv.Itoa(n.Reach.Certain), strconv.Itoa(n.Reach.Entries)}
 		if d.Risks.Untested != nil {
 			covered, tests := "", ""
-			if n.Ran != nil {
+			switch {
+			case n.Ran == nil:
+			case n.Ran.Unloaded:
+				covered, tests = "never loaded", "0"
+			default:
 				covered, tests = fmt.Sprintf("%d of %d", n.Ran.Covered, n.Ran.Total), strconv.Itoa(len(n.Ran.Tests))
 			}
 			row = append(row, covered, tests)

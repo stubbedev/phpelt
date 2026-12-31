@@ -27,7 +27,7 @@ type Baseline struct {
 	files    map[string]*ran
 }
 
-// ran is what ran in a file. The functions and lines are only kept of files that changed.
+// ran is what ran in a file. The functions and lines are only kept of the files that they are asked of.
 type ran struct {
 	digest report.Digest
 	by     report.Hits
@@ -38,6 +38,25 @@ type ran struct {
 // Read reads a report, and checks that it is of the code before a change to a project.
 // It is Stale where that is not so.
 func Read(from io.Reader, project string, of *change.Change) (*Baseline, error) {
+	return read(from, project, of, nil)
+}
+
+// Test reads a report as Read does, and adds what it says to what a change reaches.
+func Test(graph *review.Graph, from io.Reader, project string, of *change.Change) error {
+	files := map[string]bool{}
+	for path := range graph.Former() {
+		files[filepath.Join(project, filepath.FromSlash(path))] = true
+	}
+	baseline, err := read(from, project, of, files)
+	if err != nil {
+		return err
+	}
+	graph.Test(baseline.tested(project))
+	return nil
+}
+
+// read keeps the lines and functions of the files that changed, and of those that are asked for.
+func read(from io.Reader, project string, of *change.Change, asked map[string]bool) (*Baseline, error) {
 	r, err := report.Open(from)
 	if err != nil {
 		return nil, err
@@ -52,27 +71,27 @@ func Read(from io.Reader, project string, of *change.Change) (*Baseline, error) 
 			before[f.After.Path] = nil
 		}
 	}
-	type read struct {
+	type entry struct {
 		path string
 		ran  ran
 		eval bool
 	}
 	var stale Stale
-	err = report.Each(r, func(f *report.File, into *read) error {
+	err = report.Each(r, func(f *report.File, into *entry) error {
 		path := f.Path()
 		host, eval := report.EvalHost(path)
 		if eval {
 			path = host
 		}
-		*into = read{path: b.disk(path, project), eval: eval, ran: ran{digest: f.Digest()}}
+		*into = entry{path: b.disk(path, project), eval: eval, ran: ran{digest: f.Digest()}}
 		for hits := range f.Ran() {
 			into.ran.by = united(into.ran.by, hits)
 		}
-		if _, changed := before[into.path]; changed && !eval {
+		if _, changed := before[into.path]; (changed || asked[into.path]) && !eval {
 			into.ran.keep(f)
 		}
 		return nil
-	}, func(f *read) error {
+	}, func(f *entry) error {
 		if f.eval {
 			b.evaluated(f.path, f.ran.by)
 			return nil
@@ -248,15 +267,18 @@ func (r *ran) between(first, last uint32) (by report.Hits, lines, outcomes Count
 	return by, lines, outcomes
 }
 
-// Tested tells what the tests ran of the files that changed, by the paths of the project and their lines before that.
-func (b *Baseline) Tested(project string) review.Tested {
+// tested tells what the tests ran, by the paths of the project and the lines before the change.
+func (b *Baseline) tested(project string) review.Tested {
 	return func(path string, first, last int) (review.Ran, bool) {
-		known := b.files[filepath.Join(project, filepath.FromSlash(path))]
+		path = filepath.Join(project, filepath.FromSlash(path))
+		ran := review.Ran{Tests: []string{}}
+		known := b.files[path]
 		if known == nil {
-			return review.Ran{}, false
+			ran.Unloaded = b.measures(path, project)
+			return ran, ran.Unloaded
 		}
 		by, lines, _ := known.between(uint32(first), uint32(last))
-		ran := review.Ran{Covered: lines.Covered, Total: lines.Total, Tests: []string{}}
+		ran.Covered, ran.Total = lines.Covered, lines.Total
 		for _, hit := range by {
 			ran.Tests = append(ran.Tests, b.tests.At(hit).String())
 		}
