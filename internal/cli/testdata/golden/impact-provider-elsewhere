@@ -1,0 +1,5 @@
+tests/Prices.php [changed]: the report does not have it, 2 tests can lead to it
+run:
+  Shop\Tests\CartTest::testAddsVat
+  Shop\Tests\PrinterTest::testReceipt
+run 2 tests and all tests of 0 test cases

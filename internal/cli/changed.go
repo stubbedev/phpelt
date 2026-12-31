@@ -117,16 +117,23 @@ func (a *App) input(path string) ([]byte, error) {
 
 // inProject gives a filter for paths below the project by the files and directories that a flag names.
 func (a *App) inProject(dir string, paths []string) (func(path string) bool, error) {
-	in, err := a.scope(paths)
+	in, err := a.real(paths)
+	return func(path string) bool { return in.has(filepath.Join(dir, filepath.FromSlash(path))) }, err
+}
+
+// real gives the paths of files that may be gone by now, below the directory as git and a project name it.
+func (a *App) real(paths []string) (scope, error) {
+	dir, err := filepath.EvalSymlinks(a.Dir)
 	if err != nil {
 		return nil, err
 	}
-	for i := range in {
-		if in[i], err = filepath.EvalSymlinks(in[i]); err != nil {
-			return nil, err
+	in := make(scope, len(paths))
+	for i, path := range paths {
+		if in[i] = filepath.Clean(path); !filepath.IsAbs(path) {
+			in[i] = filepath.Join(dir, path)
 		}
 	}
-	return func(path string) bool { return in.has(filepath.Join(dir, filepath.FromSlash(path))) }, nil
+	return in, nil
 }
 
 // known gives an error for a format that a command does not have.

@@ -337,7 +337,7 @@ func (o *Opened) ReadFile(path string) (string, error) {
 	if src, err := o.Source(path); err == nil {
 		return src, nil
 	}
-	return hostfs.ReadString(hostfs.OS(), path)
+	return hostfs.ReadString(o.Root.Host.FS, path)
 }
 
 // Under tells whether a path is a directory or below it.

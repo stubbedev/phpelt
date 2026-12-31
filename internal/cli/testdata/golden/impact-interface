@@ -1,0 +1,2 @@
+src/Rate.php [changed]: every test, as the signature of the method Shop\Rate::of changed, and no report tells which tests see that
+run every test

@@ -1,0 +1,7 @@
+src/Fresh.php [added]: new, 2 tests can lead to it
+tests/FreshTest.php [added]: has tests
+run all tests of:
+  Shop\Tests\FreshTest
+run:
+  Shop\Tests\PrinterTest::testReceipt
+run 1 test and all tests of 1 test case

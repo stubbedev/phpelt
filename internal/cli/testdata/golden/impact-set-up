@@ -1,0 +1,6 @@
+tests/ShopTestCase.php [changed]: the report does not have it, 3 tests can lead to it
+run:
+  Shop\Tests\CartTest::testAddsVat
+  Shop\Tests\CartTest::testStartsEmpty
+  Shop\Tests\PrinterTest::testReceipt
+run 3 tests and all tests of 0 test cases

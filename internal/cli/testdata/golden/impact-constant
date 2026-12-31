@@ -1,0 +1,2 @@
+src/Vat.php [changed]: every test, as the signature of the class constant Shop\Vat::PERCENT changed, and no report tells which tests see that
+run every test

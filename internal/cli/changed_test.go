@@ -112,6 +112,7 @@ func TestUses(t *testing.T) {
 		{"symfony-route", "symfony", []edit{{path: "src/Controller/PostController.php", from: "$this->bus->dispatch(new SendInvoice($id));", to: "$this->bus->dispatch(new SendInvoice(1));"}}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			dir := repository(t, c.project)
 			apply(t, dir, c.edits...)
 			exit, out, told := run(dir, "", false, append([]string{"uses"}, c.args...)...)

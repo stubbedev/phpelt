@@ -1,0 +1,3 @@
+src/Printer.php [removed]: gone, so what ran it and what names it, 1 test
+src/Prints.php [added]: every test, as nothing is seen to use it, so it may be found by its place or by what it is
+run every test

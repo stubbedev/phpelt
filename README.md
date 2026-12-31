@@ -21,6 +21,7 @@ go install github.com/stubbedev/phpelt@latest
 | `phpelt coverage gate <revision>` | tell what a change leaves untested, as `text`, `json` or `markdown` |
 | `phpelt coverage merge <report>...` | make one report of the parts of a parallel run |
 | `phpelt coverage stitch` | lay a run of some tests over the report of all of them |
+| `phpelt coverage impact` | select the tests that a change can reach, as `text`, `json` or `filter` |
 | `phpelt coverage convert <report>` | write a report as `clover`, `cobertura`, `html`, `lcov` or a `.cov` of php-code-coverage |
 | `phpelt coverage doctor` | tell whether PHP can write reports, or with `--report` whether one is sound |
 | `phpelt lsp` | run the language server |
@@ -32,7 +33,7 @@ Without a path a command takes the whole project, which begins at the closest
 | Exit code | |
 |---|---|
 | 0 | all is well |
-| 1 | something was found, `--check` has something to change, or reports do not fit together |
+| 1 | something was found, `--check` has something to change, reports do not fit together, or `coverage impact` selects every test |
 | 2 | the command could not do its work |
 | 3 | `coverage run` ran nothing, as PHP cannot measure, or `coverage gate` found nothing but cannot tell of all that changed |
 
@@ -122,7 +123,36 @@ The report has to be of the files as they are. Templates are in no report, as PH
 what they are compiled to: the gate checks what renders a changed one, and says that it
 cannot tell of the template.
 
-### Run only some tests
+### Run only the tests that a change reaches
+
+```sh
+phpelt coverage run -o build/coverage.json -- vendor/bin/phpunit     # on main, once
+tests=$(phpelt coverage impact --report build/coverage.json --base main -f filter) || tests=/./
+[ -z "$tests" ] || vendor/bin/phpunit --filter "$tests"              # Pest and paratest too
+```
+
+The change is that of `phpelt uses`. The report has to be of the code before it, which is
+checked file by file. A test is left out only where the report and the code show that the
+change does not reach it.
+
+| Changed | Tests that run |
+|---|---|
+| only what functions do | those that ran them, and those that lead to them in the code |
+| only comments, but those that PHP or a tool reads | none |
+| anything else in a measured file: a signature, constant, property, new or removed member | every one |
+| a file that is gone or has another name | those that ran it, and those that lead to what names it |
+| tests, their data or set-up | the whole test cases, also those that inherit it |
+| helpers and base classes that are not measured, and templates | those that lead to them, or every one if none is seen to |
+| a new file | those that lead to it, or every one if nothing is seen to use it |
+| a measured file that no test loaded | none, or for its declarations those that lead to it |
+| any other file, as configuration, `composer.json`, `.env` or images | every one, unless `--ignore` names it |
+
+Code that ran before the first test or between two selects every test, and what a data provider
+or the set-up of a class ran selects that class. A test that the report does not have, as it is new or was
+skipped, always runs, and so does one that ran nothing that is measured. Without `--report`
+the change is listed with what uses it, and every test is selected. `--whole-files` selects
+what `coverage stitch` needs. A test that reads the source of other code as text, or depends on
+the numbers of its lines, is not seen to depend on it.
 
 ```sh
 git diff main | phpelt coverage stitch --baseline main.json \

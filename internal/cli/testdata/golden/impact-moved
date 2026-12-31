@@ -1,0 +1,8 @@
+src/Free.php [removed]: gone, so what ran it and what names it, 4 tests
+src/Rates.php [added]: new, 0 tests can lead to it
+run:
+  Shop\Tests\CartTest::testAddsVat
+  Shop\Tests\CartTest::testStartsEmpty
+  Shop\Tests\FreeTest::testIsNothing
+  Shop\Tests\PrinterTest::testReceipt
+run 4 tests and all tests of 0 test cases

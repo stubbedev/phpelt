@@ -1,0 +1,6 @@
+tests/FreeTest.php [changed]: has tests
+run all tests of:
+  Shop\Tests\FreeTest
+run:
+  Shop\Tests\PrinterTest::testReceipt
+run 1 test and all tests of 1 test case

@@ -1,0 +1,24 @@
+uses of:
+  src/Free.php:7-10 method Shop\Free::of [body changed]
+used by:
+  src/Cart.php:19-24 method Shop\Cart::total [depth 1, possible]
+    line 23: Shop\Free::of, written, possible
+  tests/FreeTest.php:10-13 method Shop\Tests\FreeTest::testIsNothing [depth 1, certain]
+    line 12: Shop\Free::of, written, certain
+  src/Printer.php:7-10 method Shop\Printer::receipt [depth 2, possible]
+    line 9: Shop\Cart::total, written, certain
+  src/Printer.php:12-15 method Shop\Printer::label [depth 2, by name, not followed]
+    line 14: Shop\Cart::total, written, by name
+  tests/CartTest.php:14-19 method Shop\Tests\CartTest::testAddsVat [depth 2, possible]
+    line 18: Shop\Cart::total, written, certain
+  tests/PrinterTest.php:9-12 method Shop\Tests\PrinterTest::testReceipt [depth 3, possible]
+    line 11: Shop\Printer::receipt, written, certain
+run without the code of the project:
+  tests/FreeTest.php:8: Shop\Tests\FreeTest::testIsNothing, test, certain
+  tests/CartTest.php:7: Shop\Tests\CartTest::testAddsVat, test, certain
+  tests/PrinterTest.php:7: Shop\Tests\PrinterTest::testReceipt, test, certain
+may be used by, as it is not known what is used there:
+  src/Printer.php:19 method Shop\Printer::call may use method Shop\Free::of: computed name
+1 member used by 6 others, and 1 use not known, in 10 files
+there is no report that tells what the tests ran
+run every test

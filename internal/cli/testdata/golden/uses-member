@@ -9,6 +9,9 @@ used by:
     line 18: Shop\Cart::total, written, certain
   tests/PrinterTest.php:9-12 method Shop\Tests\PrinterTest::testReceipt [depth 2, certain]
     line 11: Shop\Printer::receipt, written, certain
+run without the code of the project:
+  tests/CartTest.php:7: Shop\Tests\CartTest::testAddsVat, test, certain
+  tests/PrinterTest.php:7: Shop\Tests\PrinterTest::testReceipt, test, certain
 may be used by, as it is not known what is used there:
   src/Printer.php:19 method Shop\Printer::call may use method Shop\Cart::total: computed name
 1 member used by 4 others, and 1 use not known, in 10 files

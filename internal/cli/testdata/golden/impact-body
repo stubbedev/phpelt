@@ -1,0 +1,6 @@
+src/Vat.php [changed]: only what functions do
+  lines 9-12, method Shop\Vat::of: 1 of 1 line and 0 of 0 outcomes ran, by 2 tests
+run:
+  Shop\Tests\CartTest::testAddsVat
+  Shop\Tests\PrinterTest::testReceipt
+run 2 tests and all tests of 0 test cases

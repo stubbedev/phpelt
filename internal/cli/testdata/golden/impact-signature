@@ -1,0 +1,2 @@
+src/Cart.php [changed]: every test, as the signature of the method Shop\Cart::isEmpty changed, and no report tells which tests see that
+run every test

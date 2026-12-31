@@ -1,0 +1,1 @@
+{"packages": [{"name": "phpunit/phpunit", "version": "13.0.0", "install-path": "../phpunit/phpunit", "autoload": {"classmap": ["src/"]}}], "dev": true, "dev-package-names": ["phpunit/phpunit"]}

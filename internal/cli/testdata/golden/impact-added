@@ -1,0 +1,2 @@
+src/Free.php [changed]: every test, as the method Shop\Free::__get is new, and what runs in its place or looks for it is not known
+run every test
