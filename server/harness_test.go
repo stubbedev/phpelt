@@ -92,6 +92,12 @@ func everything() protocol.ClientCapabilities {
 // edit starts an editor in a folder with some files.
 func edit(t *testing.T, can protocol.ClientCapabilities, files map[string]string) *editor {
 	t.Helper()
+	return editOn(t, composer.OSHost(), can, files)
+}
+
+// editOn is edit with a server on another machine.
+func editOn(t *testing.T, host composer.Host, can protocol.ClientCapabilities, files map[string]string) *editor {
+	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +114,7 @@ func edit(t *testing.T, can protocol.ClientCapabilities, files map[string]string
 	})
 	go func() { _ = e.conn.Serve(ctx, e) }()
 	go func() {
-		e.ended <- server.New(jsonrpc.NewStream(b), server.Machine{Host: composer.OSHost(), Cache: cache}, "test").Serve(ctx)
+		e.ended <- server.New(jsonrpc.NewStream(b), server.Machine{Host: host, Cache: cache}, "test").Serve(ctx)
 	}()
 	t.Cleanup(func() {
 		stop()
@@ -141,6 +147,11 @@ func (e *editor) write(name, src string) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		e.t.Fatal(err)
 	}
+}
+
+// touched has the editor tell that a file changed on disk.
+func (e *editor) touched(name string) {
+	say(e, protocol.DidChangeWatchedFilesNotification, protocol.DidChangeWatchedFilesParams{Changes: []protocol.FileEvent{{URI: e.uri(name), Type: protocol.FileChangeTypeChanged}}})
 }
 
 func (e *editor) uri(name string) protocol.DocumentURI {

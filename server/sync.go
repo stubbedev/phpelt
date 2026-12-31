@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/phpkit/hostfs"
 
 	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/internal/panics"
 	"github.com/stubbedev/phpelt/protocol"
 	"github.com/stubbedev/phpelt/workspace"
 )
@@ -145,6 +146,9 @@ func (s *Server) Opening(p *workspace.Project) { s.tokens.begin(s, p) }
 func (s *Server) Opened(p *workspace.Project, now *workspace.Opened, took time.Duration, err error) {
 	s.tokens.end(s, p)
 	if err != nil {
+		if panicked, is := errors.AsType[*panics.Error](err); is {
+			s.panicked(p.Dir, panicked)
+		}
 		s.choose(protocol.MessageTypeError, fmt.Sprintf("%s: %v", name, err), "Try again", func() { s.reopen(p) })
 		return
 	}
@@ -193,7 +197,11 @@ func (s *Server) refreshSoon() {
 	})
 }
 
-func (s *Server) Failed(_ *workspace.Project, err error) {
+func (s *Server) Failed(p *workspace.Project, err error) {
+	if panicked, is := errors.AsType[*panics.Error](err); is {
+		s.panicked(p.Dir, panicked)
+		return
+	}
 	s.log(protocol.MessageTypeError, err.Error())
 }
 

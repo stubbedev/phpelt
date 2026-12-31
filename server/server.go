@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/phpkit/composer"
 
 	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/internal/panics"
 	"github.com/stubbedev/phpelt/jsonrpc"
 	"github.com/stubbedev/phpelt/protocol"
 	"github.com/stubbedev/phpelt/workspace"
@@ -168,7 +169,22 @@ func (s *Server) Notified(_ context.Context, method string, params jsontext.Valu
 }
 
 // aside runs something that ends with the server beside the messages.
-func (s *Server) aside(do func(ctx context.Context)) { s.beside.Go(func() { do(s.ctx) }) }
+func (s *Server) aside(do func(ctx context.Context)) {
+	s.beside.Go(func() {
+		s.kept("beside the messages", func() { do(s.ctx) })
+	})
+}
+
+// kept does something, and logs it where that panics.
+func (s *Server) kept(in string, do func()) {
+	err := panics.Caught(func() error {
+		do()
+		return nil
+	})
+	if panicked, is := errors.AsType[*panics.Error](err); is {
+		s.panicked(in, panicked)
+	}
+}
 
 func notify[P any](s *Server, m protocol.Notification[P], params P) {
 	_ = s.conn.Notify(m.Method(), params)

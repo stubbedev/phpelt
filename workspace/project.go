@@ -23,6 +23,7 @@ import (
 	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/internal/panics"
 )
 
 // ErrClosed is given to who asks a project that is no longer worked in.
@@ -237,7 +238,11 @@ func (p *Project) apply(w work) {
 	if w.reopen {
 		p.hear.Opening(p)
 		began := time.Now()
-		next, err := open(p.host, p.Dir, w.options)
+		var next *Opened
+		err := panics.Caught(func() (err error) {
+			next, err = open(p.host, p.Dir, w.options)
+			return err
+		})
 		p.hear.Opened(p, next, time.Since(began), err)
 		if err == nil {
 			opened, failed = next, nil
@@ -247,8 +252,11 @@ func (p *Project) apply(w work) {
 	}
 	var changed []string
 	if opened != nil {
-		var err error
-		if changed, err = opened.update(w); err != nil {
+		err := panics.Caught(func() (err error) {
+			changed, err = opened.update(w)
+			return err
+		})
+		if err != nil {
 			p.hear.Failed(p, err)
 		}
 	}

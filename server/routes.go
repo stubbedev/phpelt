@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"runtime/debug"
 
 	"github.com/stubbedev/phpkit/session"
 
+	"github.com/stubbedev/phpelt/internal/panics"
 	"github.com/stubbedev/phpelt/jsonrpc"
 	"github.com/stubbedev/phpelt/protocol"
 	"github.com/stubbedev/phpelt/workspace"
@@ -102,14 +102,20 @@ func hears[P any](m protocol.Notification[P], hear func(s *Server, params P) err
 
 // guard keeps what goes wrong with one message from ending the server.
 func guard[R any](s *Server, m protocol.Message, do func() (R, error)) (result R, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			s.log(protocol.MessageTypeError, fmt.Sprintf("%s: %v\n%s", m.Method(), p, debug.Stack()))
-			err = fmt.Errorf("%s: %v", m.Method(), p)
-		}
-	}()
-	result, err = do()
+	err = panics.Caught(func() (err error) {
+		result, err = do()
+		return err
+	})
+	if panicked, is := errors.AsType[*panics.Error](err); is {
+		s.panicked(m.Method(), panicked)
+		return result, failure(protocol.ErrorCodesInternalError, fmt.Sprintf("%s: %v", m.Method(), panicked))
+	}
 	return result, coded(err)
+}
+
+// panicked logs a panic with its stack.
+func (s *Server) panicked(in string, p *panics.Error) {
+	s.log(protocol.MessageTypeError, fmt.Sprintf("%s: %v\n%s", in, p, p.Stack))
 }
 
 // coded gives an error the code that the protocol has for it.
