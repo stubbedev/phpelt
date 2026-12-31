@@ -31,7 +31,7 @@ func (c *Code) selected(of *Wanted) [][]Reason {
 			}
 		}
 		for _, before := range of.Gaps {
-			if unit := c.gap(before); c.declares(unit, before) {
+			if unit := c.gap(before); c.declares(unit, before-1) {
 				add(unit, changed)
 			}
 		}
@@ -53,7 +53,8 @@ func (c *Code) selected(of *Wanted) [][]Reason {
 	return why
 }
 
-// declares tells whether a line of a unit is not only of its attributes.
+// declares tells whether a line of a unit is not only of its attributes. What was taken out before
+// the line on which the declaration starts was above it, as an attribute is.
 func (c *Code) declares(unit int, line uint32) bool {
 	return unit == 0 || line >= c.line(c.called[unit].Declared.Start)
 }

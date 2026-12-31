@@ -93,6 +93,8 @@ func TestCoverageGate(t *testing.T) {
 		{name: "an arrow function", args: "--files app/Doubled.php:9", exit: 1},
 		{name: "conditions in parentheses", args: "--files app/Wrapped.php:7-15"},
 		{name: "only an attribute", args: "--files app/Annotated.php:7"},
+		{name: "an attribute taken out", args: "--diff -", stdin: "diff --git a/app/Annotated.php b/app/Annotated.php\n--- a/app/Annotated.php\n+++ b/app/Annotated.php\n@@ -8,2 +8 @@\n-    #[Taken]\n     #[Response]\n@@ -10 +8,0 @@\n-    #[Out]\n"},
+		{name: "a line below an attribute taken out", args: "--diff -", stdin: "diff --git a/app/Annotated.php b/app/Annotated.php\n--- a/app/Annotated.php\n+++ b/app/Annotated.php\n@@ -10 +9,0 @@\n-    // gone\n", exit: 1},
 		{name: "a line below an attribute", args: "--files app/Annotated.php:9", exit: 1},
 		{name: "ways enough", args: "--files app/Guard.php:7-13 --paths 50", exit: 1},
 		{name: "ways too few", args: "--files app/Guard.php:7-13 --paths 51", exit: 1},
