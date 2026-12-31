@@ -76,6 +76,16 @@ func (p *place) diagnostics() ([]protocol.Diagnostic, error) {
 	return found, nil
 }
 
+// findings gives all that is reported of the file: what is wrong in it, and what no test did.
+func (p *place) findings() ([]protocol.Diagnostic, error) {
+	found, err := p.diagnostics()
+	if err != nil {
+		return nil, err
+	}
+	untested, err := p.untested()
+	return append(found, untested...), err
+}
+
 // related gives the places of what an issue is about.
 func (p *place) related(seen session.Inspection, issue analyzer.Issue) (out []protocol.DiagnosticRelatedInformation) {
 	at := p.places()
@@ -116,16 +126,26 @@ func syntaxError(text document.Text, e ast.Error, severity protocol.DiagnosticSe
 
 func resultID(turn uint64) string { return strconv.FormatUint(turn, 10) }
 
+// resultID numbers what is told of a file. That of an open one changes with the report of the tests as well.
+func (v *view) resultID(path string) string {
+	id := resultID(v.project.Turn(path))
+	if len(v.byPath[path]) > 0 {
+		_, turn := v.covers.last(v.project)
+		id += "-" + resultID(turn)
+	}
+	return id
+}
+
 func diagnose(ctx context.Context, c *call, params protocol.DocumentDiagnosticParams) (protocol.DocumentDiagnosticReport, error) {
 	p, err := c.at(ctx, params.TextDocument.URI)
 	if err != nil {
 		return nil, err
 	}
-	id := resultID(p.project.Turn(p.path))
+	id := p.resultID(p.path)
 	if id == params.PreviousResultID {
 		return &protocol.RelatedUnchangedDocumentDiagnosticReport{ResultID: id}, nil
 	}
-	found, err := p.diagnostics()
+	found, err := p.findings()
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +177,7 @@ func diagnoseWorkspace(ctx context.Context, c *call, params protocol.WorkspaceDi
 			if v.isNotebook(path) {
 				continue
 			}
-			turns[path] = resultID(project.Turn(path))
+			turns[path] = v.resultID(path)
 			changed = changed || before[v.uri(path)] != turns[path]
 		}
 		if !changed {
@@ -166,6 +186,7 @@ func diagnoseWorkspace(ctx context.Context, c *call, params protocol.WorkspaceDi
 			}
 			continue
 		}
+		open := map[string]*protocol.WorkspaceFullDocumentDiagnosticReport{}
 		err = v.Check(ctx, func(path, src string, issues []analyzer.Issue) {
 			if !v.Ours(path) || v.isNotebook(path) {
 				return
@@ -175,11 +196,28 @@ func diagnoseWorkspace(ctx context.Context, c *call, params protocol.WorkspaceDi
 				return
 			}
 			items := reported(document.NewText(src, c.client.encoding), tree, v.Issues(path, issues))
-			report.Items = append(report.Items, &protocol.WorkspaceFullDocumentDiagnosticReport{URI: v.uri(path), Version: v.version(path), ResultID: turns[path], Items: items})
+			one := &protocol.WorkspaceFullDocumentDiagnosticReport{URI: v.uri(path), Version: v.version(path), ResultID: turns[path], Items: items}
+			if len(v.byPath[path]) > 0 {
+				open[path] = one
+				return
+			}
+			report.Items = append(report.Items, one)
 			send(partOfWorkspace)
 		})
 		if err != nil {
 			return report, err
+		}
+		for _, path := range slices.Sorted(maps.Keys(open)) {
+			p, err := v.of(v.byPath[path][0], path)
+			if err != nil {
+				return report, err
+			}
+			untested, err := p.untested()
+			if err != nil {
+				return report, err
+			}
+			open[path].Items = append(open[path].Items, untested...)
+			report.Items = append(report.Items, open[path])
 		}
 	}
 	send(1)
@@ -199,14 +237,16 @@ func (v *view) isNotebook(path string) bool {
 	return len(open) > 0 && open[0].Cell
 }
 
-// reporter sends the reports of open documents to a client that does not ask for them.
+// reporter tells of open documents what the client does not ask for, after each change of them.
 type reporter struct {
+	publish func(s *Server, v *view, d *document.Document, path string)
+	wanted  bool
 	lock    sync.Mutex
 	pending map[*workspace.Project]map[string]bool
 }
 
 func (r *reporter) changed(s *Server, p *workspace.Project, files []string) {
-	if s.client.pulls() || len(files) == 0 {
+	if !r.wanted || len(files) == 0 {
 		return
 	}
 	r.lock.Lock()
@@ -246,18 +286,18 @@ func (r *reporter) run(ctx context.Context, s *Server, p *workspace.Project) {
 		for _, path := range slices.Sorted(maps.Keys(v.byPath)) {
 			for _, d := range v.byPath[path] {
 				if waiting[path] || waiting[d.Path] {
-					r.publish(s, v, d, path)
+					s.kept(path, func() { r.publish(s, v, d, path) })
 				}
 			}
 		}
 	}
 }
 
-func (r *reporter) publish(s *Server, v *view, d *document.Document, path string) {
+func publishReports(s *Server, v *view, d *document.Document, path string) {
 	at, err := v.of(d, path)
 	var found []protocol.Diagnostic
 	if err == nil {
-		found, err = at.diagnostics()
+		found, err = at.findings()
 	}
 	if err != nil {
 		if coded(err) == nil || v.stable() == nil {
@@ -270,7 +310,7 @@ func (r *reporter) publish(s *Server, v *view, d *document.Document, path string
 
 // clear takes the reports of a document away that is closed.
 func (r *reporter) clear(s *Server, uri protocol.DocumentURI) {
-	if !s.client.pulls() {
+	if r.wanted {
 		notify(s, protocol.PublishDiagnosticsNotification, protocol.PublishDiagnosticsParams{URI: uri, Diagnostics: []protocol.Diagnostic{}})
 	}
 }

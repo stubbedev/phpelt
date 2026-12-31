@@ -220,14 +220,36 @@ The client gives them as the section `phpelt`, or as `initializationOptions`.
 | `hints.parameterNames`, `hints.parameterTypes`, `hints.returnTypes` | `true` | what is shown within a line |
 | `onSave.organizeImports` | `false` | sort imports before a file is saved |
 | `hints.variableTypes` | `false` | the types of variables as well |
+| `coverage.report` | `"coverage.json"` | the report to show, below the project, or empty for none |
+| `coverage.diagnostics` | `true` | hints on what no test reached |
 | `telemetry` | `false` | tell the client how long opening a project took |
+
+### Coverage in the editor
+
+The server shows the last report of `phpelt coverage run`, reads it again when it
+changes, and costs nothing where there is none:
+
+- lines that no test ran, and outcomes that none had, as hints;
+- on hover, how many tests ran the line, and which when they are few;
+- above a function, how many tests cover it, which runs them;
+- in the margin, what ran, where the editor can draw it.
+
+What is known moves along with the lines while you type. A function with changed
+lines is said to have changed since the report. A file that was already another when
+the server first saw it has nothing shown but that the report is of another version.
+
+`phpelt.runImpacted` runs the tests that what changed since the report can reach, as
+it is saved. With the extension opcov it brings the report up to date; where only a
+run of every test could do that, it says so and leaves the report as it was.
 
 ### Editor commands
 
 | Command | |
 |---|---|
 | `phpelt.reopen` | read all projects again |
-| `phpelt.runTest` | run a test with Pest or PHPUnit, when its lens is chosen |
+| `phpelt.runTest` | run a test with PHPUnit, Pest, Behat, Codeception or PHPSpec, when its lens is chosen |
+| `phpelt.runCovering` | run the tests that cover a function, when its lens is chosen |
+| `phpelt.runImpacted` | run the tests that what changed since the report or the last commit can reach |
 | `phpelt.showLocations` | show the places of a lens |
 | `phpelt.uses` | give what `phpelt uses` finds, of `names`, of the member at a `position`, or of what changed |
 | `phpelt.graph` | give what `phpelt graph` draws |

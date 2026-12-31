@@ -2,14 +2,14 @@ package server
 
 import (
 	"context"
-	"fmt"
-	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/codex"
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/symbols"
+	"github.com/stubbedev/phpkit/tests"
 
+	"github.com/stubbedev/phpelt/coverage/latest"
 	"github.com/stubbedev/phpelt/protocol"
 )
 
@@ -27,8 +27,6 @@ type lens struct {
 	URI  protocol.DocumentURI `json:"uri"`
 }
 
-const testCase = "PHPUnit\\Framework\\TestCase"
-
 func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]protocol.CodeLens, error) {
 	p, err := c.at(ctx, params.TextDocument.URI)
 	if err != nil {
@@ -37,7 +35,20 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 	if !p.Ours(p.path) {
 		return []protocol.CodeLens{}, nil
 	}
-	found := []protocol.CodeLens{}
+	found, testing, err := p.testLenses()
+	if err != nil {
+		return nil, err
+	}
+	ran, err := p.covered()
+	if err != nil {
+		return nil, err
+	}
+	if ran == nil {
+		ran = new(latest.File)
+	}
+	if ran.Older {
+		found = append(found, protocol.CodeLens{Command: &protocol.Command{Title: "the report of the tests is of another version of this file"}})
+	}
 	add := func(of session.Symbol, span ast.Span, kind lensKind) {
 		if !p.Has(span) {
 			return
@@ -45,6 +56,11 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 		raw, err := protocol.Marshal(lens{asTarget(of, p.path), kind, params.TextDocument.URI})
 		if err == nil {
 			found = append(found, protocol.CodeLens{Range: p.Range(span), Data: raw})
+		}
+	}
+	by := func(at ast.Span, name string) {
+		if one, is := testedLens(p, ran, at, name); is && p.Has(at) {
+			found = append(found, one)
 		}
 	}
 	p.Read(func(in session.Declarations) {
@@ -63,20 +79,16 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 				if open {
 					add(of, at, lensImplementations)
 				}
-				tests := isTest(in, k)
-				if tests {
-					found = append(found, testLens(p, at, k.Name(), ""))
-				}
 				for m := range k.Members(codex.Unnoted{}) {
 					if m.Kind() != symbols.Method || m.Origin() != codex.Declared {
 						continue
 					}
 					at := m.NameSpan()
 					of := session.SymbolOf(k, m)
-					if tests && strings.HasPrefix(m.Name(), "test") {
-						found = append(found, testLens(p, at, k.Name(), m.Name()))
+					if testing[at] {
 						continue
 					}
+					by(at, tests.ID{Class: k.Name(), Name: m.Name()}.Member())
 					add(of, at, lensReferences)
 					if k.Kind() == symbols.Interface || m.Flags()&symbols.Abstract != 0 {
 						add(of, at, lensImplementations)
@@ -84,24 +96,12 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 				}
 			}
 			for f := range file.Functions() {
+				by(f.NameSpan(), f.Name())
 				add(session.Symbol{Kind: session.SymbolFunction, Name: f.Name()}, f.NameSpan(), lensReferences)
 			}
 		}
 	})
 	return found, nil
-}
-
-func isTest(in session.Declarations, k codex.ClassLike) bool {
-	class, ok := in.Class(k.Name())
-	return ok && k.Flags()&symbols.Abstract == 0 && class.Extends(testCase)
-}
-
-func testLens(p *place, at ast.Span, class, method string) protocol.CodeLens {
-	title := "Run the tests"
-	if method != "" {
-		title = "Run the test"
-	}
-	return protocol.CodeLens{Range: p.Range(at), Command: &protocol.Command{Title: title, Command: commandRunTest, Arguments: arguments(testRun{Path: p.path, Class: class, Method: method})}}
 }
 
 func resolveLens(ctx context.Context, c *call, l protocol.CodeLens) (protocol.CodeLens, error) {
@@ -128,9 +128,6 @@ func resolveLens(ctx context.Context, c *call, l protocol.CodeLens) (protocol.Co
 	} else if found, err = v.references(ctx, false, data.symbol()); err != nil {
 		return l, err
 	}
-	if len(found) != 1 {
-		word += "s"
-	}
-	l.Command = &protocol.Command{Title: fmt.Sprintf("%d %s", len(found), word), Command: commandShow, Arguments: arguments(shown{data.URI, l.Range.Start, found})}
+	l.Command = &protocol.Command{Title: counted(len(found), word), Command: commandShow, Arguments: arguments(shown{data.URI, l.Range.Start, found})}
 	return l, nil
 }

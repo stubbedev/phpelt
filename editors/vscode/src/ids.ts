@@ -10,6 +10,8 @@ export const serverCommands = {
   graph: "phpelt.graph",
   impact: "phpelt.impact",
   reopen: "phpelt.reopen",
+  runCovering: "phpelt.runCovering",
+  runImpacted: "phpelt.runImpacted",
   runTest: "phpelt.runTest",
   showLocations: "phpelt.showLocations",
   uses: "phpelt.uses",

@@ -1,15 +1,9 @@
 package server
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
-	"path/filepath"
-	"regexp"
-
-	"github.com/stubbedev/phpkit/lexer"
 
 	"github.com/stubbedev/phpelt/protocol"
 )
@@ -19,18 +13,26 @@ const (
 	commandShow    = "phpelt.showLocations"
 	commandRunTest = "phpelt.runTest"
 	commandReopen  = "phpelt.reopen"
+	// commandRunCovering runs the tests that ran a function, and commandRunImpacted those that what changed can reach.
+	commandRunCovering = "phpelt.runCovering"
+	commandRunImpacted = "phpelt.runImpacted"
 )
 
-var (
-	errNoCommand = errors.New("no such command")
-	errNoTests   = errors.New("neither PHPUnit nor Pest is in the vendor directory")
-)
+var errNoCommand = errors.New("no such command")
 
-// commands are what the client can have the server do.
-func commands() map[string]func(context.Context, *call, []protocol.LSPAny) (any, error) {
-	return map[string]func(context.Context, *call, []protocol.LSPAny) (any, error){
-		commandShow: showPlaces, commandRunTest: runTest, commandReopen: reopenAll,
-		commandUses: findUses, commandGraph: drawChange, commandImpact: selectTests,
+// command is something that the client can have the server do. One that takes long has a title, under which the client is
+// shown that it is at work.
+type command struct {
+	run   func(context.Context, *call, []protocol.LSPAny) (any, error)
+	title string
+}
+
+func commands() map[string]command {
+	return map[string]command{
+		commandShow: {run: showPlaces}, commandReopen: {run: reopenAll},
+		commandUses: {run: findUses}, commandGraph: {run: drawChange}, commandImpact: {run: selectTests},
+		commandRunTest: {runTest, "Running the test"}, commandRunCovering: {runCovering, "Running the tests of the function"},
+		commandRunImpacted: {runImpacted, "Running the tests that what changed can reach"},
 	}
 }
 
@@ -43,14 +45,13 @@ func arguments(value any) []protocol.LSPAny {
 }
 
 func execute(ctx context.Context, c *call, params protocol.ExecuteCommandParams) (protocol.LSPAny, error) {
-	run, ok := commands()[params.Command]
+	command, ok := commands()[params.Command]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", errNoCommand, params.Command)
 	}
-	show := progress{c.Server, params.WorkDoneToken, nil}
-	show.begin(params.Command)
-	defer show.end()
-	result, err := run(ctx, c, params.Arguments)
+	ctx, done := c.working(ctx, params.WorkDoneToken, command.title)
+	defer done()
+	result, err := command.run(ctx, c, params.Arguments)
 	if err != nil || result == nil {
 		return protocol.LSPAny("null"), err
 	}
@@ -86,67 +87,6 @@ func showPlaces(ctx context.Context, c *call, given []protocol.LSPAny) (any, err
 		c.log(protocol.MessageTypeInfo, fmt.Sprintf("%s:%d:%d", at.URI, at.Range.Start.Line+1, at.Range.Start.Character+1))
 	}
 	return places.Locations, nil
-}
-
-type testRun struct {
-	Path   string `json:"path"`
-	Class  string `json:"class"`
-	Method string `json:"method,omitzero"`
-}
-
-// runTest runs the tests of a class or one of them with what the project has installed for that.
-func runTest(ctx context.Context, c *call, given []protocol.LSPAny) (any, error) {
-	test, err := argument[testRun](given)
-	if err != nil {
-		return nil, err
-	}
-	v, err := c.view(ctx, c.projectOf(test.Path))
-	if err != nil {
-		return nil, err
-	}
-	filter := regexp.QuoteMeta(lexer.LastSegment(test.Class))
-	if test.Method != "" {
-		filter = "::" + regexp.QuoteMeta(test.Method) + "( |$)"
-	}
-	for _, tool := range []string{"pest", "phpunit"} {
-		bin := filepath.Join(v.Autoload.VendorDir(), "bin", tool)
-		if _, err := exec.LookPath(bin); err != nil {
-			continue
-		}
-		cmd := exec.CommandContext(ctx, bin, "--colors=never", "--filter", filter, test.Path) //nolint:gosec // the client asks to run the tests of its project
-		cmd.Dir = v.project.Dir
-		return nil, c.follow(cmd)
-	}
-	return nil, errNoTests
-}
-
-// follow runs a command, whose output goes to the log of the client.
-func (c *call) follow(cmd *exec.Cmd) error {
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	cmd.Stderr = cmd.Stdout
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	last := ""
-	lines := bufio.NewScanner(out)
-	for lines.Scan() {
-		if lines.Text() != "" {
-			last = lines.Text()
-		}
-		c.log(protocol.MessageTypeLog, lines.Text())
-	}
-	err = errors.Join(lines.Err(), cmd.Wait())
-	if exit := (&exec.ExitError{}); errors.As(err, &exit) {
-		c.show(protocol.MessageTypeError, "The tests failed: "+last)
-		return nil
-	}
-	if err == nil {
-		c.show(protocol.MessageTypeInfo, "The tests passed: "+last)
-	}
-	return err
 }
 
 // reopenAll reads all projects again.

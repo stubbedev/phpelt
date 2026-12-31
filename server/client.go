@@ -13,6 +13,8 @@ type client struct {
 	workspace    protocol.WorkspaceClientCapabilities
 	textDocument protocol.TextDocumentClientCapabilities
 	window       protocol.WindowClientCapabilities
+	// marks tells that the client shows what the tests ran in the margin.
+	marks bool
 }
 
 func clientOf(p protocol.InitializeParams) client {
@@ -20,6 +22,9 @@ func clientOf(p protocol.InitializeParams) client {
 	if p.ClientInfo != nil {
 		c.name = p.ClientInfo.Name
 	}
+	var beyond protocol.CoverageExperimental
+	// What other servers know of may be anything, which is then not for this one.
+	c.marks = protocol.Unmarshal(p.Capabilities.Experimental, &beyond) == nil && beyond.Coverage
 	offered := of(p.Capabilities.General).PositionEncodings
 	if slices.Contains(offered, protocol.PositionEncodingKindUTF8) {
 		c.encoding = protocol.PositionEncodingKindUTF8

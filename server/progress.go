@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -48,12 +49,16 @@ type progressTokens struct {
 	of   map[*workspace.Project]protocol.ProgressToken
 }
 
+func (t *progressTokens) make() protocol.ProgressToken {
+	return protocol.String(fmt.Sprintf("%s-%d", name, t.next.Add(1)))
+}
+
 // begin shows that a project is being read.
 func (t *progressTokens) begin(s *Server, p *workspace.Project) {
 	if !s.client.window.WorkDoneProgress {
 		return
 	}
-	token := protocol.String(fmt.Sprintf("%s-%d", name, t.next.Add(1)))
+	token := t.make()
 	t.lock.Lock()
 	if t.of == nil {
 		t.of = map[*workspace.Project]protocol.ProgressToken{}
@@ -85,4 +90,56 @@ func (t *progressTokens) end(s *Server, p *workspace.Project) {
 	delete(t.of, p)
 }
 
-func cancelProgress(*Server, protocol.WorkDoneProgressCancelParams) error { return nil }
+// running has how to end what the client can cancel, by its token.
+type running struct {
+	lock sync.Mutex
+	stop map[string]context.CancelFunc
+}
+
+func keyOf(token protocol.ProgressToken) string {
+	raw, err := protocol.Marshal(token)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+// working shows that a request is at work until it is done, under the token of the client. Where that gave none, and the
+// work has a title, it is one of the server. The context ends when the client cancels the work.
+func (s *Server) working(ctx context.Context, token protocol.ProgressToken, title string) (context.Context, func()) {
+	if token == nil && title != "" && s.client.window.WorkDoneProgress {
+		own := s.tokens.make()
+		if _, err := ask(ctx, s, protocol.WorkDoneProgressCreateRequest, protocol.WorkDoneProgressCreateParams{Token: own}); err == nil {
+			token = own
+		}
+	}
+	if token == nil {
+		return ctx, func() {}
+	}
+	ctx, stop := context.WithCancel(ctx)
+	key := keyOf(token)
+	s.running.lock.Lock()
+	if s.running.stop == nil {
+		s.running.stop = map[string]context.CancelFunc{}
+	}
+	s.running.stop[key] = stop
+	s.running.lock.Unlock()
+	s.report(token, protocol.WorkDoneProgressBegin{Title: cmp.Or(title, name), Cancellable: true})
+	return ctx, func() {
+		stop()
+		s.running.lock.Lock()
+		delete(s.running.stop, key)
+		s.running.lock.Unlock()
+		s.report(token, protocol.WorkDoneProgressEnd{})
+	}
+}
+
+func cancelProgress(s *Server, p protocol.WorkDoneProgressCancelParams) error {
+	s.running.lock.Lock()
+	stop := s.running.stop[keyOf(p.Token)]
+	s.running.lock.Unlock()
+	if stop != nil {
+		stop()
+	}
+	return nil
+}

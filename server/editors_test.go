@@ -28,7 +28,7 @@ const (
 )
 
 // clientSettings are those that the extension of VS Code has for itself.
-var clientSettings = []string{name + ".path", name + ".trace.server"}
+var clientSettings = []string{name + ".path", name + ".coverage.marks", name + ".trace.server"}
 
 type contributed struct {
 	Type    any      `json:"type"`

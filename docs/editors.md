@@ -14,11 +14,26 @@ a directory that the project gives to Twig.
 Neovim 0.11 and later knows the filetypes `php`, `blade` and `twig` by itself:
 
 ```lua
+local coverage = vim.api.nvim_create_namespace("phpelt.coverage")
+local signs = { ran = "DiagnosticSignOk", partly = "DiagnosticSignWarn", unrun = "DiagnosticSignError", impossible = "NonText" }
+
 vim.lsp.config("phpelt", {
   cmd = { "phpelt", "lsp" },
   filetypes = { "php", "blade", "twig" },
   root_markers = { "composer.json", ".git" },
   settings = { phpelt = vim.empty_dict() },
+  capabilities = { experimental = { phpeltCoverage = true } },
+  handlers = {
+    ["phpelt/coverage"] = function(_, result)
+      local buffer = vim.uri_to_bufnr(result.uri)
+      vim.api.nvim_buf_clear_namespace(buffer, coverage, 0, -1)
+      for _, lines in ipairs(result.lines) do
+        for line = lines.first, lines.last do
+          vim.api.nvim_buf_set_extmark(buffer, coverage, line, 0, { sign_text = "▎", sign_hl_group = signs[lines.state], strict = false })
+        end
+      end
+    end,
+  },
   commands = {
     ["phpelt.showLocations"] = function(command, ctx)
       local client = assert(vim.lsp.get_client_by_id(ctx.client_id))
@@ -36,11 +51,16 @@ vim.lsp.enable("phpelt")
 `settings = { phpelt = { level = 8, hints = { variableTypes = true } } }`.
 
 `phpelt.showLocations` is what a lens with references or implementations runs;
-the function above puts them in the quickfix list. To read all projects again:
+the function above puts them in the quickfix list. The commands without an argument
+run so, here for the tests that what changed can reach:
 
 ```lua
-vim.lsp.get_clients({ name = "phpelt" })[1]:exec_cmd({ title = "Reopen", command = "phpelt.reopen" })
+vim.lsp.get_clients({ name = "phpelt" })[1]:exec_cmd({ title = "Tests", command = "phpelt.runImpacted" })
 ```
+
+The signs show what the tests ran, by the last
+[report](../README.md#coverage-in-the-editor). Leave out `capabilities` and
+`handlers` for none.
 
 `just smoke` runs `scripts/nvim-smoke.lua`, which loads the configuration above
 into headless Neovim and tries it.
@@ -98,8 +118,9 @@ that answer the same files twice:
 }
 ```
 
-Zed has no way for an extension to handle a command of the server, so a lens with
-several references writes them to the server's log.
+Coverage is shown as hints, hovers and lenses; Zed gives an extension no way to
+draw in the margin, or to handle a command of the server, so a lens with several
+references writes them to the server's log.
 
 ## Any other client
 
@@ -111,5 +132,12 @@ of `workspace/configuration`, or as `initializationOptions`.
 | Command | Argument | What a client does with it |
 |---|---|---|
 | `phpelt.showLocations` | `{uri, position, locations}` | show the locations itself, or let the server open the only one and log several |
-| `phpelt.runTest` | `{path, class, method}` | send it to the server, which runs the tests of the project |
+| `phpelt.runTest` | `{path, class, name}` | send it to the server, which runs the test, or all of the class or file where the rest is left out |
+| `phpelt.runCovering` | `{uri, name}` | send it to the server, which runs the tests that ran a function |
+| `phpelt.runImpacted` | none, or `{uri, base, ignored}` | send it to the server, which runs the tests that what changed can reach |
 | `phpelt.reopen` | none | send it to the server |
+
+A client with `experimental: {phpeltCoverage: true}` among its capabilities is sent
+`phpelt/coverage` for each open document: `{uri, version, lines: [{first, last, state}]}`,
+with lines from 0, the last among them, and a state of `ran`, `partly`, `unrun` or
+`impossible`. Each replaces the one before.

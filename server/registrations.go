@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"sync"
 
 	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/format/style"
+	"github.com/stubbedev/phpkit/gherkin"
 
 	"github.com/stubbedev/phpelt/protocol"
 )
@@ -15,6 +17,7 @@ const (
 	watchID         = name + "-files"
 	configurationID = name + "-settings"
 	styleID         = name + "-style"
+	scenariosID     = name + "-scenarios"
 )
 
 // watched are the files whose change on disk may change what is found.
@@ -36,6 +39,9 @@ func (s *Server) watch(ctx context.Context) {
 	defer s.watching.lock.Unlock()
 	wanted := slices.Clone(watched)
 	for _, p := range s.work.Projects() {
+		if report := s.reportOf(p); report != "" {
+			wanted = append(wanted, protocol.Pattern("**/"+filepath.Base(report)))
+		}
 		for _, pattern := range p.Patterns() {
 			wanted = append(wanted, protocol.Pattern(pattern))
 		}
@@ -77,10 +83,19 @@ func (s *Server) register(ctx context.Context, wanted ...protocol.Registration) 
 	return err
 }
 
-// registrations are of what the client tells of its settings.
+// registrations are of what the client tells of its settings, and of the lenses of tests that are not written in PHP.
 func (s *Server) registrations() (wanted []protocol.Registration, err error) {
 	if of(s.client.workspace.DidChangeConfiguration).DynamicRegistration {
 		r, err := registration(configurationID, protocol.DidChangeConfigurationNotification, protocol.DidChangeConfigurationRegistrationOptions{Section: protocol.String(name)})
+		if err != nil {
+			return nil, err
+		}
+		wanted = append(wanted, r)
+	}
+	if of(s.client.textDocument.CodeLens).DynamicRegistration {
+		r, err := registration(scenariosID, protocol.CodeLensRequest, protocol.CodeLensRegistrationOptions{
+			DocumentSelector: protocol.DocumentSelector{&protocol.TextDocumentFilterPattern{Pattern: protocol.Pattern("**/*" + gherkin.Extension)}},
+		})
 		if err != nil {
 			return nil, err
 		}

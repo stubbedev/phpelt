@@ -72,6 +72,13 @@ func hover(ctx context.Context, c *call, params protocol.HoverParams) (*protocol
 			parts = append(parts, "Here `"+text+"`.")
 		}
 	}
+	ran, err := p.ranBy(params.Position)
+	if err != nil {
+		return nil, err
+	}
+	if ran != "" {
+		parts = append(parts, ran)
+	}
 	if len(parts) == 0 {
 		return nil, nil
 	}

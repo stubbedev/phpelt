@@ -51,6 +51,9 @@ type Server struct {
 	stop     context.CancelFunc
 	beside   sync.WaitGroup
 	reports  reporter
+	marks    reporter
+	covers   covered
+	running  running
 	tokens   progressTokens
 	painted  painted
 	style    offeredStyle
@@ -84,7 +87,10 @@ type Machine struct {
 }
 
 func New(stream *jsonrpc.Stream, on Machine, version string) *Server {
-	s := &Server{host: on.Host, mirror: mirror(on.Cache), version: version, routes: table(handled()), trace: protocol.TraceValueOff}
+	s := &Server{
+		host: on.Host, mirror: mirror(on.Cache), version: version, routes: table(handled()), trace: protocol.TraceValueOff,
+		reports: reporter{publish: publishReports}, marks: reporter{publish: publishMarks},
+	}
 	s.conn = jsonrpc.NewConn(stream, func(c *jsonrpc.Conn, id jsonrpc.ID) {
 		_ = c.Notify(protocol.CancelNotification.Method(), map[string]jsontext.Value{"id": jsontext.Value(id)})
 	})
@@ -100,6 +106,7 @@ func (s *Server) Serve(ctx context.Context) error {
 			s.work.Wait()
 		}
 		s.beside.Wait()
+		_ = s.covers.drop(nil)
 	}()
 	err := s.conn.Serve(s.ctx, s)
 	s.lock.Lock()

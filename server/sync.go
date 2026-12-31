@@ -51,6 +51,7 @@ func (s *Server) take(d *document.Document) {
 		p := s.work.Of(d.Path)
 		p.Set(d.Path, d.Whole.Src)
 		s.reports.changed(s, p, []string{d.Path})
+		s.mark(p, []string{d.Path})
 	}
 }
 
@@ -73,7 +74,19 @@ func changed(s *Server, p protocol.DidChangeTextDocumentParams) error {
 	return nil
 }
 
-func saved(*Server, protocol.DidSaveTextDocumentParams) error { return nil }
+func saved(s *Server, p protocol.DidSaveTextDocumentParams) error {
+	d, err := s.document(p.TextDocument.URI)
+	if err != nil {
+		return err
+	}
+	if d.Read() && !document.Virtual(d.Path) {
+		s.covers.keep(s.work.Of(d.Path), d.Path, d.Whole.Src)
+	}
+	if !of(s.client.workspace.DidChangeWatchedFiles).DynamicRegistration {
+		s.readReports()
+	}
+	return nil
+}
 
 func closed(s *Server, p protocol.DidCloseTextDocumentParams) error {
 	d, err := s.document(p.TextDocument.URI)
@@ -85,6 +98,7 @@ func closed(s *Server, p protocol.DidCloseTextDocumentParams) error {
 	s.lock.Unlock()
 	s.painted.drop(d.URI)
 	if d.Read() && !document.Virtual(d.Path) {
+		s.covers.forget(s.work.Of(d.Path), d.Path)
 		s.readAgain(d.Path)
 		s.reports.clear(s, d.URI)
 	}
@@ -116,6 +130,9 @@ func changedOnDisk(s *Server, p protocol.DidChangeWatchedFilesParams) error {
 	again := map[*workspace.Project]bool{}
 	for _, change := range p.Changes {
 		path := s.pathOf(change.URI)
+		if s.isReport(path) {
+			continue
+		}
 		if filepath.Base(path) == composer.ManifestName {
 			s.work.Forget()
 		}
@@ -136,7 +153,7 @@ func changedOnDisk(s *Server, p protocol.DidChangeWatchedFilesParams) error {
 
 func changedFolders(s *Server, p protocol.DidChangeWorkspaceFoldersParams) error {
 	s.work.Change(s.dirs(p.Event.Added), s.dirs(p.Event.Removed))
-	return nil
+	return s.covers.drop(s.work.Projects())
 }
 
 // Opening, Opened, Changed and Failed are of workspace.Listener.
@@ -153,6 +170,7 @@ func (s *Server) Opened(p *workspace.Project, now *workspace.Opened, took time.D
 		return
 	}
 	s.measured(now, took)
+	s.aside(func(ctx context.Context) { s.readReport(ctx, p) })
 	if now.Unread != nil {
 		s.show(protocol.MessageTypeWarning, fmt.Sprintf("%s: %v", name, now.Unread))
 	}
@@ -163,6 +181,7 @@ func (s *Server) Opened(p *workspace.Project, now *workspace.Opened, took time.D
 
 func (s *Server) Changed(p *workspace.Project, files []string, all bool) {
 	s.reports.changed(s, p, files)
+	s.mark(p, files)
 	if all {
 		s.aside(s.watch)
 		s.aside(s.refresh)

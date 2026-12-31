@@ -75,12 +75,21 @@
         "command": "phpelt.reopen",
         "title": "Read All Projects Again",
         "category": "phpelt"
+      },
+      {
+        "command": "phpelt.runImpacted",
+        "title": "Run the Tests That Changes Reach",
+        "category": "phpelt"
       }
     ],
     "menus": {
       "commandPalette": [
         {
           "command": "phpelt.reopen",
+          "when": "phpelt.running"
+        },
+        {
+          "command": "phpelt.runImpacted",
           "when": "phpelt.running"
         }
       ]
@@ -211,6 +220,29 @@
             "default": false,
             "scope": "window",
             "markdownDescription": "Show the types of variables."
+          }
+        }
+      },
+      {
+        "title": "Coverage",
+        "properties": {
+          "phpelt.coverage.report": {
+            "type": "string",
+            "default": "coverage.json",
+            "scope": "window",
+            "markdownDescription": "The report of `phpelt coverage run`, relative to the project. Empty shows no coverage."
+          },
+          "phpelt.coverage.diagnostics": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "markdownDescription": "Report lines and outcomes that no test reached, as hints."
+          },
+          "phpelt.coverage.marks": {
+            "type": "boolean",
+            "default": true,
+            "scope": "window",
+            "markdownDescription": "Mark in the margin what the tests ran."
           }
         }
       },

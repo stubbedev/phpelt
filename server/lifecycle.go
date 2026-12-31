@@ -16,6 +16,7 @@ func initialize(s *Server, p protocol.InitializeParams) (protocol.InitializeResu
 	s.lock.Lock()
 	defer s.lock.Unlock()
 	s.phase, s.client, s.settings = initialized, clientOf(p), set
+	s.reports.wanted, s.marks.wanted = !s.client.pulls(), s.client.marks
 	if s.client.workspace.TextDocumentContent != nil {
 		s.mirror = ""
 	}
