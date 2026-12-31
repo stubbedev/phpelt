@@ -19,16 +19,16 @@ func (k *Keeper) Findings(host composer.Host, dir string, options Options, found
 	if err != nil {
 		return nil, err
 	}
-	changed, known := was.changes(host)
+	since, known := was.since(host)
 	if known {
 		if known, err = was.found(of.identity(was.record), found); err != nil {
 			return nil, errors.Join(err, was.Close())
 		}
 	}
-	if known && len(changed) == 0 {
+	if known && len(since.Changed()) == 0 {
 		return nil, errors.Join(used(of.path()), was.Close())
 	}
-	read, err := of.goOn(host, was, changed, known)
+	read, err := of.goOn(host, was, since, known)
 	if read != nil || err != nil {
 		return read, err
 	}

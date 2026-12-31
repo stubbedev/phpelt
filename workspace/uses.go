@@ -27,8 +27,8 @@ func (k *Keeper) Uses(host composer.Host, dir string, options Options) (*Uses, e
 	if err != nil {
 		return nil, err
 	}
-	changed, known := was.changes(host)
-	if known && len(changed) == 0 {
+	since, known := was.since(host)
+	if known && len(since.Changed()) == 0 {
 		restored, err := of.restored(host, was)
 		if err != nil {
 			return nil, errors.Join(err, was.Close())
@@ -38,7 +38,7 @@ func (k *Keeper) Uses(host composer.Host, dir string, options Options) (*Uses, e
 		}
 		known = false
 	}
-	read, err := of.goOn(host, was, changed, known)
+	read, err := of.goOn(host, was, since, known)
 	if err == nil && read == nil {
 		read, err = of.anew(host)
 	}

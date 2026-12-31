@@ -43,11 +43,11 @@ func TestARecordTellsVersionsApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	paths, known := hostfs.Changes(c.Before(), record)
-	if want := []string{edited, few, added, many, gone}; !known || !slices.Equal(paths, want) {
-		t.Errorf("before the change %v is another, want %v", paths, want)
+	before, known := hostfs.Compare(c.Before(), record)
+	if want := []string{edited, few, added, many, gone}; !known || !slices.Equal(before.Changed(), want) {
+		t.Errorf("before the change %v is another, want %v", before.Changed(), want)
 	}
-	if paths, known := hostfs.Changes(c.After(), record); !known || len(paths) > 0 {
-		t.Errorf("after the change %v is another", paths)
+	if after, known := hostfs.Compare(c.After(), record); !known || len(after.Changed()) > 0 {
+		t.Errorf("after the change %v is another", after.Changed())
 	}
 }

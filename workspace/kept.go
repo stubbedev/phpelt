@@ -172,12 +172,12 @@ func (k *Keeper) stateOf(was *kept) ([]byte, error) {
 	return was.state, nil
 }
 
-// changes gives the files of a kept project that are others now, or tells that more is.
-func (k *kept) changes(host composer.Host) (paths []string, known bool) {
+// since compares a kept project with what there is now, or tells that more is another than files.
+func (k *kept) since(host composer.Host) (since *composer.Since, known bool) {
 	if k == nil {
 		return nil, false
 	}
-	return composer.Changes(host, k.record)
+	return composer.Compare(host, k.record)
 }
 
 // Reading is a project that is read, with what has to be known to keep it. What it gives may refer to the file that it goes
@@ -211,8 +211,8 @@ func (k *keeping) again(host composer.Host) (*Reading, error) {
 	if err != nil {
 		return nil, err
 	}
-	changed, known := was.changes(host)
-	return k.goOn(host, was, changed, known)
+	since, known := was.since(host)
+	return k.goOn(host, was, since, known)
 }
 
 // KeepUses keeps the project with what uses what in it, unless it is kept or changed since it was read. It ends the use of
@@ -251,9 +251,9 @@ func (k *keeping) anew(host composer.Host) (*Reading, error) {
 
 // goOn reads the files that changed of a project, or gives nil where it is not known that nothing else did. It closes what
 // was kept, unless the reading is to.
-func (k *keeping) goOn(host composer.Host, was *kept, changed []string, known bool) (*Reading, error) {
+func (k *keeping) goOn(host composer.Host, was *kept, since *composer.Since, known bool) (*Reading, error) {
 	if known {
-		read, err := k.edited(host, was, changed)
+		read, err := k.edited(host, was, since)
 		if err != nil {
 			return nil, errors.Join(err, was.Close())
 		}
@@ -265,12 +265,11 @@ func (k *keeping) goOn(host composer.Host, was *kept, changed []string, known bo
 }
 
 // edited gives a project in which some code changed since it was kept, or nil where that is not all.
-func (k *keeping) edited(host composer.Host, was *kept, changed []string) (*Reading, error) {
+func (k *keeping) edited(host composer.Host, was *kept, since *composer.Since) (*Reading, error) {
 	// What changes from here on is found when the project is kept.
 	recording := composer.Record(host)
-	if !recording.GoOn(was.record) {
-		return nil, nil
-	}
+	recording.GoOn(since)
+	changed := since.Changed()
 	l, err := Read(recording.Host(), k.dir, k.options)
 	if err != nil {
 		return nil, err

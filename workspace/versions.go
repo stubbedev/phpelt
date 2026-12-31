@@ -67,8 +67,8 @@ func (v *Versions) again(host composer.Host) (*Reading, error) {
 	if err != nil {
 		return nil, err
 	}
-	changed, known := was.changes(host)
-	return v.keeping.goOn(host, was, changed, known)
+	since, known := was.since(host)
+	return v.keeping.goOn(host, was, since, known)
 }
 
 func (v *Versions) shared() (*kept, error) {
