@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/spf13/cobra"
+	"github.com/stubbedev/phpkit/analyzer"
 	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/hostfs"
 
@@ -32,7 +33,7 @@ func (c *chosen) project(cmd *cobra.Command) {
 
 func (c *chosen) rules(cmd *cobra.Command) {
 	flags := cmd.Flags()
-	flags.VarP(maybe[uint8]{&c.options.Level, level}, "level", "l", "the PHPStan `level`, 0 to 10 (default: that of the project)")
+	flags.VarP(maybe[uint8]{&c.options.Level, level}, "level", "l", "the PHPStan `level`, 0 to 10 or max (default: that of the project)")
 	optional := func(to **bool, name, usage string) {
 		flags.Var(maybe[bool]{to, strconv.ParseBool}, name, usage)
 		flags.Lookup(name).NoOptDefVal = strconv.FormatBool(true)
@@ -43,7 +44,12 @@ func (c *chosen) rules(cmd *cobra.Command) {
 	flags.BoolVar(&c.options.OwnSettings, "no-config", false, "leave phpstan.neon and psalm.xml unread")
 }
 
+const highestLevel = "max"
+
 func level(text string) (uint8, error) {
+	if text == highestLevel {
+		return uint8(analyzer.MaxLevel), nil
+	}
 	n, err := strconv.ParseUint(text, 10, 8)
 	return uint8(n), err
 }

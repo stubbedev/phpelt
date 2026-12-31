@@ -318,7 +318,7 @@ func Read(host composer.Host, dir string, options Options) (Layout, error) {
 
 // Open reads the code of the project for the analyzer.
 func (l Layout) Open() (*Opened, error) {
-	s, err := session.Open(l.Root, l.Options.config(&l.Settings), all.Plugins()...)
+	s, err := session.Open(l.Root, l.Options.config(&l.Settings), append(all.Plugins(), l.Settings.Plugin())...)
 	if err != nil {
 		return nil, err
 	}

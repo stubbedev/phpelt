@@ -82,6 +82,8 @@ func TestCommands(t *testing.T) {
 		{name: "a level", args: "analyze --level 0", files: map[string]string{"src/Shop.php": "<?php\nfunction f(int $a): string { return $a; }\n"}, err: "nothing found"},
 		{name: "rules of the project only", args: "analyze", files: map[string]string{"phpstan.neon": ownRules, "src/Shop.php": wrong}, out: "", err: "choose a level"},
 		{name: "a level over rules of the project only", args: "analyze --level 5", files: map[string]string{"phpstan.neon": ownRules, "src/Shop.php": wrong}, exit: 1, err: "1 error in 1 file\n"},
+		{name: "the highest level", args: "analyze --level max", files: map[string]string{"src/Shop.php": "<?php\nfunction f(mixed $a): string { return $a; }\n"}, exit: 1, err: "1 error in 1 file\n"},
+		{name: "type aliases of the project", args: "analyze", files: map[string]string{"phpstan.neon": "parameters:\n    level: 5\n    typeAliases:\n        Name: string\n", "src/Shop.php": "<?php\n/** @param Name $a */\nfunction f(string $a): string { return $a; }\n"}, err: "nothing found"},
 		{name: "no such level", args: "analyze --level 11", exit: 2, err: "error: no such level: 11 is above 10\n"},
 		{name: "no such format", args: "analyze --format xml", exit: 2, err: "no such format"},
 		{name: "no such command", args: "nope", exit: 2, err: `error: no such command: "nope"` + "\n"},
