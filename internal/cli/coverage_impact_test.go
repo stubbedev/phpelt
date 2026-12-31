@@ -137,6 +137,58 @@ func TestCoverageImpactOfWhatRanOutsideOfTests(t *testing.T) {
 	}
 }
 
+// matches has PHP itself, where there is one, match names by a filter.
+func matches(t *testing.T, filter string, names map[string]string) {
+	t.Helper()
+	php, err := exec.LookPath("php")
+	if err != nil {
+		return
+	}
+	for name, want := range names {
+		got, err := exec.Command(php, "-n", "-r", "echo preg_match($argv[1], $argv[2]);", "--", filter, name).CombinedOutput()
+		if err != nil || string(got) != want {
+			t.Errorf("%s: %s %v", name, got, err)
+		}
+	}
+}
+
+// Pest matches a filter by the description of a test, and names the test by its method in a report.
+func TestCoverageImpactFilterForPest(t *testing.T) {
+	dir := repository(t, "plain")
+	apply(t, dir, edit{path: "tests/RateTest.php", to: `<?php
+describe('a rate / tax', function () {
+    it('is 25/100 of it (|$)', function () {
+        expect((new Shop\Vat())->of(400))->toBe(100);
+    });
+});
+`}, edit{path: "tests/NothingTest.php", to: `<?php
+it('costs nothing', fn () => expect((new Shop\Free())->of(400))->toBe(0));
+`})
+	commit(t, dir)
+	const rate, nothing = `P\Tests\RateTest::__pest_evaluable__a_rate___tax__→_it_is_25_100_of_it_____`, `P\Tests\NothingTest::__pest_evaluable_it_costs_nothing`
+	path := reportFor(t, dir, "src", fmt.Sprintf("%q,%q,", nothing, rate)+plainTests, ranLines{
+		"src/Cart.php": {23: {2, 3, 6}, 28: {4}}, "src/Free.php": {9: {0, 5}}, "src/Printer.php": {9: {6}}, "src/Vat.php": {11: {1, 2, 3, 6}}, "src/helpers.php": {7: {2, 3}},
+	})
+	apply(t, dir, edit{path: "src/Vat.php", from: "* self::PERCENT", to: "* 1 * self::PERCENT"})
+	exit, out, told := run(dir, "", false, "coverage", "impact", "--report", path, "--format", "filter")
+	if exit != 1 || out != "" || !strings.Contains(told, "RateTest") && !strings.Contains(told, "NothingTest") {
+		t.Errorf("without Pest: exit %d: %s%s", exit, told, out)
+	}
+	apply(t, dir, edit{path: "src/Vat.php", from: "* 1 * self::PERCENT", to: "* self::PERCENT"},
+		edit{path: "vendor/composer/installed.json", from: `"packages": [`, to: `"packages": [{"name": "pestphp/pest", "version": "4.0.0", "install-path": "../pestphp/pest"},`})
+	commit(t, dir)
+	apply(t, dir, edit{path: "src/Vat.php", from: "* self::PERCENT", to: "* 1 * self::PERCENT"})
+	if exit, out, told = run(dir, "", false, "coverage", "impact", "--report", path, "--format", "filter"); exit != 0 {
+		t.Fatalf("exit %d: %s", exit, told)
+	}
+	matches(t, strings.TrimSuffix(out, "\n"), map[string]string{
+		"Tests\\RateTest::`a rate / tax` → it is 25/100 of it (|$)": "1", `Tests\NothingTest::it costs nothing`: "0", rate: "0",
+	})
+	if want := "Tests\\\\RateTest::(?:`a rate \\/ tax` → it is 25\\/100 of it \\(\\|\\$\\))(?: |$)"; !strings.Contains(out, want) {
+		t.Errorf("no %s in %s", want, out)
+	}
+}
+
 func TestCoverageImpactFilter(t *testing.T) {
 	dir := repository(t, "plain")
 	path := reportFor(t, dir, "src", plainTests, plainRan())
@@ -156,17 +208,10 @@ func TestCoverageImpactFilter(t *testing.T) {
 	if want := `/^(?:Shop\\Tests\\CartTest::(?:testAddsVat)(?: |$)|Shop\\Tests\\FreeTest::|Shop\\Tests\\PrinterTest::(?:testReceipt)(?: |$))/i`; out != want {
 		t.Errorf("got %s and not %s", out, want)
 	}
-	if php, err := exec.LookPath("php"); err == nil {
-		for name, want := range map[string]string{
-			`Shop\Tests\CartTest::testAddsVat with data set "one"`: "1", `Shop\Tests\CartTest::testStartsEmpty`: "0",
-			`Shop\Tests\CartTest::testAddsVatTwice`: "0", `Shop\Tests\FreeTest::testIsNothing`: "1", `Other\Shop\Tests\FreeTest::testIsNothing`: "0",
-		} {
-			got, err := exec.Command(php, "-n", "-r", "echo preg_match($argv[1], $argv[2]);", "--", out, name).CombinedOutput()
-			if err != nil || string(got) != want {
-				t.Errorf("%s: %s %v", name, got, err)
-			}
-		}
-	}
+	matches(t, out, map[string]string{
+		`Shop\Tests\CartTest::testAddsVat with data set "one"`: "1", `Shop\Tests\CartTest::testStartsEmpty`: "0",
+		`Shop\Tests\CartTest::testAddsVatTwice`: "0", `Shop\Tests\FreeTest::testIsNothing`: "1", `Other\Shop\Tests\FreeTest::testIsNothing`: "0",
+	})
 	apply(t, dir, edit{path: "src/Vat.php", from: "= 25", to: "= 26"})
 	if out, told := filter(1); out != "" || !strings.Contains(told, "run every test") || !strings.Contains(told, "src/Vat.php: ") {
 		t.Errorf("%s%s", out, told)

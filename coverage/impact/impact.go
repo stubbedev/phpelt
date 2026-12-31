@@ -12,6 +12,7 @@ import (
 	"github.com/stubbedev/phpkit/changes"
 	"github.com/stubbedev/phpkit/plugins"
 	"github.com/stubbedev/phpkit/session"
+	"github.com/stubbedev/phpkit/tests"
 
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/report"
@@ -86,11 +87,11 @@ type Selection struct {
 	// Tests are the names of the tests to run, without those of a class of Classes, of which all run.
 	Tests   []string `json:"tests"`
 	Classes []string `json:"classes"`
-	// Unnamed are tests of the report that no runner can be told to run.
-	Unnamed []string `json:"unnamed"`
 	Files   []File   `json:"files"`
 	// Uses is what uses the members that changed, where there is no report to tell what ran them.
 	Uses *review.Uses `json:"uses,omitzero"`
+	// filters is what a filter matches the tests by, and the classes, by their names here.
+	filters map[string]tests.ID
 }
 
 // Question is what to select tests for.
@@ -107,15 +108,12 @@ type Question struct {
 
 // Select gives the tests that a change can reach by a report.
 func Select(ctx context.Context, q Question, b *Baseline) (*Selection, error) {
-	after, err := q.After()
+	now, err := versionOf(q.After)
 	if err != nil {
 		return nil, err
 	}
-	suite, err := suiteOf(after.Session)
-	if err != nil {
-		return nil, err
-	}
-	s := &selector{Question: q, base: b, after: after, suite: suite, tested: make([]int, len(b.tests.Names())), ran: make([]bool, len(b.tests.Names())), run: make([]bool, len(suite.tests)), classes: map[string]struct{}{}}
+	suite := now.suite
+	s := &selector{Question: q, version: now, base: b, tested: make([]int, len(b.tests.Names())), ran: make([]bool, len(b.tests.Names())), run: make([]bool, len(suite.tests)), classes: map[string]struct{}{}}
 	for i, subject := range b.tests.Names() {
 		s.tested[i] = unseen
 		if id, ok := suite.id(subject.Name); ok {
@@ -124,20 +122,15 @@ func Select(ctx context.Context, q Question, b *Baseline) (*Selection, error) {
 			}
 		}
 	}
-	s.former = sync.OnceValues(func() (version, error) {
-		before, err := q.Before()
-		if err != nil {
-			return version{}, err
-		}
-		suite, err := suiteOf(before.Session)
-		return version{before, suite}, err
-	})
+	s.former = sync.OnceValues(func() (version, error) { return versionOf(q.Before) })
 	if err := s.members(); err != nil {
 		return nil, err
 	}
-	result := &Selection{Why: []string{}, Tests: []string{}, Classes: []string{}, Unnamed: []string{}, Files: []File{}}
+	result := &Selection{Why: []string{}, Tests: []string{}, Classes: []string{}, Files: []File{}}
 	if len(q.Paths()) > 0 {
-		s.trust(result)
+		if err := s.trust(result); err != nil {
+			return nil, err
+		}
 	}
 	for _, path := range q.Paths() {
 		f, err := s.file(ctx, path)
@@ -156,7 +149,7 @@ func Select(ctx context.Context, q Question, b *Baseline) (*Selection, error) {
 
 // WithoutReport selects every test, and tells what uses the members that changed.
 func WithoutReport(ctx context.Context, q Question) (*Selection, error) {
-	result := &Selection{Why: []string{}, Tests: []string{}, Classes: []string{}, Unnamed: []string{}, Files: []File{}}
+	result := &Selection{Why: []string{}, Tests: []string{}, Classes: []string{}, Files: []File{}}
 	q.Leave(q.Ignored)
 	if len(q.Paths()) == 0 {
 		return result, nil
@@ -187,15 +180,25 @@ type changed struct {
 type version struct {
 	*workspace.Opened
 	suite *suite
+	graph *session.Graph
+}
+
+func versionOf(open func() (*workspace.Opened, error)) (version, error) {
+	at, err := open()
+	if err != nil {
+		return version{}, err
+	}
+	suite, err := suiteOf(at.Session)
+	return version{at, suite, at.Graph()}, err
 }
 
 const unseen = -1
 
 type selector struct {
 	Question
-	base  *Baseline
-	after *workspace.Opened
-	suite *suite
+	// version is the project after the change.
+	version
+	base *Baseline
 	// former gives the project before the change once it is asked for.
 	former func() (version, error)
 	files  map[string]*changed
@@ -216,7 +219,7 @@ func (s *selector) members() error {
 	for _, f := range s.Unread {
 		s.files[f.Path] = &changed{unread: f.Why}
 	}
-	found, err := changes.Of(s.Files, s.after.Templates(), s.after.Version)
+	found, err := changes.Of(s.Files, s.Templates(), s.Version)
 	if err != nil {
 		return err
 	}
@@ -338,9 +341,9 @@ func (s *selector) decide(ctx context.Context, path string, c *changed, f *File)
 // analysed tells whether the project was asked about a file, on a side that has it.
 func (s *selector) analysed(path string, c *changed) bool {
 	if c.after.source != nil {
-		return slices.Contains(s.after.Files(), path)
+		return slices.Contains(s.version.Files(), path)
 	}
-	return filepath.Ext(path) == phpExtension && s.after.Ours(path)
+	return filepath.Ext(path) == phpExtension && s.Ours(path)
 }
 
 const phpExtension = ".php"
@@ -429,7 +432,7 @@ func declared(c changes.Change) string {
 // callers selects the tests that lead to a function in the code. The report has those that ran it, but for
 // what it could not follow, as another process.
 func (s *selector) callers(ctx context.Context, of session.Code) error {
-	found, err := s.after.Graph().To(ctx, session.Limit{}, of)
+	found, err := s.graph.To(ctx, session.Limit{}, of)
 	if err != nil {
 		return err
 	}
@@ -468,7 +471,7 @@ func (s *selector) hit(by report.Hits) (why string) {
 // that ran code that does.
 func (s *selector) leading(ctx context.Context, path string, c *changed, f *File) (why string, err error) {
 	if c.after.source != nil {
-		if why, err = s.leadingIn(ctx, version{s.after, s.suite}, path, c.after, f.Effect); why != "" || err != nil {
+		if why, err = s.leadingIn(ctx, s.version, path, c.after, f.Effect); why != "" || err != nil {
 			return why, err
 		}
 	}
@@ -488,7 +491,7 @@ func (s *selector) leadingIn(ctx context.Context, in version, path string, of si
 	if loose && effect != Tests && effect != WholeFile {
 		return "its code outside of functions changed, and what that reaches is not known", nil
 	}
-	found, err := in.Graph().Dependents(ctx, func(code session.Code) bool { return !s.told(code) }, path)
+	found, err := in.graph.Dependents(ctx, func(code session.Code) bool { return !s.told(code) }, path)
 	if err != nil {
 		return "", err
 	}
@@ -540,22 +543,25 @@ func (s *selector) told(code session.Code) bool {
 	return runs && s.base.files[code.Path] != nil
 }
 
-// trust has every test run where the code does not have the tests that the report has, unless the change took them:
-// what is not seen as a test there would be left out.
-func (s *selector) trust(result *Selection) {
-	edited := slices.ContainsFunc(s.Files, func(f changes.File) bool { return f.Before != nil && !s.Ignored(f.Before.Path) })
+// trust has every test run where the report has one that the code did not have before the change either: what
+// is not seen as a test there would be left out.
+func (s *selector) trust(result *Selection) error {
 	for i, subject := range s.base.tests.Names() {
 		if s.tested[i] != unseen {
 			continue
 		}
-		class := subject.Class()
-		at, declared := s.after.Declaration(session.Symbol{Kind: session.SymbolClass, Name: class})
-		if _, changed := s.files[at.Path]; declared && !changed || !declared && !edited || len(s.suite.runners) == 0 {
+		before, err := s.former()
+		if err != nil {
+			return err
+		}
+		id, read := before.suite.id(subject.Name)
+		if _, had := before.suite.at[id]; !read || !had {
 			result.Every = true
 			result.Why = append(result.Why, "the report has "+subject.Name+", which is not found to be a test: are the packages of the project installed?")
-			return
+			return nil
 		}
 	}
+	return nil
 }
 
 // name writes what was selected into a result, with the tests that the report does not tell of and those
@@ -565,16 +571,14 @@ func (s *selector) name(result *Selection) {
 		s.unknown()
 	}
 	for i, is := range s.ran {
-		if !is {
-			continue
+		if at := s.tested[i]; is && at != unseen {
+			result.Tests = append(result.Tests, s.suite.tests[at].Member())
 		}
-		name := s.base.tests.At(uint32(i)).Name
-		id, ok := s.suite.id(name)
-		if !ok {
-			result.Unnamed = append(result.Unnamed, name)
-			continue
-		}
-		result.Tests = append(result.Tests, id.Member())
+	}
+	result.filters = make(map[string]tests.ID, len(s.suite.tests))
+	for _, test := range s.suite.tests {
+		result.filters[test.Member()] = test.Filter
+		result.filters[test.Class] = tests.ID{Class: test.Filter.Class}
 	}
 	s.need()
 	if path, is := s.suite.needy(s.runs); is {
@@ -594,7 +598,7 @@ func (s *selector) name(result *Selection) {
 		_, whole := s.classes[class]
 		return whole
 	})
-	for _, list := range []*[]string{&result.Tests, &result.Classes, &result.Unnamed} {
+	for _, list := range []*[]string{&result.Tests, &result.Classes} {
 		slices.SortFunc(*list, cmp.Compare)
 		*list = slices.Compact(*list)
 	}

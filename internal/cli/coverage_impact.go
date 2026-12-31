@@ -154,7 +154,7 @@ func (a *App) impactText(out io.Writer, s *impact.Selection) {
 	for _, list := range []struct {
 		title string
 		names []string
-	}{{"run all tests of", s.Classes}, {"run", s.Tests}, {"run, but no filter can name", s.Unnamed}} {
+	}{{"run all tests of", s.Classes}, {"run", s.Tests}} {
 		if len(list.names) > 0 {
 			a.heading(out, list.title)
 		}
@@ -162,7 +162,7 @@ func (a *App) impactText(out io.Writer, s *impact.Selection) {
 			fmt.Fprintf(out, "  %s\n", name)
 		}
 	}
-	fmt.Fprintf(out, "run %s and all tests of %s\n", counted(len(s.Tests)+len(s.Unnamed), "test"), counted(len(s.Classes), "test case"))
+	fmt.Fprintf(out, "run %s and all tests of %s\n", counted(len(s.Tests), "test"), counted(len(s.Classes), "test case"))
 }
 
 func impactOf(f impact.File) string {

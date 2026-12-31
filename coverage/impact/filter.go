@@ -1,6 +1,7 @@
 package impact
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,33 +18,28 @@ func (s *Selection) Filter() (expression, cannot string) {
 	switch {
 	case s.Every:
 		return "", "every test has to run"
-	case len(s.Unnamed) > 0:
-		return "", "no filter names " + s.Unnamed[0]
 	case len(s.Tests)+len(s.Classes) == 0:
 		return "", ""
 	}
-	type class struct {
-		name  string
-		tests []string
-	}
-	var all []class
-	for _, test := range s.Tests {
-		name, test, _ := strings.Cut(test, scope)
-		if len(all) == 0 || all[len(all)-1].name != name {
-			all = append(all, class{name: name})
+	byClass := map[string][]string{}
+	for _, name := range slices.Concat(s.Classes, s.Tests) {
+		id := s.filters[name]
+		if id.Class == "" {
+			return "", "no filter names " + name
 		}
-		all[len(all)-1].tests = append(all[len(all)-1].tests, regexp.QuoteMeta(test))
+		if had, whole := byClass[id.Class]; id.Name == "" || whole && had == nil {
+			byClass[id.Class] = nil
+		} else {
+			byClass[id.Class] = append(had, quoted(id.Name))
+		}
 	}
-	for _, name := range s.Classes {
-		all = append(all, class{name: name})
-	}
-	slices.SortFunc(all, func(x, y class) int { return strings.Compare(x.name, y.name) })
+	classes := slices.Sorted(maps.Keys(byClass))
 	written := func(methods bool) string {
-		parts := make([]string, len(all))
-		for i, c := range all {
-			parts[i] = regexp.QuoteMeta(c.name) + scope
-			if methods && len(c.tests) > 0 {
-				parts[i] += "(?:" + strings.Join(c.tests, "|") + ")(?: |$)"
+		parts := make([]string, len(classes))
+		for i, class := range classes {
+			parts[i] = quoted(class) + scope
+			if named := byClass[class]; methods && len(named) > 0 {
+				parts[i] += "(?:" + strings.Join(named, "|") + ")(?: |$)"
 			}
 		}
 		return "/^(?:" + strings.Join(parts, "|") + ")/i"
@@ -54,4 +50,9 @@ func (s *Selection) Filter() (expression, cannot string) {
 		}
 	}
 	return "", "the names of the selected tests are too long for a filter"
+}
+
+// quoted has PCRE take a text as it is, between slashes.
+func quoted(text string) string {
+	return strings.ReplaceAll(regexp.QuoteMeta(text), "/", `\/`)
 }
