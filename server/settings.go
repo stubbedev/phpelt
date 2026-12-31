@@ -63,6 +63,8 @@ func (s *Server) fetchSettings(ctx context.Context) {
 	if !s.client.workspace.Configuration {
 		return
 	}
+	s.fetching.Lock()
+	defer s.fetching.Unlock()
 	found, err := ask(ctx, s, protocol.ConfigurationRequest, protocol.ConfigurationParams{Items: []protocol.ConfigurationItem{{Section: name}}})
 	if err != nil || len(found) != 1 {
 		s.log(protocol.MessageTypeWarning, fmt.Sprintf("no settings from the client: %v", err))

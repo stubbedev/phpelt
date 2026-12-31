@@ -58,6 +58,8 @@ type Server struct {
 	mirror   mirror
 	homeless bool
 
+	// fetching is held from asking for the settings until they are taken, so that none are taken after newer ones.
+	fetching sync.Mutex
 	// refreshing is set while the client is about to be told to ask again.
 	refreshing atomic.Bool
 
