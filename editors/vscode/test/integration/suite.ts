@@ -72,6 +72,14 @@ async function showsDiagnostics(document: TextDocument): Promise<void> {
   );
 }
 
+async function showsCoverage(document: TextDocument): Promise<void> {
+  await waitFor(
+    "the line that no test ran",
+    () => languages.getDiagnostics(document.uri),
+    (found) => found.some(({ message, range }) => message === "uncovered line" && range.start.line === 14),
+  );
+}
+
 async function appliesSettings(document: TextDocument): Promise<void> {
   const hints = async (): Promise<number> => {
     const all = new Range(0, 0, document.lineCount, 0);
@@ -101,6 +109,7 @@ async function opensDeclarationsOfPhp(document: TextDocument): Promise<void> {
 export async function run(): Promise<void> {
   const book = await open("src/Book.php");
   await showsDiagnostics(book);
+  await showsCoverage(book);
   await showsHover(book, "price(3)", "function price(int $count): int");
   await appliesSettings(book);
   await peeksReferences(book);

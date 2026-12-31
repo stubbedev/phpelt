@@ -8,6 +8,8 @@ export function executeCommandMiddleware(client: () => LanguageClient): NonNulla
     switch (command) {
       case serverCommands.showLocations:
         return showLocations(client(), args);
+      case serverCommands.runCovering:
+      case serverCommands.runImpacted:
       case serverCommands.runTest:
         if (!workspace.isTrusted) {
           throw new Error("Running tests is disabled in Restricted Mode; trust the workspace to run them.");

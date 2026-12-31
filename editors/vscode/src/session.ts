@@ -1,6 +1,7 @@
 import { commands, window, workspace, type ExtensionContext, type LogOutputChannel } from "vscode";
 import { State, type LanguageClient } from "vscode-languageclient/node";
 import { createClient } from "./client.ts";
+import { CoverageMarks } from "./coverageMarks.ts";
 import { describeError } from "./errors.ts";
 import { displayName, runningContext } from "./ids.ts";
 import { serverSettingKeys } from "./manifest.ts";
@@ -14,6 +15,7 @@ export class Session {
   private readonly bundled: string;
   private readonly settingKeys: readonly string[];
   private client: LanguageClient | undefined;
+  private marks: CoverageMarks | undefined;
   private queue: Promise<void> = Promise.resolve();
 
   constructor(context: ExtensionContext, output: LogOutputChannel) {
@@ -67,6 +69,7 @@ export class Session {
       void commands.executeCommand("setContext", runningContext, change.newState === State.Running);
     });
     this.client = client;
+    this.marks = new CoverageMarks(client);
     await client.start();
   }
 
@@ -76,6 +79,8 @@ export class Session {
       return;
     }
     this.client = undefined;
+    this.marks?.dispose();
+    this.marks = undefined;
     await commands.executeCommand("setContext", runningContext, false);
     await client.dispose();
   }

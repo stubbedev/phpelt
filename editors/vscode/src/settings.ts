@@ -4,7 +4,10 @@ export const section = "phpelt";
 export const pathKey = "path";
 export const pathSetting = `${section}.${pathKey}`;
 
-export const clientKeys: readonly string[] = [pathKey, "trace.server"];
+export const marksKey = "coverage.marks";
+export const marksSetting = `${section}.${marksKey}`;
+
+export const clientKeys: readonly string[] = [pathKey, marksKey, "trace.server"];
 
 export interface ScopedValues {
   readonly globalValue?: unknown;

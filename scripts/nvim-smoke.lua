@@ -55,6 +55,14 @@ local book = vim.api.nvim_get_current_buf()
 wait_for("report of the missing method", function()
   return vim.iter(vim.diagnostic.get(book)):any(function(report) return report.message:find("missing", 1, true) end)
 end)
+local signs = {}
+wait_for("signs of the coverage", function()
+  signs = vim.api.nvim_buf_get_extmarks(book, vim.api.nvim_create_namespace("phpelt.coverage"), 0, -1, { details = true })
+  return #signs > 0
+end)
+if #signs ~= 2 or signs[1][2] ~= 8 or signs[1][4].sign_hl_group == signs[2][4].sign_hl_group or signs[2][2] ~= 14 then
+  fail("the signs of the coverage are other than expected: " .. vim.inspect(signs))
+end
 hover(client, "price(3", "function price(int $count): int")
 
 local all = { start = { line = 0, character = 0 }, ["end"] = { line = vim.api.nvim_buf_line_count(0), character = 0 } }

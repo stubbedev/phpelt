@@ -33,11 +33,12 @@ it comes without a server: `go install github.com/stubbedev/phpelt@latest`.
 The [server's settings](https://github.com/stubbedev/phpelt#settings) are in the
 settings editor under `phpelt`, such as `phpelt.level` and
 `phpelt.hints.variableTypes`. Only the values you set are sent to the server, so
-the project decides the rest. The extension has two of its own:
+the project decides the rest. The extension has three of its own:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `phpelt.path` | `""` | Absolute path of the `phpelt` binary; user settings only. A change restarts the server |
+| `phpelt.coverage.marks` | `true` | Mark in the margin what the tests ran, by the last report of `phpelt coverage run` |
 | `phpelt.trace.server` | `off` | Log the messages exchanged with the server to the phpelt output |
 
 ## Commands
@@ -46,7 +47,9 @@ the project decides the rest. The extension has two of its own:
   starts it.
 - **phpelt: Show Output** opens the server's log.
 - **phpelt: Read All Projects Again** has the server forget what it read.
+- **phpelt: Run the Tests That Changes Reach** runs the tests for what changed since
+  the report, or since the last commit, and brings the report up to date.
 
 The lenses above a declaration open its references or implementations. Those above
-a test run it with Pest or PHPUnit, which executes workspace code, so they do
-nothing in Restricted Mode.
+a test run it, and those above a function run the tests that cover it. That executes
+workspace code, so they do nothing in Restricted Mode.
