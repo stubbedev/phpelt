@@ -156,6 +156,10 @@ func (e *evaluation) shown(o *report.Outcome) Outcome {
 	return Outcome{ID: o.Name(), Kind: kind, Line: o.Line, Span: Span{o.Span}}
 }
 
+func shownLoop(l *report.Loop) Loop {
+	return Loop{ID: fmt.Sprintf("l%d", l.ID), Kind: l.Kind.String(), Line: l.Line}
+}
+
 func (o *Outcome) named() string { return "outcome " + o.ID + " " + o.Kind }
 
 // proof gives what rules an outcome of the table out, and whether that is proven.
@@ -233,7 +237,8 @@ func united(x, y report.Hits) report.Hits {
 func (e *evaluation) eachLoop(f *Function, ran *report.Function, places []uint32) {
 	for i := range ran.Loops {
 		l := &ran.Loops[i]
-		shown := Loop{ID: fmt.Sprintf("l%d", l.ID), Kind: l.Kind.String(), Line: l.Line, Unlocated: places[i] == compiled.None}
+		shown := shownLoop(l)
+		shown.Unlocated = places[i] == compiled.None
 		zero, again := compiled.None, compiled.None
 		if places[i] != compiled.None {
 			zero, again = e.outcomeOf(places[i], branches.LoopZero), e.outcomeOf(places[i], branches.LoopAgain)

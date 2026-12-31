@@ -10,8 +10,15 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/stubbedev/phpkit/branches"
+	"github.com/stubbedev/phpkit/codex"
+	"github.com/stubbedev/phpkit/compiled"
+	"github.com/stubbedev/phpkit/names"
+	"github.com/stubbedev/phpkit/project"
+	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/phpelt/coverage/extension"
+	"github.com/stubbedev/phpelt/coverage/gate"
 	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/internal/ui"
@@ -32,8 +39,9 @@ func (a *App) coverageDoctorCmd() *cobra.Command {
 phpelt, and whether it measures a small file as it should. PHP runs with its own
 settings, and no code of the project.
 
-With --report, tell whether a report keeps to its format, and whether the sources
-are those that ran. Whether each branch in it is one of the source is not looked at.`,
+With --report, tell whether a report keeps to its format, whether the sources are those
+that ran, and whether the functions, branches and loops in it are found in them. For one
+that is not found, "coverage gate" cannot tell that a test need not take it.`,
 		Example: "  phpelt coverage doctor\n  phpelt coverage doctor --php /usr/bin/php8.5\n  phpelt coverage doctor --report build/coverage.json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -127,6 +135,8 @@ const (
 	codeNewer   = "newer-report"
 	codeChanged = "source-changed"
 	codeMissing = "source-missing"
+	codeUnread  = "source-unread"
+	codeAbsent  = "not-in-source"
 )
 
 // reportFinding is what is wrong with a report, or with one of its files.
@@ -163,12 +173,17 @@ func (a *App) diagnose(path string) (diagnosis, error) {
 }
 
 func (d *diagnosis) read(from *report.Reader) error {
+	version, err := token.ParseVersion(from.Header().Generator.PHP)
+	if err != nil {
+		return err
+	}
 	type source struct {
 		evaluated bool
-		reportFinding
+		findings  []reportFinding
 	}
 	base := from.Header().Base
 	d.Tests = len(from.Header().Tests.Names())
+	builtins := codex.New(project.New(nil, version), version)
 	return report.Each(from, func(f *report.File, into *source) error {
 		*into = source{}
 		if _, into.evaluated = report.EvalHost(f.Path()); into.evaluated {
@@ -177,11 +192,14 @@ func (d *diagnosis) read(from *report.Reader) error {
 		src, err := os.ReadFile(base.Disk(f.Path()))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			into.reportFinding = reportFinding{f.Path(), codeMissing, "the source is gone"}
+			into.findings = []reportFinding{{f.Path(), codeMissing, "the source is gone"}}
 		case err != nil:
 			return err
 		case report.DigestOf(src) != f.Digest():
-			into.reportFinding = reportFinding{f.Path(), codeChanged, "the source changed since the report was written"}
+			into.findings = []reportFinding{{f.Path(), codeChanged, "the source changed since the report was written"}}
+		default:
+			into.findings, err = absent(f, string(src), sourceCode(version), builtins)
+			return err
 		}
 		return nil
 	}, func(of *source) error {
@@ -189,11 +207,31 @@ func (d *diagnosis) read(from *report.Reader) error {
 		if of.evaluated {
 			d.Evaluated++
 		}
-		if of.Code != "" {
-			d.Findings = append(d.Findings, of.reportFinding)
-		}
+		d.Findings = append(d.Findings, of.findings...)
 		return nil
 	})
+}
+
+// absent finds what of a file of a report is not in its source.
+func absent(f *report.File, src string, of sourceCode, builtins gate.Declarations) ([]reportFinding, error) {
+	tree, err := of.parse(f.Path(), src)
+	if err != nil {
+		return []reportFinding{{f.Path(), codeUnread, err.Error()}}, nil //nolint:nilerr // It is what is wrong with the file.
+	}
+	code := gate.Parsed(compiled.Source{Tree: tree, Text: src, Names: names.Resolve(tree, src), Branches: branches.Find(tree, src)}, builtins)
+	all, err := gate.AbsentFrom(code, f)
+	if err != nil {
+		return nil, err
+	}
+	var found []reportFinding
+	for _, one := range all {
+		problem := "the source has no " + one.Function
+		if one.Text != "" {
+			problem = fmt.Sprintf("the source has no %s at line %d of %s", one.Text, one.Line, one.Function)
+		}
+		found = append(found, reportFinding{f.Path(), codeAbsent, problem})
+	}
+	return found, nil
 }
 
 func (a *App) tellReport(w io.Writer, d diagnosis) {

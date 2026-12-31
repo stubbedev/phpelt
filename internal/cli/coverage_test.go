@@ -213,6 +213,37 @@ func TestCoverageDoctor(t *testing.T) {
 	check("--php "+dir+"/php", 1, "error: "+dir+"/php does not load the extension opcov [extension-not-loaded]\n  add extension=opcov, or the full path of opcov.so, to an INI file that this PHP reads: php --ini lists them\n"+
 		"  https://github.com/stubbedev/opcov/blob/main/docs/troubleshooting.md#extension-not-loaded\nPHP printed:\n  printed\n", "1 problem\n")
 
+	const (
+		ofA    = `"app/A.php":{`
+		opened = `"outcomes":[],"loops":[]}`
+	)
+	inA := func(old, now string) string {
+		before, after, _ := strings.Cut(document, ofA)
+		return before + ofA + changed(t, after, old, now)
+	}
+	for name, tc := range map[string]struct{ report, problem string }{
+		"function": {inA(opened, opened+`,"App\\Shop::shut":{"span":[7,9,8,6],"outcomes":[],"loops":[]}`), `App\Shop::shut`},
+		"outcome":  {inA(opened, `"outcomes":[{"id":"o0","site":4,"kind":"IfTrue","line":7,"span":null,"hits":[0]}],"loops":[]}`), `outcome o0 IfTrue at line 7 of App\Shop::open`},
+		"loop":     {inA(opened, `"outcomes":[],"loops":[{"id":"l0","site":4,"kind":"Foreach","line":7,"zero":[],"second":[0]}]}`), `loop l0 (Foreach) at line 7 of App\Shop::open`},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte(tc.report), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		check("--report "+name+".json", 1, "1 test, 3 files\napp/A.php: error: the source has no "+tc.problem+" [not-in-source]\n", "1 problem\n")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "abstract.json"), []byte(inA(opened, opened+`,"App\\Shop::shut":{"span":null,"outcomes":[],"loops":[]}`)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("--report abstract.json", 0, "1 test, 3 files\n", "no problems\n")
+	unparsed := map[string]string{"app/A.php": "<?php class {\n"}
+	if err := os.WriteFile(filepath.Join(dir, "unparsed.json"), []byte(reportOf(dir, unparsed)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "app/A.php"), []byte(unparsed["app/A.php"]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("--report unparsed.json", 1, "1 test, 1 file\napp/A.php: error: reading app/A.php as PHP 8.5: line 1: syntax error, unexpected '{', expected an identifier [source-unread]\n", "1 problem\n")
+
 	if err := os.WriteFile(filepath.Join(dir, "app/A.php"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
