@@ -1,0 +1,3 @@
+vendor/bin/phpunit --filter '{^(?:Shop\\Tests\\CartTest::testAddsVat(?: with data set .*)?|Shop\\Tests\\PrinterTest::testReceipt(?: with data set .*)?)$}sD' tests/CartTest.php tests/PrinterTest.php
+vendor/bin/phpspec run
+warning: every test runs that vendor/bin/phpspec has, as none of them is found

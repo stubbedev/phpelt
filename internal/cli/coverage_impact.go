@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -13,9 +14,13 @@ import (
 	"github.com/stubbedev/phpelt/coverage/impact"
 	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/internal/ui"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
-const formatFilter = "filter"
+const (
+	formatFilter   = "filter"
+	formatCommands = "commands"
+)
 
 func (a *App) coverageImpactCmd() *cobra.Command {
 	var of chosen
@@ -23,7 +28,7 @@ func (a *App) coverageImpactCmd() *cobra.Command {
 	var path, format string
 	var ignored []string
 	var whole bool
-	formats := []string{formatText, formatJSON, formatFilter}
+	formats := []string{formatText, formatJSON, formatFilter, formatCommands}
 	cmd := &cobra.Command{
 		Use:   "impact",
 		Short: "Select the tests that a change can reach",
@@ -37,43 +42,24 @@ The report has to be of the code before the change, file by file. Without one, l
 what changed with what uses it, and select every test.
 
 The exit code is 1 where every test has to run. The filter is what PHPUnit, Pest and
-paratest take as --filter, and nothing where no test has to run.`,
+paratest take as --filter, and nothing where no test has to run. The commands are those
+of the runners in the project, one on each line for a shell in its directory, also where every test runs.
+A runner that cannot be told to run a test alone runs all of its file.`,
 		Example: `  phpelt coverage impact --report build/coverage.json --base main
   tests=$(phpelt coverage impact --report build/coverage.json -f filter) || tests=/./
-  [ -z "$tests" ] || vendor/bin/phpunit --filter "$tests"`,
+  [ -z "$tests" ] || vendor/bin/phpunit --filter "$tests"
+  phpelt coverage impact --report build/coverage.json -f commands | sh -e`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := known(format, formats); err != nil {
 				return err
 			}
-			selection, err := a.impact(cmd.Context(), &of, &changed, path, ignored, whole)
+			selection, now, err := a.impact(cmd.Context(), &of, &changed, path, ignored, whole)
 			if err != nil {
 				return err
 			}
-			expression, cannot := selection.Filter()
-			err = files.Buffered(a.Stdout, func(out io.Writer) error {
-				switch format {
-				case formatJSON:
-					return asJSON(out, selection)
-				case formatFilter:
-					if expression != "" {
-						_, err := io.WriteString(out, expression+"\n")
-						return err
-					}
-				default:
-					a.impactText(out, selection)
-				}
-				return nil
-			})
-			if err != nil {
+			if err := a.tellImpact(selection, now, format); err != nil {
 				return err
-			}
-			if format == formatFilter && cannot != "" {
-				a.warn("run every test: " + cannot)
-				for _, why := range reasons(selection) {
-					a.warn(why)
-				}
-				return errFound
 			}
 			if selection.Every {
 				return errFound
@@ -90,24 +76,98 @@ paratest take as --filter, and nothing where no test has to run.`,
 	return cmd
 }
 
-func (a *App) impact(ctx context.Context, of *chosen, changed *changed, path string, ignored []string, whole bool) (*impact.Selection, error) {
+// planned is a selection with the commands that run it.
+type planned struct {
+	*impact.Selection
+	*impact.Plan
+}
+
+func (a *App) tellImpact(selection *impact.Selection, now func() (*workspace.Opened, error), format string) error {
+	plan := func() (*impact.Plan, error) {
+		project, err := now()
+		if err != nil {
+			return nil, err
+		}
+		plan, err := selection.Plan(project)
+		if err == nil {
+			a.tellPlan(plan)
+		}
+		return plan, err
+	}
+	switch format {
+	case formatJSON:
+		plan, err := plan()
+		if errors.Is(err, impact.ErrNoRunner) {
+			a.warn(err.Error())
+		} else if err != nil {
+			return err
+		}
+		return files.Buffered(a.Stdout, func(out io.Writer) error { return asJSON(out, planned{selection, plan}) })
+	case formatCommands:
+		plan, err := plan()
+		if err != nil {
+			return err
+		}
+		return files.Buffered(a.Stdout, func(out io.Writer) error {
+			for _, command := range slices.Concat(plan.Commands, plan.Blind) {
+				fmt.Fprintln(out, shellLine(command))
+			}
+			return nil
+		})
+	case formatFilter:
+		expression, cannot := selection.Filter()
+		if cannot != "" {
+			a.warn("run every test: " + cannot)
+			for _, why := range reasons(selection) {
+				a.warn(why)
+			}
+			return errFound
+		}
+		if expression != "" {
+			fmt.Fprintln(a.Stdout, expression)
+		}
+		return nil
+	}
+	return files.Buffered(a.Stdout, func(out io.Writer) error {
+		a.impactText(out, selection)
+		return nil
+	})
+}
+
+// tellPlan warns of what else runs than what was selected.
+func (a *App) tellPlan(plan *impact.Plan) {
+	for _, command := range plan.Blind {
+		a.warn("every test runs that " + command[0] + " has, as none of them is found")
+	}
+	for _, path := range plan.Widened {
+		a.warn("every test of " + path + " runs, as its runner cannot be told to run only some")
+	}
+	for _, path := range plan.Outside {
+		a.warn("the tests of " + path + " do not run, as no suite has them")
+	}
+}
+
+// impact selects tests, and gives the project as it is after the change.
+func (a *App) impact(ctx context.Context, of *chosen, changed *changed, path string, ignored []string, whole bool) (*impact.Selection, func() (*workspace.Opened, error), error) {
 	s, err := a.sides(ctx, of, changed)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out, err := a.below(ignored)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	question := impact.Question{Change: s.Change, Before: s.Before, After: s.After, Project: s.dir, Ignored: out, WholeFiles: whole}
 	if path == "" {
-		return impact.WithoutReport(ctx, question)
+		selection, err := impact.WithoutReport(ctx, question)
+		return selection, s.After, err
 	}
 	baseline, err := a.baseline(path, s)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return impact.Select(ctx, question, baseline)
+	selection, err := impact.Select(ctx, question, baseline)
+	return selection, s.After, err
 }
 
 // baseline reads a report of the code before a change.

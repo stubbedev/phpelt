@@ -1,6 +1,7 @@
 package impact
 
 import (
+	"path/filepath"
 	"slices"
 
 	"github.com/stubbedev/phpkit/session"
@@ -12,26 +13,53 @@ import (
 type suite struct {
 	tests []tests.Test
 	at    map[tests.ID]int
+	// by has the runners that find each test.
+	by [][]int
 	// near has the tests that a file has something for, and based those that a class gives their object,
 	// by its name in lower case.
 	near, based map[string][]int
 	unread      map[string][]tests.Part
-	runners     []tests.Runner
+	runners     []runner
+	// cached are the files and directories in which the runners keep what came of the last run.
+	cached []string
+}
+
+// runner is one of a project, with what that tells it.
+type runner struct {
+	tests.Runner
+	// suites are nil where they are not known. The runner finds tests, or has some unread that may be tests.
+	suites        []tests.Suite
+	finds, unread bool
+}
+
+// runs tells whether a file is in one of the suites.
+func (r *runner) runs(file string) bool {
+	return slices.ContainsFunc(r.suites, func(suite tests.Suite) bool { return suite.Has(filepath.ToSlash(file)) })
 }
 
 func suiteOf(s *session.Session) (*suite, error) {
 	all := &suite{at: map[tests.ID]int{}, near: map[string][]int{}, based: map[string][]int{}, unread: map[string][]tests.Part{}}
 	hooks := map[string][]string{}
-	err := s.Tests(func(runner tests.Runner, found tests.Table) {
-		all.runners = append(all.runners, runner)
+	err := s.Tests(func(by tests.Runner, found tests.Table) {
+		at := runner{Runner: by, unread: slices.ContainsFunc(found.Unread, func(u tests.Unread) bool { return u.Part == tests.PartName })}
+		at.finds = at.unread || len(found.Tests) > 0
+		if settings, err := by.Settings(); err == nil {
+			at.suites = settings.Suites
+			all.cached = append(all.cached, settings.Cache...)
+		}
+		all.runners = append(all.runners, at)
 		for _, hook := range found.Hooks {
 			hooks[hook.Class] = append(hooks[hook.Class], hook.File)
 		}
 		for _, test := range found.Tests {
-			if _, twice := all.at[test.Whole()]; !twice {
-				all.at[test.Whole()] = len(all.tests)
+			i, twice := all.at[test.Whole()]
+			if !twice {
+				i = len(all.tests)
+				all.at[test.Whole()] = i
 				all.tests = append(all.tests, test)
+				all.by = append(all.by, nil)
 			}
+			all.by[i] = append(all.by[i], len(all.runners)-1)
 		}
 		for _, unread := range found.Unread {
 			all.unread[unread.File] = append(all.unread[unread.File], unread.Part)

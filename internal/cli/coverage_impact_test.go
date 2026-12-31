@@ -218,6 +218,58 @@ func TestCoverageImpactFilter(t *testing.T) {
 	}
 }
 
+// The commands of other runners than PHPUnit are those of phpkit, so what matters here is that each test goes to the
+// one that runs it.
+func TestCoverageImpactCommands(t *testing.T) {
+	const spec = "<?php\n\nnamespace spec\\Shop;\n\nclass %sSpec extends \\PhpSpec\\ObjectBehavior\n{\n%s    function it_is_empty(): void\n    {\n    }\n}\n"
+	body := edit{path: "src/Vat.php", from: "PERCENT, 100", to: "PERCENT, 100) + (0"}
+	for _, c := range []struct {
+		name          string
+		packages      string
+		before, edits []edit
+		exit          int
+	}{
+		{"none", "", nil, nil, 0},
+		{"some", "", nil, []edit{body, {path: "tests/FreeTest.php", from: "assertSame(0", to: "assertEquals(0"}}, 0},
+		{"every", "", nil, []edit{{path: "src/Vat.php", from: "= 25", to: "= 26"}}, 1},
+		{"every-by-pest", "pestphp/pest 4.0.0", nil, []edit{{path: "src/Vat.php", from: "= 25", to: "= 26"}}, 1},
+		{"runners", "phpspec/phpspec 8.0.0,behat/behat 3.23.0", []edit{
+			{path: "tests/ObjectBehavior.php", to: "<?php\n\nnamespace PhpSpec;\n\nabstract class ObjectBehavior\n{\n}\n"},
+			{path: "spec/CartSpec.php", to: fmt.Sprintf(spec, "Cart", "")},
+			{path: "spec/VatSpec.php", to: fmt.Sprintf(spec, "Vat", "    use Given;\n\n")},
+			{path: "composer.json", from: `"tests/"`, to: `"tests/", "spec\\Shop\\": "spec/"`},
+			{path: "features/it's one.feature", to: "Feature: a\n  Scenario: b\n    Given c\n"},
+		}, []edit{body}, 0},
+		{"blind", "phpspec/phpspec 8.0.0", []edit{{path: "spec/CartSpec.php", to: fmt.Sprintf(spec, "Cart", "")}}, []edit{body}, 0},
+		{"every-blind", "phpspec/phpspec 8.0.0", nil, []edit{{path: "src/Vat.php", from: "= 25", to: "= 26"}}, 1},
+		{"no-suite", "", []edit{{path: "slow/SlowTest.php", to: strings.ReplaceAll(string(must(os.ReadFile("testdata/plain/tests/FreeTest.php"))), "FreeTest", "SlowTest")}, {path: "composer.json", from: `"tests/"`, to: `["tests/", "slow/"]`}}, []edit{body}, 0},
+		{"cache", "", nil, []edit{{path: ".phpunit.result.cache", to: "{}"}}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := repository(t, "plain")
+			apply(t, dir, c.before...)
+			for more := range strings.SplitSeq(c.packages, ",") {
+				if name, version, is := strings.Cut(more, " "); is {
+					apply(t, dir, edit{path: "vendor/composer/installed.json", from: `"packages": [`, to: fmt.Sprintf(`"packages": [{"name": %q, "version": %q, "install-path": "../%s"}, `, name, version, name)})
+				}
+			}
+			if c.before != nil || c.packages != "" {
+				commit(t, dir)
+			}
+			path := reportFor(t, dir, "src", plainTests, plainRan())
+			apply(t, dir, c.edits...)
+			for _, format := range []string{"commands", "json"} {
+				exit, out, told := run(dir, "", false, "coverage", "impact", "--report", path, "--format", format)
+				if exit != c.exit {
+					t.Errorf("exit %d: %s%s", exit, told, out)
+				}
+				golden(t, "commands-"+c.name+"."+format, out+told)
+			}
+		})
+	}
+}
+
 func TestCoverageImpactOfAnotherBaseline(t *testing.T) {
 	dir := repository(t, "plain")
 	path := reportFor(t, dir, "src", plainTests, plainRan())

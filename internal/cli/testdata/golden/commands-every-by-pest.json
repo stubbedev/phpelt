@@ -1,0 +1,1 @@
+{"every":true,"why":[],"tests":[],"classes":[],"files":[{"path":"src/Vat.php","change":"changed","effect":"every test","why":"the signature of the class constant Shop\\Vat::PERCENT changed, and no report tells which tests see that","tests":0}],"commands":[["vendor/bin/pest"]],"widened":[],"outside":[]}

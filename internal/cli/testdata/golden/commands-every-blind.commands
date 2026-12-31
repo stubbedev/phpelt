@@ -1,0 +1,3 @@
+vendor/bin/phpunit
+vendor/bin/phpspec run
+warning: every test runs that vendor/bin/phpspec has, as none of them is found

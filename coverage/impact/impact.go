@@ -92,6 +92,9 @@ type Selection struct {
 	Uses *review.Uses `json:"uses,omitzero"`
 	// filters is what a filter matches the tests by, and the classes, by their names here.
 	filters map[string]tests.ID
+	// chosen has what is selected of each test of the suite, and known those that the report has.
+	chosen, known []bool
+	suite         *suite
 }
 
 // Question is what to select tests for.
@@ -122,6 +125,7 @@ func Select(ctx context.Context, q Question, b *Baseline) (*Selection, error) {
 			}
 		}
 	}
+	s.cached = change.Below(q.Project, suite.cached)
 	s.former = sync.OnceValues(func() (version, error) { return versionOf(q.Before) })
 	if err := s.members(); err != nil {
 		return nil, err
@@ -199,6 +203,8 @@ type selector struct {
 	// version is the project after the change.
 	version
 	base *Baseline
+	// cached tells of a file that a runner writes itself.
+	cached func(path string) bool
 	// former gives the project before the change once it is asked for.
 	former func() (version, error)
 	files  map[string]*changed
@@ -261,7 +267,7 @@ func (c *changed) what() string {
 func (s *selector) file(ctx context.Context, path string) (File, error) {
 	c := s.files[path]
 	f := File{Path: s.shown(path), Change: c.what()}
-	if s.Ignored(path) {
+	if s.Ignored(path) || s.cached(path) {
 		f.Effect = Ignored
 		return f, nil
 	}
@@ -274,7 +280,9 @@ func (s *selector) file(ctx context.Context, path string) (File, error) {
 		f.Effect, f.Why = Every, why
 	}
 	if known := s.base.files[path]; s.WholeFiles && known != nil && f.Effect != Every {
-		if why := s.hit(known.by); why != "" {
+		if len(known.by) == 0 {
+			f.Effect, f.Why = Every, "the report has it and no test that ran a line of it, so which load it is not known"
+		} else if why := s.hit(known.by); why != "" {
 			f.Effect, f.Why = Every, f.Path+" "+why
 		}
 	}
@@ -575,6 +583,12 @@ func (s *selector) name(result *Selection) {
 			result.Tests = append(result.Tests, s.suite.tests[at].Member())
 		}
 	}
+	result.suite, result.chosen, result.known = s.suite, make([]bool, len(s.suite.tests)), make([]bool, len(s.suite.tests))
+	for _, at := range s.tested {
+		if at != unseen {
+			result.known[at] = true
+		}
+	}
 	result.filters = make(map[string]tests.ID, len(s.suite.tests))
 	for _, test := range s.suite.tests {
 		result.filters[test.Member()] = test.Filter
@@ -589,6 +603,7 @@ func (s *selector) name(result *Selection) {
 		if is {
 			result.Tests = append(result.Tests, s.suite.tests[i].Member())
 		}
+		result.chosen[i] = s.runs(i)
 	}
 	for class := range s.classes {
 		result.Classes = append(result.Classes, class)

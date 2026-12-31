@@ -1,0 +1,2 @@
+vendor/bin/phpunit --filter '{^(?:Shop\\Tests\\CartTest::testAddsVat(?: with data set .*)?|Shop\\Tests\\PrinterTest::testReceipt(?: with data set .*)?)$}sD' tests/CartTest.php tests/PrinterTest.php
+warning: the tests of slow/SlowTest.php do not run, as no suite has them

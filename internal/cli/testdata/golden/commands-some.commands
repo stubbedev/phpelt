@@ -1,0 +1,1 @@
+vendor/bin/phpunit --filter '{^(?:Shop\\Tests\\CartTest::testAddsVat(?: with data set .*)?|Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?|Shop\\Tests\\PrinterTest::testReceipt(?: with data set .*)?)$}sD' tests/CartTest.php tests/FreeTest.php tests/PrinterTest.php
