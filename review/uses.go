@@ -99,7 +99,7 @@ type Unknown struct {
 
 // Find gives what the user names: a member, a function, a constant or a class as code does, a
 // file, or the code at file:line. Paths are relative to a directory.
-func Find(at *workspace.Opened, dir string, names []string) ([]session.Code, error) {
+func Find(at *workspace.Known, dir string, names []string) ([]session.Code, error) {
 	var all []session.Code
 	for _, name := range names {
 		found, err := find(at, dir, name)
@@ -115,7 +115,7 @@ func Find(at *workspace.Opened, dir string, names []string) ([]session.Code, err
 	return all, nil
 }
 
-func find(at *workspace.Opened, dir, name string) ([]session.Code, error) {
+func find(at *workspace.Known, dir, name string) ([]session.Code, error) {
 	file, line := name, 0
 	if before, after, cut := strings.CutLast(name, ":"); cut && !strings.HasSuffix(before, ":") {
 		if n, err := strconv.Atoi(after); err == nil {
@@ -125,7 +125,7 @@ func find(at *workspace.Opened, dir, name string) ([]session.Code, error) {
 	path := at.Autoload.Physical(absolute(dir, file))
 	if slices.Contains(at.Files(), path) {
 		if line == 0 {
-			return at.Graph().In(path), nil
+			return at.In(path), nil
 		}
 		return onLine(at, path, name, line)
 	}
@@ -153,7 +153,7 @@ func find(at *workspace.Opened, dir, name string) ([]session.Code, error) {
 	return found, nil
 }
 
-func onLine(at *workspace.Opened, path, name string, line int) ([]session.Code, error) {
+func onLine(at *workspace.Known, path, name string, line int) ([]session.Code, error) {
 	src, err := at.Source(path)
 	if err != nil {
 		return nil, err
@@ -179,7 +179,7 @@ func OfChange(ctx context.Context, before, after func() (*workspace.Opened, erro
 	if err != nil {
 		return nil, err
 	}
-	found, err := Of(ctx, now, asked, depth)
+	found, err := Of(ctx, now.Known(now.Graph()), asked, depth)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func OfChange(ctx context.Context, before, after func() (*workspace.Opened, erro
 	if err != nil {
 		return nil, err
 	}
-	former, err := Of(ctx, was, gone, depth)
+	former, err := Of(ctx, was.Known(was.Graph()), gone, depth)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func OfChange(ctx context.Context, before, after func() (*workspace.Opened, erro
 // Changed gives the members that a change is of, as they are after it or were where they are gone,
 // and the files of which nothing tells what the change does.
 func Changed(ctx context.Context, after *workspace.Opened, of *change.Change) ([]Asked, []Unknown, error) {
-	p := looked(after)
+	p := looked(after.Known(after.Graph()))
 	found, err := changes.Of(of.Files, after.Templates(), after.Version)
 	if err != nil {
 		return nil, nil, err
@@ -268,7 +268,7 @@ func lined(p *project, of *change.Change, m changes.Member, gone bool) (Lines, e
 }
 
 // Named makes code that is there what the uses are of.
-func Named(at *workspace.Opened, codes []session.Code) ([]Asked, error) {
+func Named(at *workspace.Known, codes []session.Code) ([]Asked, error) {
 	p := looked(at)
 	asked := make([]Asked, len(codes))
 	for i, code := range codes {
@@ -282,7 +282,7 @@ func Named(at *workspace.Opened, codes []session.Code) ([]Asked, error) {
 }
 
 // Of finds what uses what was asked about, up to a depth, or at any where that is 0.
-func Of(ctx context.Context, at *workspace.Opened, asked []Asked, depth int) (*Uses, error) {
+func Of(ctx context.Context, at *workspace.Known, asked []Asked, depth int) (*Uses, error) {
 	u := &Uses{Asked: asked, Users: []User{}, Former: []User{}, Outside: []Outer{}, Open: []Open{}, Unknown: []Unknown{}, Files: len(at.Files())}
 	if len(asked) == 0 {
 		return u, nil
@@ -292,7 +292,7 @@ func Of(ctx context.Context, at *workspace.Opened, asked []Asked, depth int) (*U
 	for i, a := range asked {
 		codes[i] = a.is
 	}
-	found, err := p.graph.To(ctx, session.Limit{Depth: depth}, codes...)
+	found, err := p.To(ctx, session.Limit{Depth: depth}, codes...)
 	if err != nil {
 		return nil, err
 	}

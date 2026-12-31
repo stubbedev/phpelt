@@ -131,7 +131,8 @@ func Draw(ctx context.Context, before, after *workspace.Opened, of *change.Chang
 	if err != nil {
 		return nil, err
 	}
-	d := drawing{Graph: &Graph{Risks: Risks{Open: []Open{}}, Base: of.Base, Head: of.Head, Depth: depth, Nodes: []Node{}, Edges: []Edge{}, Unknown: append([]Unknown{}, unknown...)}, before: looked(before), after: looked(after), at: map[Code]int{}, edges: map[edgeKey]int{}, changed: map[session.Code]How{}, renamed: map[session.Code]session.Code{}}
+	was, is := before.Graph(), after.Graph()
+	d := drawing{Graph: &Graph{Risks: Risks{Open: []Open{}}, Base: of.Base, Head: of.Head, Depth: depth, Nodes: []Node{}, Edges: []Edge{}, Unknown: append([]Unknown{}, unknown...)}, before: looked(before.Known(was)), after: looked(after.Known(is)), at: map[Code]int{}, edges: map[edgeKey]int{}, changed: map[session.Code]How{}, renamed: map[session.Code]session.Code{}}
 	var level []int
 	for _, c := range found {
 		if !c.Added() && !c.Removed() {
@@ -155,7 +156,7 @@ func Draw(ctx context.Context, before, after *workspace.Opened, of *change.Chang
 	if err := d.lines(); err != nil {
 		return nil, err
 	}
-	if err := d.broken(ctx); err != nil {
+	if err := d.broken(ctx, was, is); err != nil {
 		return nil, err
 	}
 	d.finish()
@@ -215,7 +216,7 @@ func (d *drawing) leading(ctx context.Context, of []int, depth int) (next []int,
 		if len(codes) == 0 {
 			continue
 		}
-		found, err := p.graph.To(ctx, session.Limit{Depth: 1}, codes...)
+		found, err := p.To(ctx, session.Limit{Depth: 1}, codes...)
 		if err != nil {
 			return nil, err
 		}
@@ -323,9 +324,9 @@ func (d *drawing) lines() error {
 }
 
 // broken finds what the project lacks of all that frameworks are told to run, and had before.
-func (d *drawing) broken(ctx context.Context) error {
-	missing := func(p *project) ([]Outer, error) {
-		calls, err := p.graph.Calls(ctx)
+func (d *drawing) broken(ctx context.Context, before, after *session.Graph) error {
+	missing := func(p *project, graph *session.Graph) ([]Outer, error) {
+		calls, err := graph.Calls(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -345,11 +346,11 @@ func (d *drawing) broken(ctx context.Context) error {
 		}
 		return all, nil
 	}
-	was, err := missing(d.before)
+	was, err := missing(d.before, before)
 	if err != nil {
 		return err
 	}
-	is, err := missing(d.after)
+	is, err := missing(d.after, after)
 	if err != nil {
 		return err
 	}

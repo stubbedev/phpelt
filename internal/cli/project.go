@@ -77,12 +77,17 @@ func (m maybe[T]) String() string {
 
 func (m maybe[T]) Type() string { return fmt.Sprintf("%T", *new(T)) }
 
+// at gives the directory of the project that the flags are about.
+func (a *App) at(c *chosen) (string, error) {
+	if err := c.options.Check(); err != nil {
+		return "", err
+	}
+	return a.directory(c.dir)
+}
+
 // read reads the configuration of the project that the flags are about.
 func (a *App) read(c *chosen) (workspace.Layout, error) {
-	if err := c.options.Check(); err != nil {
-		return workspace.Layout{}, err
-	}
-	dir, err := a.directory(c.dir)
+	dir, err := a.at(c)
 	if err != nil {
 		return workspace.Layout{}, err
 	}
@@ -98,16 +103,60 @@ func (a *App) open(c *chosen) (*workspace.Opened, error) {
 	return l.Open()
 }
 
+// known gives the project that the flags are about to who asks what uses what in it. It is as it was kept, if nothing
+// changed since, and else it is read and kept.
+func (a *App) known(ctx context.Context, c *chosen, use func(*workspace.Known) error) error {
+	if a.Cache == "" {
+		project, err := a.open(c)
+		if err != nil {
+			return err
+		}
+		return use(project.Known(project.Graph()))
+	}
+	dir, err := a.at(c)
+	if err != nil {
+		return err
+	}
+	keeper, err := workspace.NewKeeper(a.Cache)
+	if err != nil {
+		return err
+	}
+	kept, err := keeper.Find(a.Host, dir, c.options)
+	if err != nil {
+		return err
+	}
+	if kept != nil {
+		a.unfollowed(&kept.Layout)
+		return errors.Join(use(kept.Known), kept.Close())
+	}
+	project, err := keeper.Read(a.Host, dir, c.options)
+	if err != nil {
+		return err
+	}
+	a.unfollowed(&project.Layout)
+	if err := use(project.Known); err != nil {
+		return err
+	}
+	if err := project.Keep(ctx); err != nil && ctx.Err() == nil {
+		a.warn("the project is read anew each time: " + err.Error())
+	}
+	return ctx.Err()
+}
+
 // layout reads the configuration of a project, and tells what of it is not followed.
 func (a *App) layout(c *chosen) (workspace.Layout, error) {
 	l, err := a.read(c)
 	if err != nil {
 		return workspace.Layout{}, err
 	}
+	a.unfollowed(&l)
+	return l, nil
+}
+
+func (a *App) unfollowed(l *workspace.Layout) {
 	for _, part := range l.Unfollowed() {
 		a.warn(part)
 	}
-	return l, nil
 }
 
 func (a *App) directory(given string) (string, error) {

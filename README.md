@@ -57,6 +57,9 @@ git diff -U0 | phpelt uses --diff -
 A call that may run any of many methods, as one on an interface does, is shown for the 8 nearest of them, with the
 number of the others.
 
+The first answer for a project reads all of it. What it finds is kept in the cache directory of the
+user, so the next one takes a fraction of a second as long as no file of the project changed.
+
 A use may be written, implied by PHP, or made by a framework, as a route that runs its
 action, and is `certain`, `possible` or `by name`. A use of which it is not known what it
 is of is listed apart, with the reason. What changed is what git has as different: new

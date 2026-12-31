@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/phpelt/internal/markdown"
 	"github.com/stubbedev/phpelt/internal/ui"
 	"github.com/stubbedev/phpelt/review"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
 // formatFiles lists the lines of each piece of code, as other commands take them.
@@ -47,35 +48,34 @@ with the reason.
 			if len(args) > 0 && changed.given() {
 				return fmt.Errorf("a change and members are not looked for together: leave out %s", strings.Join(args, " "))
 			}
-			var found *review.Uses
-			var dir string
-			var err error
-			if len(args) > 0 {
-				found, dir, err = a.usesOf(cmd.Context(), &of, args, int(depth))
-			} else {
-				found, dir, err = a.usesOfChange(cmd.Context(), &of, &changed, int(depth))
-			}
-			if err != nil {
-				return err
-			}
-			has, err := a.inProject(dir, paths)
-			if err != nil {
-				return err
-			}
-			found.Within(has)
-			return files.Buffered(a.Stdout, func(out io.Writer) error {
-				switch format {
-				case formatJSON:
-					return asJSON(out, found)
-				case formatMarkdown:
-					usesMarkdown(out, found)
-				case formatFiles:
-					usesFiles(out, found)
-				default:
-					a.usesText(out, found)
+			show := func(found *review.Uses, dir string) error {
+				has, err := a.inProject(dir, paths)
+				if err != nil {
+					return err
 				}
-				return nil
-			})
+				found.Within(has)
+				return files.Buffered(a.Stdout, func(out io.Writer) error {
+					switch format {
+					case formatJSON:
+						return asJSON(out, found)
+					case formatMarkdown:
+						usesMarkdown(out, found)
+					case formatFiles:
+						usesFiles(out, found)
+					default:
+						a.usesText(out, found)
+					}
+					return nil
+				})
+			}
+			if len(args) > 0 {
+				return a.usesOf(cmd.Context(), &of, args, int(depth), show)
+			}
+			found, dir, err := a.usesOfChange(cmd.Context(), &of, &changed, int(depth))
+			if err != nil {
+				return err
+			}
+			return show(found, dir)
 		},
 	}
 	of.project(cmd)
@@ -86,21 +86,23 @@ with the reason.
 	return cmd
 }
 
-func (a *App) usesOf(ctx context.Context, of *chosen, names []string, depth int) (*review.Uses, string, error) {
-	project, err := a.open(of)
-	if err != nil {
-		return nil, "", err
-	}
-	codes, err := review.Find(project, a.Dir, names)
-	if err != nil {
-		return nil, "", err
-	}
-	asked, err := review.Named(project, codes)
-	if err != nil {
-		return nil, "", err
-	}
-	found, err := review.Of(ctx, project, asked, depth)
-	return found, project.Root.Dir, err
+// usesOf shows what uses members while their project is open, as what is found refers to it.
+func (a *App) usesOf(ctx context.Context, of *chosen, names []string, depth int, show func(found *review.Uses, dir string) error) error {
+	return a.known(ctx, of, func(project *workspace.Known) error {
+		codes, err := review.Find(project, a.Dir, names)
+		if err != nil {
+			return err
+		}
+		asked, err := review.Named(project, codes)
+		if err != nil {
+			return err
+		}
+		found, err := review.Of(ctx, project, asked, depth)
+		if err != nil {
+			return err
+		}
+		return show(found, project.Root.Dir)
+	})
 }
 
 func (a *App) usesOfChange(ctx context.Context, of *chosen, changed *changed, depth int) (*review.Uses, string, error) {

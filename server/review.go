@@ -85,7 +85,7 @@ func findUses(ctx context.Context, c *call, given []protocol.LSPAny) (any, error
 	if err != nil {
 		return nil, err
 	}
-	codes, err := review.Find(v.Opened, v.Root.Dir, of.Names)
+	codes, err := review.Find(v.Known(v.Graph()), v.Root.Dir, of.Names)
 	if err != nil {
 		return nil, err
 	}
@@ -110,11 +110,12 @@ func findUses(ctx context.Context, c *call, given []protocol.LSPAny) (any, error
 }
 
 func (v *view) usesOf(ctx context.Context, codes []session.Code, depth int) (*review.Uses, error) {
-	asked, err := review.Named(v.Opened, codes)
+	known := v.Known(v.Graph())
+	asked, err := review.Named(known, codes)
 	if err != nil {
 		return nil, err
 	}
-	return review.Of(ctx, v.Opened, asked, depth)
+	return review.Of(ctx, known, asked, depth)
 }
 
 func (v *view) usesOfChange(ctx context.Context, of reviewed) (*review.Uses, error) {

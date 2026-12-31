@@ -46,14 +46,13 @@ type Place struct {
 
 // project is one version of a project, with its graph and the lines of the files that were looked at.
 type project struct {
-	*workspace.Opened
-	graph *session.Graph
+	*workspace.Known
 	own   map[string]struct{}
 	lines map[string]ast.Lines
 }
 
-func looked(at *workspace.Opened) *project {
-	p := &project{at, at.Graph(), map[string]struct{}{}, map[string]ast.Lines{}}
+func looked(at *workspace.Known) *project {
+	p := &project{at, map[string]struct{}{}, map[string]ast.Lines{}}
 	for _, path := range at.Files() {
 		p.own[path] = struct{}{}
 	}

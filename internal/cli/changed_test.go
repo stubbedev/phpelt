@@ -2,11 +2,14 @@ package cli_test
 
 import (
 	"flag"
+	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 var update = flag.Bool("update", false, "write the expected output again")
@@ -123,6 +126,74 @@ func TestUses(t *testing.T) {
 			golden(t, "uses-"+c.name, out)
 		})
 	}
+}
+
+// TestUsesOfAKeptProject asks a project that was kept, and again after it changed.
+func TestUsesOfAKeptProject(t *testing.T) {
+	for _, c := range []struct {
+		name, project string
+		args          []string
+		edit          edit
+	}{
+		{"member", "plain", []string{"Shop\\Cart::total()", "--depth", "0"}, edit{path: "src/Late.php", to: "<?php\n\nnamespace Shop;\n\nfunction late(Cart $cart): int\n{\n    return $cart->total();\n}\n"}},
+		{"line", "plain", []string{"src/Cart.php:20"}, edit{path: "src/Cart.php", from: "<?php\n", to: "<?php\n\n"}},
+		{"file", "plain", []string{"src/Vat.php", "--format", "files"}, edit{path: "src/Cart.php", gone: true}},
+		{"laravel", "laravel", []string{"App\\Services\\Report::render", "--depth", "2"}, edit{path: "app/Services/Report.php", from: "<?php\n", to: "<?php\n\n"}},
+		{"symfony", "symfony", []string{"App\\Controller\\Status::index", "--depth", "0"}, edit{path: "src/Controller/Late.php", to: "<?php\n\nnamespace App\\Controller;\n\nfinal class Late\n{\n    public function index(Status $status): mixed\n    {\n        return $status->index();\n    }\n}\n"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir, cache := repository(t, c.project), t.TempDir()
+			args := append([]string{"uses"}, c.args...)
+			const settled = 60 * time.Millisecond
+			ask := func(kept bool) (out string) {
+				t.Helper()
+				time.Sleep(settled)
+				before := keptProjects(t, cache)
+				exit, out, told := cached(cache, dir, "", false, args...)
+				if exit != 0 || told != "" {
+					t.Fatalf("exit %d: %s", exit, told)
+				}
+				after := keptProjects(t, cache)
+				if len(after) != 1 {
+					t.Fatalf("%d projects are kept", len(after))
+				}
+				if same := maps.Equal(before, after); same != kept {
+					t.Errorf("answered from the kept project: %t, want %t", same, kept)
+				}
+				return out
+			}
+			golden(t, "uses-"+c.name, ask(false))
+			golden(t, "uses-"+c.name, ask(true))
+			apply(t, dir, c.edit)
+			_, want, _ := run(dir, "", false, args...)
+			for _, kept := range []bool{false, true} {
+				if got := ask(kept); got != want {
+					t.Errorf("after an edit: got\n%s\nand not\n%s", got, want)
+				}
+			}
+		})
+	}
+}
+
+// keptProjects gives the files below a cache with when each was written.
+func keptProjects(t *testing.T, cache string) map[string]time.Time {
+	t.Helper()
+	found := map[string]time.Time{}
+	err := filepath.WalkDir(cache, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		is, err := entry.Info()
+		if err == nil {
+			found[path] = is.ModTime()
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
 }
 
 func TestUsesOfAChange(t *testing.T) {

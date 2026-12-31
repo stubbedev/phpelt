@@ -53,11 +53,16 @@ func project(t *testing.T, files map[string]string) string {
 }
 
 func run(dir, stdin string, color bool, args ...string) (exit int, out, err string) {
+	return cached("", dir, stdin, color, args...)
+}
+
+// cached is run with a directory for what can be made again.
+func cached(cache, dir, stdin string, color bool, args ...string) (exit int, out, err string) {
 	var to, told bytes.Buffer
 	exit = cli.New(cli.Machine{
 		Stdin: io.NopCloser(strings.NewReader(stdin)), Stdout: sink{&to}, Stderr: &told,
 		Out: ui.NewStyle(color), Err: ui.NewStyle(color),
-		Host: composer.OSHost(), Dir: dir, Version: "test",
+		Host: composer.OSHost(), Dir: dir, Cache: cache, Version: "test",
 	}).Run(context.Background(), args)
 	return exit, to.String(), told.String()
 }

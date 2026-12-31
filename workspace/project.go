@@ -357,14 +357,6 @@ func (l *Layout) Styled() style.Project {
 	return style.Project{FS: l.Root.Host.FS, Autoload: l.Autoload, Version: l.Version}
 }
 
-// ReadFile gives the source of a file as the project has it, or as it is on disk.
-func (o *Opened) ReadFile(path string) (string, error) {
-	if src, err := o.Source(path); err == nil {
-		return src, nil
-	}
-	return hostfs.ReadString(o.Root.Host.FS, path)
-}
-
 // Under tells whether a path is a directory or below it.
 func Under(dir, path string) bool {
 	_, below := hostfs.Within(dir, path)
