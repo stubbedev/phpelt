@@ -212,11 +212,7 @@ func usesMarkdown(out io.Writer, found *review.Uses) {
 		items = append(items, fmt.Sprintf("%s: %s, %s", markdown.Code(by.Path+":"+strconv.Itoa(by.Line)), markdown.Code(by.Of), strings.TrimSpace(by.By+" "+by.On)))
 	}
 	doc.List("Run without the code of the project", items)
-	items = nil
-	for _, open := range found.Open {
-		items = append(items, fmt.Sprintf("%s in %s may use %s: %s", markdown.Code(open.Path+":"+strconv.Itoa(open.Line)), markdown.Code(open.In.String()), markdown.Code(open.Of.String()), open.Why))
-	}
-	doc.List("Not known what is used", items)
+	doc.List("Not known what is used", openItems(found.Open))
 	doc.List("Changed, and not known what that does", unknownItems(found.Unknown))
 }
 
@@ -229,6 +225,13 @@ func userRows(users []review.User) (rows [][]string) {
 		rows = append(rows, []string{markdown.Code(user.String()), markdown.Code(lines(user.Lines)), strconv.Itoa(user.Depth), user.Certainty, strings.Join(uses, "<br>")})
 	}
 	return rows
+}
+
+func openItems(all []review.Open) (items []string) {
+	for _, open := range all {
+		items = append(items, fmt.Sprintf("%s in %s may use %s: %s", markdown.Code(open.Path+":"+strconv.Itoa(open.Line)), markdown.Code(open.In.String()), markdown.Code(open.Of.String()), open.Why))
+	}
+	return items
 }
 
 func unknownItems(files []review.Unknown) (items []string) {

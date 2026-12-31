@@ -17,6 +17,7 @@ go install github.com/stubbedev/phpelt@latest
 | `phpelt fix [path]...` | fix the issues that have one safe fix, or only those of a `--rule` |
 | `phpelt fmt [path]...` | format as Pint or mago does; `-` is standard input |
 | `phpelt uses [member \| file[:line]]...` | find what uses some code, or what changed, as `text`, `json`, `markdown` or `files` |
+| `phpelt graph` | draw what a change reaches, before and after it, as `markdown` for a review or `json` |
 | `phpelt coverage run -- <command>...` | run the tests and write the report of what each of them ran |
 | `phpelt coverage gate <revision>` | tell what a change leaves untested, as `text`, `json` or `markdown` |
 | `phpelt coverage merge <report>...` | make one report of the parts of a parallel run |
@@ -57,6 +58,22 @@ action, and is `certain`, `possible` or `by name`. A use of which it is not know
 is of is listed apart, with the reason. What changed is what git has as different: new
 files too, and with `--head` between two commits that need no checkout. A member that is
 gone is listed with what used it before.
+
+### Review a change
+
+```sh
+phpelt graph --base main > review.md
+phpelt graph --base main --report build/coverage.json      # and what the tests ran of it before
+phpelt graph --base origin/main --head HEAD \
+    --link-template 'https://github.com/OWNER/REPO/blob/{commit}/{path}#L{first}-L{last}'
+```
+
+`graph` looks at the project before the change and after it, and tells what deserves a look:
+code that did not change though what it uses declares something else or is gone, uses that lead
+somewhere else now, routes to an action that is gone, what may use a member without that being known, and
+with a report of the code before the change what no test ran. Then come the members that changed, the most
+used first, what a framework runs of them, and the code that leads to them. `json` has every member and
+use on both sides, in the same order each time.
 
 ### Run the tests
 

@@ -1,0 +1,36 @@
+## Change
+
+1 moved. 4 members of other code can lead to that.
+
+### Not changed, though what they use declares something else, has another name or is gone (4)
+
+- `method App\Controller\PostController::pay` uses `method App\Controller\Status::shows`, certain, on line 37
+- `method App\Controller\Status::__invoke` uses `method App\Controller\Status::shows`, certain, on line 14
+- `method App\Tests\PostTest::testShow` uses `method App\Controller\Status::shows`, certain, on line 13
+- `file config/routes.yaml` uses `method App\Controller\Status::shows`, certain, on line 1
+
+### Run by a framework, and gone (5)
+
+- route `App\Controller\Status::index` at `config/routes.yaml:1` runs `App\Controller\Status::index`
+- route `GET /status/{format}` at `config/routes.yaml:1` runs `App\Controller\Status::index`
+- route `HEAD /status/{format}` at `config/routes.yaml:1` runs `App\Controller\Status::index`
+- route `status` at `config/routes.yaml:1` runs `App\Controller\Status::index`
+- route at `src/Controller/PostController.php:37` runs `App\Controller\Status::index`
+
+### Not known what is used (1)
+
+- `src/EventListener/Subscriber.php:14` in `method App\EventListener\Subscriber::getSubscribedEvents` may use `method App\Controller\Status::shows`: callable from elsewhere
+
+### What changed, the most used first (1)
+
+| Member | Change | Lines | Used by | Of which certain | Entries |
+| --- | --- | --- | --- | --- | --- |
+| `method App\Controller\Status::shows` | moved | `src/Controller/Status.php:7-10` | 4 | 4 | 0 |
+
+### Code that leads to it (4)
+
+- `method App\Controller\PostController::pay` `src/Controller/PostController.php:30-38`, depth 1, certain
+- `method App\Controller\Status::__invoke` `src/Controller/Status.php:12-15`, depth 1, certain
+- `method App\Tests\PostTest::testShow` `tests/PostTest.php:9-15`, depth 1, certain
+- `file config/routes.yaml` `config/routes.yaml:1-10`, depth 1, certain
+

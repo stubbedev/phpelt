@@ -4,6 +4,7 @@ package markdown
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 )
 
@@ -82,4 +83,9 @@ func Code(text string) string {
 		text = " " + text + " "
 	}
 	return fence + text + fence
+}
+
+// Segment writes a part of a path so that it can be in the address of a link.
+func Segment(text string) string {
+	return strings.NewReplacer("(", "%28", ")", "%29").Replace(url.PathEscape(text))
 }

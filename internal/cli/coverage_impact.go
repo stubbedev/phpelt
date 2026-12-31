@@ -106,15 +106,21 @@ func (a *App) impact(ctx context.Context, of *chosen, changed *changed, path str
 	if path == "" {
 		return impact.WithoutReport(ctx, question)
 	}
+	baseline, err := a.baseline(path, s)
+	if err != nil {
+		return nil, err
+	}
+	return impact.Select(ctx, question, baseline)
+}
+
+// baseline reads a report of the code before a change.
+func (a *App) baseline(path string, s *sides) (*impact.Baseline, error) {
 	from, err := os.Open(a.absolute(path))
 	if err != nil {
 		return nil, err
 	}
 	baseline, err := impact.Read(from, s.dir, s.Change)
-	if err := errors.Join(err, from.Close()); err != nil {
-		return nil, err
-	}
-	return impact.Select(ctx, question, baseline)
+	return baseline, errors.Join(err, from.Close())
 }
 
 func reasons(s *impact.Selection) []string {

@@ -330,12 +330,17 @@ func Of(ctx context.Context, at *workspace.Opened, asked []Asked, depth int) (*U
 func wayOf(a session.Arrival, of string, line int) Way {
 	way := Way{Of: of, Line: line, Certainty: a.Certainty.String(), By: a.By.String()}
 	if a.By == session.Framework {
-		way.By = a.Kind.String()
-		if a.On != (calling.Subject{}) {
-			way.On = a.On.String()
-		}
+		way.By, way.On = run(a.Kind, a.On)
 	}
 	return way
+}
+
+// run writes what a framework runs something as, and what has it do so.
+func run(kind calling.Kind, on calling.Subject) (by, of string) {
+	if on != (calling.Subject{}) {
+		of = on.String()
+	}
+	return kind.String(), of
 }
 
 // unresolved adds each use that may be of one of the steps once, for the nearest of them.

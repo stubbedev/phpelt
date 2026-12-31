@@ -1,0 +1,18 @@
+## Change
+
+1 added. 1 member of other code can lead to that.
+
+### Not changed, and lead here now (1)
+
+- `method App\Uses\Receivers::run` uses `method App\Services\InheritingReport::render`, certain, on lines 15, 16, 17, 19, 21
+
+### What changed, the most used first (1)
+
+| Member | Change | Lines | Used by | Of which certain | Entries |
+| --- | --- | --- | --- | --- | --- |
+| `method App\Services\InheritingReport::render` | added | `app/Services/Report.php:28-31` | 1 | 1 | 0 |
+
+### Code that leads to it (1)
+
+- `method App\Uses\Receivers::run` `app/Uses/Receivers.php:13-24`, depth 1, certain
+

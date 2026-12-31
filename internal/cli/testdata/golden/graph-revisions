@@ -1,0 +1,39 @@
+## Change
+
+2 removed, 1 body changed. 5 members of other code can lead to that.
+
+### Not changed, though what they use declares something else, has another name or is gone (4)
+
+- `method Shop\Cart::total` uses `method Shop\Free::of`, possible, on line 23
+- `method Shop\Tests\FreeTest::testIsNothing` uses `class Shop\Free`, certain, on line 12
+- `method Shop\Tests\FreeTest::testIsNothing` uses `method Shop\Free::of`, certain, on line 12
+- `file tests/FreeTest.php` uses `class Shop\Free`, certain, on line 6
+
+### Not known what is used (1)
+
+- `src/Printer.php:19` in `method Shop\Printer::call` may use `method Shop\Free::of`: computed name
+
+### No test ran it before (1)
+
+- `method Shop\Printer::label`
+
+### What changed, the most used first (3)
+
+| Member | Change | Lines | Used by | Of which certain | Entries | Lines tested | Tests |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `class Shop\Free` | removed | [`src/Free.php:5-11`](https://example.com/BASE/src/Free.php#L5-L11) | 2 | 2 | 1 | 1 of 1 | 1 |
+| `method Shop\Free::of` | removed | [`src/Free.php:7-10`](https://example.com/BASE/src/Free.php#L7-L10) | 5 | 1 | 1 | 1 of 1 | 1 |
+| `method Shop\Printer::label` | body changed | [`src/Printer.php:12-15`](https://example.com/HEAD/src/Printer.php#L12-L15) | 0 | 0 | 0 | 0 of 1 | 0 |
+
+### What a framework runs of it (1)
+
+- `Shop\Tests\FreeTest::testIsNothing` as test
+
+### Code that leads to it (5)
+
+- `method Shop\Cart::total` [`src/Cart.php:19-24`](https://example.com/HEAD/src/Cart.php#L19-L24), depth 1, possible
+- `method Shop\Tests\FreeTest::testIsNothing` [`tests/FreeTest.php:10-13`](https://example.com/HEAD/tests/FreeTest.php#L10-L13), depth 1, certain
+- `file tests/FreeTest.php` [`tests/FreeTest.php:1-15`](https://example.com/HEAD/tests/FreeTest.php#L1-L15), depth 1, certain
+- `method Shop\Printer::receipt` [`src/Printer.php:7-10`](https://example.com/HEAD/src/Printer.php#L7-L10), depth 2, possible
+- `method Shop\Tests\CartTest::testAddsVat` [`tests/CartTest.php:14-19`](https://example.com/HEAD/tests/CartTest.php#L14-L19), depth 2, possible
+

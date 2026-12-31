@@ -1,0 +1,28 @@
+## Change
+
+2 removed. 3 members of other code can lead to that.
+
+### Not changed, though what they use declares something else, has another name or is gone (4)
+
+- `method Shop\Cart::total` uses `method Shop\Free::of`, possible, on line 23
+- `method Shop\Tests\FreeTest::testIsNothing` uses `class Shop\Free`, certain, on line 12
+- `method Shop\Tests\FreeTest::testIsNothing` uses `method Shop\Free::of`, certain, on line 12
+- `file tests/FreeTest.php` uses `class Shop\Free`, certain, on line 6
+
+### Not known what is used (1)
+
+- `src/Printer.php:19` in `method Shop\Printer::call` may use `method Shop\Free::of`: computed name
+
+### What changed, the most used first (2)
+
+| Member | Change | Lines | Used by | Of which certain | Entries |
+| --- | --- | --- | --- | --- | --- |
+| `class Shop\Free` | removed | `src/Free.php:5-11` | 2 | 2 | 0 |
+| `method Shop\Free::of` | removed | `src/Free.php:7-10` | 2 | 1 | 0 |
+
+### Code that leads to it (3)
+
+- `method Shop\Cart::total` `src/Cart.php:19-24`, depth 1, possible
+- `method Shop\Tests\FreeTest::testIsNothing` `tests/FreeTest.php:10-13`, depth 1, certain
+- `file tests/FreeTest.php` `tests/FreeTest.php:1-15`, depth 1, certain
+

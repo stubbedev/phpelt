@@ -16,6 +16,7 @@ import (
 
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/review"
 )
 
 // Baseline is what a report says of the tests that ran before a change.
@@ -250,4 +251,20 @@ func (r *ran) between(first, last uint32) (by report.Hits, lines, outcomes Count
 		}
 	}
 	return by, lines, outcomes
+}
+
+// Tested tells what the tests ran of the files that changed, by the paths of the project and their lines before that.
+func (b *Baseline) Tested(project string) review.Tested {
+	return func(path string, first, last int) (review.Ran, bool) {
+		known := b.files[filepath.Join(project, filepath.FromSlash(path))]
+		if known == nil {
+			return review.Ran{}, false
+		}
+		by, lines, _ := known.between(uint32(first), uint32(last))
+		ran := review.Ran{Covered: lines.Covered, Total: lines.Total, Tests: []string{}}
+		for _, hit := range by {
+			ran.Tests = append(ran.Tests, b.tests.At(hit).String())
+		}
+		return ran, true
+	}
 }

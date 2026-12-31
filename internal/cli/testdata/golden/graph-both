@@ -1,0 +1,33 @@
+## Change
+
+1 removed, 1 body changed. 2 members of other code can lead to that.
+
+### Not changed, though what they use declares something else, has another name or is gone (1)
+
+- `method Shop\Tests\CartTest::testStartsEmpty` uses `method Shop\Cart::isEmpty`, certain, on line 11
+
+### Not known what is used (1)
+
+- `src/Printer.php:19` in `method Shop\Printer::call` may use `method Shop\Cart::isEmpty`: computed name
+
+### What changed, the most used first (2)
+
+| Member | Change | Lines | Used by | Of which certain | Entries |
+| --- | --- | --- | --- | --- | --- |
+| `method Shop\Cart::isEmpty` | removed | `src/Cart.php:26-29` | 1 | 1 | 1 |
+| `method Shop\Printer::receipt` | body changed | `src/Printer.php:7-10` | 1 | 1 | 1 |
+
+### What a framework runs of it (2)
+
+- `Shop\Tests\CartTest::testStartsEmpty` as test
+- `Shop\Tests\PrinterTest::testReceipt` as test
+
+### Code that leads to it (2)
+
+- `method Shop\Tests\CartTest::testStartsEmpty` `tests/CartTest.php:9-12`, depth 1, certain
+- `method Shop\Tests\PrinterTest::testReceipt` `tests/PrinterTest.php:9-12`, depth 1, certain
+
+### Changed, and not known what that does (1)
+
+- `README.md`: it is no PHP, and nothing here reads it
+

@@ -1,0 +1,36 @@
+## Change
+
+1 signature changed. 4 members of other code can lead to that.
+
+### Not changed, though what they use declares something else, has another name or is gone (3)
+
+- `method Shop\Printer::label` uses `method Shop\Cart::total`, by name, on line 14
+- `method Shop\Printer::receipt` uses `method Shop\Cart::total`, certain, on line 9
+- `method Shop\Tests\CartTest::testAddsVat` uses `method Shop\Cart::total`, certain, on line 18
+
+### Used by name only (1)
+
+- `method Shop\Printer::label` uses `method Shop\Cart::total`, by name, on line 14
+
+### Not known what is used (1)
+
+- `src/Printer.php:19` in `method Shop\Printer::call` may use `method Shop\Cart::total`: computed name
+
+### What changed, the most used first (1)
+
+| Member | Change | Lines | Used by | Of which certain | Entries |
+| --- | --- | --- | --- | --- | --- |
+| `method Shop\Cart::total` | signature changed | `src/Cart.php:19-24` | 4 | 3 | 2 |
+
+### What a framework runs of it (2)
+
+- `Shop\Tests\CartTest::testAddsVat` as test
+- `Shop\Tests\PrinterTest::testReceipt` as test
+
+### Code that leads to it (4)
+
+- `method Shop\Printer::label` `src/Printer.php:12-15`, depth 1, by name
+- `method Shop\Printer::receipt` `src/Printer.php:7-10`, depth 1, certain
+- `method Shop\Tests\CartTest::testAddsVat` `tests/CartTest.php:14-19`, depth 1, certain
+- `method Shop\Tests\PrinterTest::testReceipt` `tests/PrinterTest.php:9-12`, depth 2, certain
+
