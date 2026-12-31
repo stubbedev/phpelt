@@ -1,7 +1,7 @@
 package server
 
 import (
-	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,14 +9,14 @@ import (
 	"github.com/stubbedev/phpkit/hostfs"
 
 	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/internal/replace"
 	"github.com/stubbedev/phpelt/protocol"
 )
 
 const (
-	schemeEnd   = "://"
-	mirrorMode  = 0o400
-	mirrorDirs  = 0o700
-	mirrorDraft = ".draft-*"
+	schemeEnd  = "://"
+	mirrorMode = 0o400
+	mirrorDirs = 0o700
 )
 
 // mirror has what PHP and the plugins declare as files, for a client that shows nothing else. It
@@ -50,18 +50,10 @@ func (m mirror) write(path, src string) error {
 	if err := os.MkdirAll(dir, mirrorDirs); err != nil {
 		return err
 	}
-	draft, err := os.CreateTemp(dir, mirrorDraft)
-	if err != nil {
+	return replace.File(file, mirrorMode, func(to io.Writer) error {
+		_, err := io.WriteString(to, src)
 		return err
-	}
-	_, err = draft.WriteString(src)
-	if err = errors.Join(err, draft.Chmod(mirrorMode), draft.Close()); err == nil {
-		err = os.Rename(draft.Name(), file)
-	}
-	if err != nil {
-		return errors.Join(err, os.Remove(draft.Name()))
-	}
-	return nil
+	})
 }
 
 // pathOf gives the path by which the projects know what a client names.
