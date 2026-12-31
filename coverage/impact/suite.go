@@ -37,10 +37,11 @@ func (r *runner) runs(file string) bool {
 	return slices.ContainsFunc(r.suites, func(suite tests.Suite) bool { return suite.Has(filepath.ToSlash(file)) })
 }
 
-func suiteOf(s *session.Session) (*suite, error) {
+// suiteOf reads the tests that each lends, runner by runner.
+func suiteOf(each func(use func(tests.Runner, tests.Table)) error) (*suite, error) {
 	all := &suite{at: map[tests.ID]int{}, near: map[string][]int{}, based: map[string][]int{}, unread: map[string][]tests.Part{}}
 	hooks := map[string][]string{}
-	err := s.Tests(func(by tests.Runner, found tests.Table) {
+	err := each(func(by tests.Runner, found tests.Table) {
 		at := runner{Runner: by, unread: slices.ContainsFunc(found.Unread, func(u tests.Unread) bool { return u.Part == tests.PartName })}
 		at.finds = at.unread || len(found.Tests) > 0
 		if settings, err := by.Settings(); err == nil {

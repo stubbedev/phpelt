@@ -192,7 +192,7 @@ func versionOf(open func() (*workspace.Opened, error)) (version, error) {
 	if err != nil {
 		return version{}, err
 	}
-	suite, err := suiteOf(at.Session)
+	suite, err := suiteOf(at.Tests)
 	return version{at, suite, at.Graph()}, err
 }
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -109,7 +108,7 @@ func (a *App) tellImpact(selection *impact.Selection, now func() (*workspace.Ope
 			return err
 		}
 		return files.Buffered(a.Stdout, func(out io.Writer) error {
-			for _, command := range slices.Concat(plan.Commands, plan.Blind) {
+			for _, command := range plan.All() {
 				fmt.Fprintln(out, shellLine(command))
 			}
 			return nil
@@ -118,7 +117,7 @@ func (a *App) tellImpact(selection *impact.Selection, now func() (*workspace.Ope
 		expression, cannot := selection.Filter()
 		if cannot != "" {
 			a.warn("run every test: " + cannot)
-			for _, why := range reasons(selection) {
+			for _, why := range selection.Reasons() {
 				a.warn(why)
 			}
 			return errFound
@@ -136,14 +135,8 @@ func (a *App) tellImpact(selection *impact.Selection, now func() (*workspace.Ope
 
 // tellPlan warns of what else runs than what was selected.
 func (a *App) tellPlan(plan *impact.Plan) {
-	for _, command := range plan.Blind {
-		a.warn("every test runs that " + command[0] + " has, as none of them is found")
-	}
-	for _, path := range plan.Widened {
-		a.warn("every test of " + path + " runs, as its runner cannot be told to run only some")
-	}
-	for _, path := range plan.Outside {
-		a.warn("the tests of " + path + " do not run, as no suite has them")
+	for _, note := range plan.Notes() {
+		a.warn(note)
 	}
 }
 
@@ -178,16 +171,6 @@ func (a *App) baseline(path string, s *sides) (*impact.Baseline, error) {
 	}
 	baseline, err := impact.Read(from, s.dir, s.Change)
 	return baseline, errors.Join(err, from.Close())
-}
-
-func reasons(s *impact.Selection) []string {
-	why := s.Why
-	for _, f := range s.Files {
-		if f.Effect == impact.Every {
-			why = append(why, f.Path+": "+f.Why)
-		}
-	}
-	return why
 }
 
 func (a *App) impactText(out io.Writer, s *impact.Selection) {

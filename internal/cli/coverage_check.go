@@ -398,7 +398,7 @@ func (k *checker) reached(ctx context.Context, last *check.State) (*some, every,
 		return nil, "", err
 	}
 	if selection.Every {
-		return nil, every(strings.Join(reasons(selection), "\n  ")), nil
+		return nil, every(strings.Join(selection.Reasons(), "\n  ")), nil
 	}
 	project, err := k.opened()
 	if err != nil {
@@ -409,7 +409,7 @@ func (k *checker) reached(ctx context.Context, last *check.State) (*some, every,
 		return nil, "", err
 	}
 	if len(k.command) == 0 {
-		s.plan.Commands = slices.Concat(s.plan.Commands, s.plan.Blind)
+		s.plan.Commands = s.plan.All()
 	} else if why, err := k.mayRun(project, s.plan.Blind); err != nil || why != "" {
 		return nil, why, err
 	}
@@ -549,7 +549,7 @@ func (k *checker) runEvery(ctx context.Context, next *check.State) (err error) {
 		if err != nil {
 			return err
 		}
-		runners = slices.Concat(plan.Commands, plan.Blind)
+		runners = plan.All()
 	}
 	tests, err := k.tests(runners)
 	if err != nil {

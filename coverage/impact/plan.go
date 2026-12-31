@@ -25,21 +25,24 @@ type Plan struct {
 	Outside []string `json:"outside"`
 }
 
+// ErrNoTests is that a project has none of the tests that are to run.
+var ErrNoTests = errors.New("the project has no such tests")
+
 // ErrNoRunner is that a project has nothing that runs tests.
 var ErrNoRunner = errors.New("no runner of tests is installed in the project")
 
 // Everything gives the commands that run every test of a project.
 func Everything(project *workspace.Opened) (*Plan, error) {
-	all, err := suiteOf(project.Session)
+	all, err := suiteOf(project.Tests)
 	if err != nil {
 		return nil, err
 	}
-	return all.everything(project.Autoload.Layout())
+	return all.everything(newPlanner(project))
 }
 
 // Caches gives the files and directories in which the runners of a project keep what came of the last run.
 func Caches(project *workspace.Opened) ([]string, error) {
-	all, err := suiteOf(project.Session)
+	all, err := suiteOf(project.Tests)
 	if err != nil {
 		return nil, err
 	}
@@ -51,45 +54,132 @@ func (s *Selection) Plan(project *workspace.Opened) (*Plan, error) {
 	if s.Every {
 		return Everything(project)
 	}
-	p := &planner{Plan: newPlan(), layout: project.Autoload.Layout()}
+	p := newPlanner(project)
 	if s.suite == nil {
 		return &p.Plan, nil
 	}
-	chosen := make([][]tests.Choice, len(s.suite.runners))
-	for i, test := range s.suite.tests {
-		if !s.chosen[i] {
-			continue
-		}
-		by := s.suite.running(i, s.known[i])
-		if by == nil {
-			p.Outside = append(p.Outside, p.shown(test.In))
-		}
-		for _, runner := range by {
-			chosen[runner] = append(chosen[runner], test.Choice())
-		}
-	}
-	for i, some := range chosen {
-		if err := p.only(&s.suite.runners[i], some); err != nil {
-			return nil, err
-		}
+	err := p.some(s.suite, func(i int) (wanted, bool) {
+		return wanted{s.suite.tests[i].Choice(), s.known[i]}, s.chosen[i]
+	})
+	if err != nil {
+		return nil, err
 	}
 	if slices.ContainsFunc(s.Files, func(f File) bool { return f.Effect != None && f.Effect != Ignored }) {
 		for i := range s.suite.runners {
 			p.blind(s.suite, i)
 		}
 	}
-	for _, list := range []*[]string{&p.Widened, &p.Outside} {
-		slices.Sort(*list)
-		*list = slices.Compact(*list)
-	}
 	return &p.Plan, nil
 }
 
-func newPlan() Plan { return Plan{Commands: [][]string{}, Widened: []string{}, Outside: []string{}} }
+// In gives the commands that run a test of a file, all of a class where it has no name, or all of the file where it
+// has no class either. They run also where no suite has them.
+func In(project *workspace.Opened, path string, test tests.ID) (*Plan, error) {
+	one, ok := tests.Choose(path, test)
+	if !ok {
+		return nil, ErrNoTests
+	}
+	all, err := suiteOf(func(use func(tests.Runner, tests.Table)) error { return project.TestsIn(path, use) })
+	if err != nil {
+		return nil, err
+	}
+	return all.asked(project, func(i int) (tests.Choice, bool) {
+		t := &all.tests[i]
+		return one, (test.Class == "" || t.Class == test.Class) && (test.Name == "" || t.Name == test.Name)
+	})
+}
+
+// Named gives the commands that run the tests which a report has by some names.
+func Named(project *workspace.Opened, names []string) (*Plan, error) {
+	all, err := suiteOf(project.Tests)
+	if err != nil {
+		return nil, err
+	}
+	are := map[int]bool{}
+	for _, name := range names {
+		if id, ok := all.id(name); ok {
+			if at, there := all.at[id]; there {
+				are[at] = true
+			}
+		}
+	}
+	return all.asked(project, func(i int) (tests.Choice, bool) { return all.tests[i].Choice(), are[i] })
+}
+
+// asked gives the commands for tests that somebody asks for, which run wherever they are.
+func (s *suite) asked(project *workspace.Opened, want func(test int) (tests.Choice, bool)) (*Plan, error) {
+	p := newPlanner(project)
+	err := p.some(s, func(i int) (wanted, bool) {
+		choice, is := want(i)
+		return wanted{choice, true}, is
+	})
+	if err == nil && len(p.Commands) == 0 {
+		err = ErrNoTests
+	}
+	return &p.Plan, err
+}
+
+// Notes tells what else runs than what was selected, and what does not.
+func (p *Plan) Notes() []string {
+	var notes []string
+	for _, command := range p.Blind {
+		notes = append(notes, "every test runs that "+command[0]+" has, as none of them is found")
+	}
+	for _, path := range p.Widened {
+		notes = append(notes, "every test of "+path+" runs, as its runner cannot be told to run only some")
+	}
+	for _, path := range p.Outside {
+		notes = append(notes, "the tests of "+path+" do not run, as no suite has them")
+	}
+	return notes
+}
+
+// All gives the commands with those that are blind.
+func (p *Plan) All() [][]string { return slices.Concat(p.Commands, p.Blind) }
 
 type planner struct {
 	Plan
 	layout composer.Layout
+}
+
+func newPlanner(project *workspace.Opened) *planner {
+	return &planner{Plan{Commands: [][]string{}, Widened: []string{}, Outside: []string{}}, project.Autoload.Layout()}
+}
+
+// wanted is how a test is told to its runner, and whether it is known to run.
+type wanted struct {
+	tests.Choice
+	known bool
+}
+
+// some adds the commands for the tests that are wanted, by where the suite has them.
+func (p *planner) some(s *suite, want func(test int) (wanted, bool)) error {
+	chosen := make([][]tests.Choice, len(s.runners))
+	for i, test := range s.tests {
+		one, is := want(i)
+		if !is {
+			continue
+		}
+		by := s.running(i, one.known)
+		if by == nil {
+			p.Outside = append(p.Outside, p.shown(test.In))
+		}
+		for _, runner := range by {
+			if of := chosen[runner]; len(of) == 0 || of[len(of)-1] != one.Choice {
+				chosen[runner] = append(of, one.Choice)
+			}
+		}
+	}
+	for i, some := range chosen {
+		if err := p.only(&s.runners[i], some); err != nil {
+			return err
+		}
+	}
+	for _, list := range []*[]string{&p.Widened, &p.Outside} {
+		slices.Sort(*list)
+		*list = slices.Compact(*list)
+	}
+	return nil
 }
 
 // running gives the runners that run a test: of those that find it, the ones that have it in a suite, or else
@@ -114,8 +204,7 @@ func (s *suite) running(test int, known bool) []int {
 	return may
 }
 
-func (s *suite) everything(project composer.Layout) (*Plan, error) {
-	p := &planner{Plan: newPlan(), layout: project}
+func (s *suite) everything(p *planner) (*Plan, error) {
 	used := make([]bool, len(s.runners))
 	for i := range s.tests {
 		for _, runner := range s.running(i, false) {
