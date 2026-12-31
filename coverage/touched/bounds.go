@@ -9,6 +9,7 @@ import (
 	"github.com/stubbedev/phpkit/parser"
 	"github.com/stubbedev/phpkit/plugins"
 	"github.com/stubbedev/phpkit/symbols"
+	"github.com/stubbedev/phpkit/tests"
 	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/phpelt/coverage/report"
@@ -17,6 +18,16 @@ import (
 // Tests are the classes of the tests that a project has now, by the file that a test is written in. A
 // class that inherits tests is there with their file.
 type Tests map[string][]string
+
+// Add takes the classes of some tests.
+func (t Tests) Add(found tests.Table) {
+	for i := range found.Tests {
+		one := &found.Tests[i]
+		if of := t[one.File]; !slices.Contains(of, one.Class) {
+			t[one.File] = append(of, one.Class)
+		}
+	}
+}
 
 // Code is what is known of the project that changed.
 type Code struct {

@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/phpkit/hostfs"
 )
 
 const (
@@ -147,6 +149,17 @@ func (b Base) Name(disk string) (string, bool) {
 		}
 	}
 	return name, b.check(name) == nil
+}
+
+// Elsewhere tells whether the report was made of the files of a project below another directory, as on another machine:
+// neither is within the other.
+func (b Base) Elsewhere(project string) bool {
+	root, relative := b.Root()
+	within := func(dir, path string) bool {
+		_, is := hostfs.Within(dir, path)
+		return is || dir == path
+	}
+	return relative && !within(root, project) && !within(project, root)
 }
 
 func (b Base) check(path string) error {

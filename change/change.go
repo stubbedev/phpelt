@@ -72,6 +72,18 @@ func (c *Change) Leave(out func(path string) bool) {
 	c.Unread = slices.DeleteFunc(c.Unread, func(f Unread) bool { return out(f.Path) })
 }
 
+// From has a file differ from another text than that which it had in the version before the change. Where it still has
+// that text, it does not differ.
+func (c *Change) From(path, text string) {
+	c.before[path] = &text
+	c.Files = slices.DeleteFunc(c.Files, func(f changes.File) bool { return Path(f) == path && f.After != nil && f.After.Src == text })
+	for i := range c.Files {
+		if Path(c.Files[i]) == path {
+			c.Files[i].Before = &plugins.Source{Path: path, Src: text}
+		}
+	}
+}
+
 func (c *Change) add(path string, before, after *plugins.Source) {
 	if before != nil && after != nil && before.Src == after.Src {
 		return

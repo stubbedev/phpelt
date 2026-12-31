@@ -1,7 +1,10 @@
 package report
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"strings"
 
 	"github.com/stubbedev/phpkit/hostfs"
@@ -91,4 +94,24 @@ func (s Selection) Collects(real string, run Header) (Why, bool, error) {
 		return Excluded, false, err
 	}
 	return 0, true, nil
+}
+
+// SelectionBelow finds paths that are relative to a directory. Of what is not there any more, it resolves the part that is.
+func SelectionBelow(dir string) Selection {
+	return Selection{Resolve: func(path string) (string, error) {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		return resolved(path)
+	}}
+}
+
+func resolved(path string) (string, error) {
+	real, err := filepath.EvalSymlinks(path)
+	if dir := filepath.Dir(path); errors.Is(err, fs.ErrNotExist) && dir != path {
+		if real, err = resolved(dir); err == nil {
+			real = filepath.Join(real, filepath.Base(path))
+		}
+	}
+	return real, err
 }

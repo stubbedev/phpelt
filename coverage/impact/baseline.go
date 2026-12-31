@@ -173,15 +173,10 @@ func (s *Stale) Error() string {
 // disk gives the path of a file here. A report that another machine made is of the same files below
 // another directory.
 func (b *Baseline) disk(path, project string) string {
-	if b.elsewhere(project) {
+	if b.base.Elsewhere(project) {
 		return filepath.Join(project, filepath.FromSlash(path))
 	}
 	return b.base.Disk(path)
-}
-
-func (b *Baseline) elsewhere(project string) bool {
-	root, relative := b.base.Root()
-	return relative && !within(root, project) && !within(project, root)
 }
 
 func within(dir, path string) bool {
@@ -201,7 +196,7 @@ func (b *Baseline) measures(path, project string) bool {
 			if relative && !filepath.IsAbs(dir) {
 				dir = filepath.Join(root, dir)
 			}
-			if b.elsewhere(project) {
+			if b.base.Elsewhere(project) {
 				below, err := filepath.Rel(root, dir)
 				if err != nil {
 					return false
