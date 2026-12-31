@@ -40,7 +40,7 @@ Where PHP cannot measure, nothing is run and the exit code is 3.`,
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var err error
-			tests.Command = args
+			tests.Commands = [][]string{args}
 			if tests.Root, err = a.closest(); err != nil {
 				return err
 			}

@@ -7,6 +7,7 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json/v2"
@@ -45,11 +46,11 @@ var code embed.FS
 
 // Tests are the tests to run, and how.
 type Tests struct {
-	// Command is the command line that runs them.
-	Command []string
+	// Commands are the command lines that run them, one after the other.
+	Commands [][]string
 	// Dir is the directory to run it in, and Root that of the project, both absolute.
 	Dir, Root string
-	// PHP is the binary to look at. Where it is empty, it is the one that the command names, or that on the PATH.
+	// PHP is the binary to look at. Where it is empty, it is the one that the first command names, or that on the PATH.
 	PHP string
 	// Settings are more settings for PHP, as name=value.
 	Settings []string
@@ -67,8 +68,9 @@ func (u *Unmeasurable) Error() string { return u.Checkup.Binary + " cannot measu
 
 // Run is a run that is ready to start. It is to be closed.
 type Run struct {
+	// dir has what the run needs. It is empty for one that measures nothing.
 	dir     string
-	args    []string
+	lines   [][]string
 	workDir string
 	scanned string
 	// Loaded are the directories and files that are measured because composer.json loads them. It is empty
@@ -89,18 +91,9 @@ func (t Tests) Prepare(ctx context.Context) (_ *Run, err error) {
 	if err := checked(t.Settings); err != nil {
 		return nil, err
 	}
-	c, err := t.parse(t.Command)
+	r, first, err := t.ready()
 	if err != nil {
 		return nil, err
-	}
-	if t.PHP == "" {
-		t.PHP = "php"
-		if c.php != "" {
-			t.PHP = c.php
-		}
-	}
-	if strings.ContainsRune(t.PHP, filepath.Separator) {
-		t.PHP = t.absolute(t.PHP)
 	}
 	checkup, err := extension.Examine(ctx, t.PHP, t.Settings...)
 	if err != nil {
@@ -109,23 +102,89 @@ func (t Tests) Prepare(ctx context.Context) (_ *Run, err error) {
 	if len(checkup.Findings) > 0 {
 		return nil, &Unmeasurable{checkup}
 	}
-	dir, err := os.MkdirTemp("", "phpelt-coverage-*")
-	if err != nil {
+	if r.dir, err = os.MkdirTemp("", "phpelt-coverage-*"); err != nil {
 		return nil, err
 	}
-	r := &Run{dir: dir, args: c.args, workDir: t.Dir}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, r.Close())
 		}
 	}()
-	switch {
-	case c.byName:
-		r.args = append([]string{t.PHP}, c.args...)
-	case c.php != "":
-		r.args = append([]string{t.PHP}, c.args[1:]...)
+	return r, t.fill(ctx, r, first)
+}
+
+// Unmeasured gives a run without the extension, which has no report.
+func (t Tests) Unmeasured() (*Run, error) {
+	if err := checked(t.Settings); err != nil {
+		return nil, err
 	}
-	return r, t.fill(ctx, r, c)
+	r, _, err := t.ready()
+	if err != nil {
+		return nil, err
+	}
+	for i, line := range r.lines {
+		if line[0] == t.PHP {
+			r.lines[i] = slices.Concat(line[:1], t.defined(), line[1:])
+		}
+	}
+	return r, nil
+}
+
+// defined gives the settings as options of PHP.
+func (t *Tests) defined() []string {
+	args := make([]string, 0, 2*len(t.Settings))
+	for _, setting := range t.Settings {
+		args = append(args, "-d", setting)
+	}
+	return args
+}
+
+// ready finds the PHP, and has the commands use it. It gives the first of them.
+func (t *Tests) ready() (r *Run, first command, err error) {
+	r = &Run{workDir: t.Dir}
+	for i, args := range t.Commands {
+		c, err := t.parse(args)
+		if err != nil {
+			return nil, first, err
+		}
+		if i == 0 {
+			first = c
+			t.PHP = cmp.Or(t.PHP, c.php, "php")
+			if strings.ContainsRune(t.PHP, filepath.Separator) {
+				t.PHP = t.absolute(t.PHP)
+			}
+		}
+		switch {
+		case c.byName:
+			c.args = append([]string{t.PHP}, c.args...)
+		case c.php != "":
+			c.args = append([]string{t.PHP}, c.args[1:]...)
+		}
+		r.lines = append(r.lines, c.args)
+	}
+	if len(r.lines) == 0 {
+		return nil, first, errors.New("no command runs the tests")
+	}
+	return r, first, nil
+}
+
+// Instead gives the run of other commands, each a runner with its arguments, in the way that the command
+// here runs its own: with the same options of PHP and the same phpunit.xml.
+func (t Tests) Instead(runners [][]string) (Tests, error) {
+	c, err := t.parse(t.Commands[0])
+	if err != nil {
+		return t, err
+	}
+	php := c.interpreter()
+	t.Commands = make([][]string, len(runners))
+	for i, runner := range runners {
+		line := append(slices.Clone(php), runner[0])
+		if readsSettings.MatchString(filepath.Base(runner[0])) {
+			line = append(line, c.configuration()...)
+		}
+		t.Commands[i] = append(line, runner[1:]...)
+	}
+	return t, nil
 }
 
 // fill writes the files of the run.
@@ -193,7 +252,12 @@ func (t *Tests) fill(ctx context.Context, r *Run, c command) error {
 }
 
 // Close takes away what was written for the run.
-func (r *Run) Close() error { return os.RemoveAll(r.dir) }
+func (r *Run) Close() error {
+	if r.dir == "" {
+		return nil
+	}
+	return os.RemoveAll(r.dir)
+}
 
 // Streams are those that the command has as its own.
 type Streams struct {
@@ -209,24 +273,43 @@ type Ending struct {
 	Interrupted bool
 }
 
-// Start runs the command to its end, unless ctx is over before. Signals to stop are for the command to obey.
+// Start runs the commands to their end, unless ctx is over before or a signal stops one. Signals to stop are
+// for the command to obey. The code is that of the first command that failed.
 func (r *Run) Start(ctx context.Context, with Streams) (Ending, error) {
-	if ctx.Err() != nil {
-		return Ending{}, context.Cause(ctx)
-	}
-	return ended(r.command(with), nil)
+	return r.each(with, func(cmd *exec.Cmd) (Ending, error) {
+		if ctx.Err() != nil {
+			return Ending{}, context.Cause(ctx)
+		}
+		return ended(cmd, nil)
+	})
 }
 
-// Within is Start for a command that is stopped when ctx is over.
+// Within is Start for commands that are stopped when ctx is over.
 func (r *Run) Within(ctx context.Context, with Streams) (Ending, error) {
-	return Within(ctx, r.command(with))
+	return r.each(with, func(cmd *exec.Cmd) (Ending, error) { return Within(ctx, cmd) })
 }
 
-func (r *Run) command(with Streams) *exec.Cmd {
-	cmd := exec.Command(r.args[0], r.args[1:]...) //nolint:gosec,noctx // The user names the command, and signals end it.
+func (r *Run) each(with Streams, run func(*exec.Cmd) (Ending, error)) (all Ending, err error) {
+	for _, line := range r.lines {
+		ending, err := run(r.command(line, with))
+		if err != nil {
+			return ending, err
+		}
+		all = Ending{Code: cmp.Or(all.Code, ending.Code), Interrupted: ending.Interrupted}
+		if all.Interrupted {
+			break
+		}
+	}
+	return all, nil
+}
+
+func (r *Run) command(line []string, with Streams) *exec.Cmd {
+	cmd := exec.Command(line[0], line[1:]...) //nolint:gosec,noctx // The user names the command, and signals end it.
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = r.workDir, with.In, with.Out, with.Err
-	// Some programs give what they start only those variables that they began with, so these are there.
-	cmd.Env = append(os.Environ(), scanVariable+"="+r.scanned, testVariable+"=", stepVariable+"=")
+	if r.dir != "" {
+		// Some programs give what they start only those variables that they began with, so these are there.
+		cmd.Env = append(os.Environ(), scanVariable+"="+r.scanned, testVariable+"=", stepVariable+"=")
+	}
 	return cmd
 }
 

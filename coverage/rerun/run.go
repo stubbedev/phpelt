@@ -87,7 +87,7 @@ func (c Commands) Measure(ctx context.Context, project *workspace.Opened, out io
 }
 
 func measure(ctx context.Context, project *workspace.Opened, args []string, to string, out io.Writer) (passed bool, err error) {
-	ready, err := run.Tests{Command: args, Dir: project.Root.Dir, Root: project.Root.Dir, Host: project.Root.Host}.Prepare(ctx)
+	ready, err := run.Tests{Commands: [][]string{args}, Dir: project.Root.Dir, Root: project.Root.Dir, Host: project.Root.Host}.Prepare(ctx)
 	if err != nil {
 		return false, err
 	}

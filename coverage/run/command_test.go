@@ -52,6 +52,26 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestInstead(t *testing.T) {
+	const runner = "vendor/bin/phpunit --filter x"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "paratest"), []byte("#!/usr/bin/env php\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for command, want := range map[string]string{
+		"vendor/bin/phpunit":                             "vendor/bin/phpunit --filter x",
+		"./paratest -p3 -c build/a.xml":                  "vendor/bin/phpunit -c build/a.xml --filter x",
+		"php -d a=1 vendor/bin/phpunit --testsuite a":    "php -d a=1 vendor/bin/phpunit --filter x",
+		"/opt/php -f vendor/bin/pest --no-configuration": "/opt/php -f vendor/bin/phpunit --no-configuration --filter x",
+		"sh test.sh": "vendor/bin/phpunit --filter x",
+	} {
+		got, err := Tests{Dir: dir, Commands: [][]string{strings.Fields(command)}}.Instead([][]string{strings.Fields(runner), {"vendor/bin/behat"}})
+		if err != nil || strings.Join(got.Commands[0], " ") != want || !strings.HasSuffix(strings.Join(got.Commands[1], " "), "vendor/bin/behat") {
+			t.Errorf("%s: %v, %v", command, got.Commands, err)
+		}
+	}
+}
+
 func TestWithoutDropped(t *testing.T) {
 	names := []string{"a", "a.1-b", "a.10-c", "a.1-b.0-d", "a.2-e", "f.1-g"}
 	got := withoutDropped(slices.Clone(names), []string{"a.1", "f.2"})

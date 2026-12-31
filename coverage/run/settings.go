@@ -50,11 +50,7 @@ func (t *Tests) ask(ctx context.Context, dir string, c command, vendor string) (
 		phpunit = path
 	}
 	result := filepath.Join(dir, resultName)
-	args := make([]string, 0, 2*len(t.Settings)+5)
-	for _, setting := range t.Settings {
-		args = append(args, "-d", setting)
-	}
-	args = append(args, filepath.Join(dir, scripts, "project.php"), result, phpunit)
+	args := append(t.defined(), filepath.Join(dir, scripts, "project.php"), result, phpunit)
 	if t.Configuration != "" {
 		args = append(args, "--configuration", t.absolute(t.Configuration))
 	} else {

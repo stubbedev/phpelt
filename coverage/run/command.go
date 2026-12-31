@@ -57,6 +57,14 @@ func (t *Tests) parse(args []string) (command, error) {
 	return c, nil
 }
 
+// interpreter gives the PHP with its options where the command names it.
+func (c *command) interpreter() []string {
+	if c.php == "" || c.script == "" {
+		return nil
+	}
+	return c.args[:len(c.args)-len(c.options)-1]
+}
+
 // fromScript gives the arguments of PHP from its script on, or none where it runs none.
 func fromScript(args []string) []string {
 	for i := 0; i < len(args); i++ {

@@ -100,7 +100,7 @@ func (want expected) check(t *testing.T, dir, extension string) {
 	temporary := t.TempDir()
 	t.Setenv("TMPDIR", temporary)
 	ready, err := run.Tests{
-		Command: strings.Fields(want.command), Dir: dir, Root: dir,
+		Commands: [][]string{strings.Fields(want.command)}, Dir: dir, Root: dir,
 		Settings: []string{"extension=" + extension}, Host: composer.OSHost(),
 	}.Prepare(t.Context())
 	if err != nil {
