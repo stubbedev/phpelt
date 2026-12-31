@@ -1,7 +1,5 @@
 src/Free.php [changed]: only what functions do
-  lines 7-10, method Shop\Free::of: 1 of 1 line and 0 of 0 outcomes ran, by 3 tests
+  lines 7-10, method Shop\Free::of: 1 of 1 line and 0 of 0 outcomes ran, by 1 test
 run:
-  Shop\Tests\CartTest::testAddsVat
   Shop\Tests\FreeTest::testIsNothing
-  Shop\Tests\PrinterTest::testReceipt
-run 3 tests and all tests of 0 test cases
+run 1 test and all tests of 0 test cases

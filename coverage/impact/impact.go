@@ -334,7 +334,7 @@ func (s *selector) decide(ctx context.Context, path string, c *changed, f *File)
 		}
 		return s.leading(ctx, path, c, f)
 	case known != nil:
-		return s.functions(ctx, known, c, f)
+		return s.functions(known, c, f)
 	case c.after.source != nil && c.before.source != nil && s.base.measures(path, s.Project) && bodies(c.all):
 		f.Effect = NeverLoaded
 		return "", nil
@@ -387,7 +387,7 @@ func body(c changes.Change) bool {
 }
 
 // functions selects what ran the functions whose bodies changed.
-func (s *selector) functions(ctx context.Context, known *ran, c *changed, f *File) (why string, err error) {
+func (s *selector) functions(known *ran, c *changed, f *File) (why string, err error) {
 	f.Effect = Functions
 	for _, one := range c.all {
 		if !body(one) {
@@ -413,9 +413,6 @@ func (s *selector) functions(ctx context.Context, known *ran, c *changed, f *Fil
 				fn.Outside = append(fn.Outside, subject.String())
 			}
 		}
-		if err := s.callers(ctx, one.After.Code); err != nil {
-			return "", err
-		}
 		fn.Tests = s.selected() - before
 		f.Functions = append(f.Functions, fn)
 	}
@@ -435,23 +432,6 @@ func declared(c changes.Change) string {
 		return "the " + name + " is gone, and what runs in its place or looks for it is not known"
 	}
 	return "the " + c.Parts.String() + " of the " + name + " changed, and no report tells which tests see that"
-}
-
-// callers selects the tests that lead to a function in the code. The report has those that ran it, but for
-// what it could not follow, as another process.
-func (s *selector) callers(ctx context.Context, of session.Code) error {
-	found, err := s.graph.To(ctx, session.Limit{}, of)
-	if err != nil {
-		return err
-	}
-	for _, step := range found.Steps {
-		if step.Certainty < session.ByName {
-			for _, i := range s.suite.of(step.Code) {
-				s.run[i] = true
-			}
-		}
-	}
-	return nil
 }
 
 // hit selects what ran something, and tells why it may be any test.

@@ -55,25 +55,25 @@ src/Vat.php
     not in the report: only its lines are checked
 not checked: 1 place that may use Shop\Vat::of, of which only a name tells
 === a test that fails: exit 1
-phpunit --filter {^(?:Shop\\Tests\\CartTest::testAddsVat(?: with data set .*)?|Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?|Shop\\Tests\\PrinterTest::testReceipt(?: with data set .*)?)$}sD tests/CartTest.php tests/FreeTest.php tests/PrinterTest.php
+phpunit --filter {^(?:Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?)$}sD tests/FreeTest.php
 --- told
-running 3 tests, which what changed since the last check can reach
+running 1 test, which what changed since the last check can reach
 measuring what composer.json loads, as no phpunit.xml has a <source>: src, src/helpers.php
 one failed
 error: the tests failed with exit code 1, so nothing else was checked: the next check looks at the same change again
 --- answer
 === that again: exit 1
-phpunit --filter {^(?:Shop\\Tests\\CartTest::testAddsVat(?: with data set .*)?|Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?|Shop\\Tests\\PrinterTest::testReceipt(?: with data set .*)?)$}sD tests/CartTest.php tests/FreeTest.php tests/PrinterTest.php
+phpunit --filter {^(?:Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?)$}sD tests/FreeTest.php
 --- told
-running 3 tests, which what changed since the last check can reach
+running 1 test, which what changed since the last check can reach
 measuring what composer.json loads, as no phpunit.xml has a <source>: src, src/helpers.php
 one failed
 error: the tests failed with exit code 1, so nothing else was checked: the next check looks at the same change again
 --- answer
 === that mended: exit 0
-phpunit --filter {^(?:Shop\\Tests\\CartTest::testAddsVat(?: with data set .*)?|Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?|Shop\\Tests\\PrinterTest::testReceipt(?: with data set .*)?)$}sD tests/CartTest.php tests/FreeTest.php tests/PrinterTest.php
+phpunit --filter {^(?:Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?)$}sD tests/FreeTest.php
 --- told
-running 3 tests, which what changed since the last check can reach
+running 1 test, which what changed since the last check can reach
 measuring what composer.json loads, as no phpunit.xml has a <source>: src, src/helpers.php
 nothing found, 4 functions checked of what changed since <branch> (<commit>)
 --- answer
@@ -91,10 +91,10 @@ src/Vat.php
 not checked: 1 place that may use Shop\Free::of, of which only a name tells
 not checked: 1 place that may use Shop\Vat::of, of which only a name tells
 === a part that does not fit: exit 0
-phpunit --filter {^(?:Shop\\Tests\\CartTest::testAddsVat(?: with data set .*)?|Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?|Shop\\Tests\\PrinterTest::testReceipt(?: with data set .*)?)$}sD tests/CartTest.php tests/FreeTest.php tests/PrinterTest.php
+phpunit --filter {^(?:Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?)$}sD tests/FreeTest.php
 phpunit --testdox
 --- told
-running 3 tests, which what changed since the last check can reach
+running 1 test, which what changed since the last check can reach
 measuring what composer.json loads, as no phpunit.xml has a <source>: src, src/helpers.php
 running every test: the tests loaded none of the files to measure
 measuring what composer.json loads, as no phpunit.xml has a <source>: src, src/helpers.php
@@ -143,9 +143,9 @@ nothing changed since the last check
 nothing found, 0 functions checked of what changed since <branch> (<commit>)
 --- answer
 === a body without the extension: exit 3
-phpunit --filter {^(?:Shop\\Tests\\CartTest::testAddsVat(?: with data set .*)?|Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?|Shop\\Tests\\PrinterTest::testReceipt(?: with data set .*)?)$}sD tests/CartTest.php tests/FreeTest.php tests/PrinterTest.php
+phpunit --filter {^(?:Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?)$}sD tests/FreeTest.php
 --- told
-running 3 tests, which what changed since the last check can reach
+running 1 test, which what changed since the last check can reach
 error: <project>/php does not load the extension opcov [extension-not-loaded]
   add extension=opcov, or the full path of opcov.so, to an INI file that this PHP reads: php --ini lists them
   https://github.com/stubbedev/opcov/blob/main/docs/troubleshooting.md#extension-not-loaded
@@ -203,9 +203,9 @@ may be used by, as it is not known what is used there:
   src/Printer.php:19 method Shop\Printer::call may use method Shop\Free::of: computed name
 1 member used by 6 others, and 1 use not known, in 10 files
 === a comment, with it again: exit 0
-phpunit --filter {^(?:Shop\\Tests\\CartTest::testAddsVat(?: with data set .*)?|Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?|Shop\\Tests\\PrinterTest::testReceipt(?: with data set .*)?)$}sD tests/CartTest.php tests/FreeTest.php tests/PrinterTest.php
+phpunit --filter {^(?:Shop\\Tests\\FreeTest::testIsNothing(?: with data set .*)?)$}sD tests/FreeTest.php
 --- told
-running 3 tests, which what changed since the last check can reach
+running 1 test, which what changed since the last check can reach
 measuring what composer.json loads, as no phpunit.xml has a <source>: src, src/helpers.php
 nothing found, 3 functions checked of what changed since <branch> (<commit>)
 --- answer
