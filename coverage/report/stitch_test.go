@@ -30,6 +30,8 @@ func (c code) Digest(path string) (Digest, bool, error) {
 	return d, there, nil
 }
 
+func (code) Settle() error { return nil }
+
 func stitched(baseline, partial string, now code) (string, error) {
 	var out bytes.Buffer
 	_, err := Stitch(&out, input("baseline.json", baseline), input("partial.json", partial), now)

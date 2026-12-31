@@ -5,11 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -104,17 +101,16 @@ func (a *App) start(ctx context.Context, ready *run.Run, out io.Writer) (run.End
 	return ready.Start(ctx, run.Streams{In: a.Stdin, Out: out, Err: a.Stderr})
 }
 
-// collect writes the report of a run that ended, and tells what that does not have.
+// collect writes the report of a run that ended.
 func (a *App) collect(ctx context.Context, ready *run.Run, out io.Writer) error {
 	left, err := ready.Report(ctx, out)
-	if left.Untold > 0 {
-		a.warn("the phar of PHPUnit does not tell which test has a process of its own: the report has " + strconv.Itoa(left.Untold) + " as what ran outside of the tests")
-	}
-	for _, php := range left.Unmeasured {
-		a.warn(php + " does not load the extension opcov, so what it ran is not in the report")
-	}
-	for _, file := range slices.Sorted(maps.Keys(left.Failed)) {
-		a.warn(a.shown(file) + " is not in the report: " + left.Failed[file])
-	}
+	a.tellLeft(left)
 	return err
+}
+
+// tellLeft warns of what the report of a run does not have.
+func (a *App) tellLeft(left run.Left) {
+	for _, note := range left.Notes(a.shown) {
+		a.warn(note)
+	}
 }

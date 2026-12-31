@@ -420,8 +420,8 @@ func (k *checker) reached(ctx context.Context, last *check.State) (*some, every,
 	}); err != nil {
 		return nil, "", err
 	}
-	set := touched.Between(since.Files, nil)
-	s.bounds, err = bound(&set, project, touched.Run{Header: header, Selection: k.selection(&patch{}, header, resolveGone)}, k.reachesNone(last))
+	set := touched.Of(since)
+	s.bounds, err = set.Within(project, touched.Run{Header: header, Selection: report.FormerSelectionBelow(k.dir)}, k.reachesNone(last))
 	if refused(err) {
 		return nil, every(err.Error()), nil
 	}
@@ -505,20 +505,15 @@ func (k *checker) runReached(ctx context.Context, next *check.State, reached *so
 	if !ready.Measures() {
 		return "", k.uncovered(ctx, next)
 	}
-	partial, err := k.store.Report(func(out io.Writer) error { return k.collect(ctx, ready, out) })
-	if err != nil {
-		return k.instead(ctx, err)
-	}
 	stitched, err := k.store.Report(func(out io.Writer) error {
-		reports, done, err := k.reports(k.store.Path(next.Measured.Report), k.store.Path(partial))
+		before, done, err := k.reports(k.store.Path(next.Measured.Report))
 		if err != nil {
 			return err
 		}
 		defer done()
-		if _, err := report.Stitch(out, reports[0], reports[1], reached.bounds); err != nil {
-			return err
-		}
-		return reached.bounds.Settle()
+		left, err := ready.Stitch(ctx, out, before[0], reached.bounds)
+		k.tellLeft(left)
+		return err
 	})
 	if err != nil {
 		return k.instead(ctx, err)

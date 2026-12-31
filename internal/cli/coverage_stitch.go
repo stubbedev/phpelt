@@ -1,22 +1,16 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/spf13/cobra"
-	"github.com/stubbedev/phpkit/changes"
-	"github.com/stubbedev/phpkit/tests"
 
+	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/coverage/touched"
-	"github.com/stubbedev/phpelt/workspace"
 )
 
 const (
@@ -52,7 +46,7 @@ every test after the one, and name the class with --gone for the other.`,
 		Example: "  git diff main | phpelt coverage stitch --baseline main.json --partial build/coverage.json --diff - -o branch.json",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			now, settle, err := a.changedSince(baseline, &by, &in, gone, ignored)
+			now, err := a.changedSince(baseline, &by, &in, gone, ignored)
 			if err != nil {
 				return err
 			}
@@ -63,10 +57,8 @@ every test after the one, and name the class with --gone for the other.`,
 			defer done()
 			changes := 0
 			err = a.write(to, func(out io.Writer) (err error) {
-				if changes, err = report.Stitch(out, reports[0], reports[1], now); err != nil {
-					return err
-				}
-				return settle()
+				changes, err = report.Stitch(out, reports[0], reports[1], now)
+				return err
 			})
 			if err == nil && changes > 0 && by.diff == "" {
 				a.warn(counted(changes, "file") + " changed: if a constant, a signature or a parent class did, run every test instead")
@@ -90,81 +82,58 @@ every test after the one, and name the class with --gone for the other.`,
 	return cmd
 }
 
-// changedSince gives the project as it is now for a baseline, and what is left to check once that was read.
-func (a *App) changedSince(baseline string, by *patch, in *chosen, gone, ignored []string) (now report.Project, settle func() error, err error) {
+// changedSince gives the project as it is now for a baseline.
+func (a *App) changedSince(baseline string, by *patch, in *chosen, gone, ignored []string) (report.Project, error) {
 	if by.diff == "" {
 		if len(ignored) > 0 {
-			return nil, nil, fmt.Errorf("--ignore is for a --%s", flagDiff)
+			return nil, fmt.Errorf("--ignore is for a --%s", flagDiff)
 		}
-		all := sources{}
+		all := sources{disk: touched.OnDisk(a.Host.FS), gone: map[string]bool{}}
 		for _, class := range gone {
-			all[class] = false
+			all.gone[class] = false
 		}
-		return all, all.unmet, nil
+		return all, nil
 	}
 	set, err := a.diffed(by)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var header report.Header
 	if err := a.reading(baseline, func(from *report.Reader) error {
 		header = from.Header()
 		return nil
 	}); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	project, err := a.measured(in, header)
 	if err != nil {
-		return nil, nil, err
-	}
-	for i := range ignored {
-		ignored[i] = filepath.Join(a.from(by.root), ignored[i])
-	}
-	bounds, err := bound(&set, project, touched.Run{Header: header, Selection: a.selection(by, header, resolveGone)}, func(path string) bool {
-		return slices.ContainsFunc(ignored, func(dir string) bool { return workspace.Under(dir, path) })
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return bounds, bounds.Settle, nil
-}
-
-// bound tells what a change of a project can reach that a report of before it does not have.
-func bound(set *touched.Set, project *workspace.Opened, before touched.Run, ignored func(path string) bool) (*touched.Bounds, error) {
-	code := touched.Code{Templates: project.Templates(), Tests: touched.Tests{}, Version: project.Version}
-	var err error
-	if code.Changes, err = changes.Of(set.Versions, code.Templates, code.Version); err != nil {
 		return nil, err
 	}
-	err = project.Tests(func(_ tests.Runner, found tests.Table) {
-		for i := range found.Tests {
-			t := &found.Tests[i]
-			if of := code.Tests[t.File]; !slices.Contains(of, t.Class) {
-				code.Tests[t.File] = append(of, t.Class)
-			}
-		}
-	})
+	bounds, err := set.Within(project, touched.Run{Header: header, Selection: report.FormerSelectionBelow(a.ran(by, header))}, change.Below(a.from(by.root), ignored))
 	if err != nil {
 		return nil, err
 	}
-	return set.Bound(code, before, digestNow, ignored)
+	return bounds, nil
 }
 
-// sources is the code of a project as it is now. It has the test classes that are gone from it, and
-// whether the baseline has tests of them.
-type sources map[string]bool
+// sources is the code of a project as it is now.
+type sources struct {
+	disk touched.Disk
+	// gone has the test classes that are gone, and whether the baseline has tests of them.
+	gone map[string]bool
+}
 
-func (gone sources) Gone(class string) bool {
-	_, is := gone[class]
+func (s sources) Gone(class string) bool {
+	_, is := s.gone[class]
 	if is {
-		gone[class] = true
+		s.gone[class] = true
 	}
 	return is
 }
 
-func (gone sources) unmet() error {
-	for _, class := range slices.Sorted(maps.Keys(gone)) {
-		if !gone[class] {
+func (s sources) Settle() error {
+	for _, class := range slices.Sorted(maps.Keys(s.gone)) {
+		if !s.gone[class] {
 			return fmt.Errorf("the baseline has no tests of the class %s", class)
 		}
 	}
@@ -175,12 +144,4 @@ func (sources) Runs(string) bool { return false }
 
 func (sources) Was(string, report.Digest) error { return nil }
 
-func (sources) Digest(path string) (report.Digest, bool, error) { return digestNow(path) }
-
-func digestNow(path string) (d report.Digest, there bool, err error) {
-	src, err := os.ReadFile(path) //nolint:gosec // The user trusts the reports with the files to read.
-	if errors.Is(err, fs.ErrNotExist) {
-		return d, false, nil
-	}
-	return report.DigestOf(src), err == nil, err
-}
+func (s sources) Digest(path string) (report.Digest, bool, error) { return s.disk(path) }

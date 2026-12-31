@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"github.com/stubbedev/phpkit/plugins/phpunit/codecoverage"
 	"github.com/stubbedev/phpkit/session"
@@ -32,7 +31,7 @@ func (a *App) target(path string, of report.Header, by *targeting, options *conv
 	}); err != nil {
 		return err
 	}
-	disk := measuredDisk{a.selection(&patch{}, of, filepath.EvalSymlinks), of}
+	disk := measuredDisk{report.SelectionBelow(a.ran(&patch{}, of)), of}
 	project.Read(func(known session.Declarations) {
 		if options.Targets, err = convert.Target(of.Tests, suites, known, disk, options.Release()); err != nil || !by.strict {
 			return

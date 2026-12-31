@@ -2,9 +2,7 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,27 +130,10 @@ func (a *App) measured(in *chosen, of report.Header) (*workspace.Opened, error) 
 	return a.open(in)
 }
 
-// selection finds the paths that a run was told to measure, which are relative to where it ran.
-func (a *App) selection(by *patch, of report.Header, resolve func(string) (string, error)) report.Selection {
-	ran := a.from(by.root)
+// ran gives the directory that the tests of a report ran in, which the paths that it was told to measure are relative to.
+func (a *App) ran(by *patch, of report.Header) string {
 	if root, relative := of.Base.Root(); by.root == "" && relative {
-		ran = report.Bytes(root)
+		return report.Bytes(root)
 	}
-	return report.Selection{Resolve: func(path string) (string, error) {
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(ran, path)
-		}
-		return resolve(path)
-	}}
-}
-
-// resolveGone gives the real path of what may not be there any more, by what of it still is.
-func resolveGone(path string) (string, error) {
-	real, err := filepath.EvalSymlinks(path)
-	if dir := filepath.Dir(path); errors.Is(err, fs.ErrNotExist) && dir != path {
-		if real, err = resolveGone(dir); err == nil {
-			real = filepath.Join(real, filepath.Base(path))
-		}
-	}
-	return real, err
+	return a.from(by.root)
 }

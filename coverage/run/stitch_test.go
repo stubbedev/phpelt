@@ -1,4 +1,4 @@
-package rerun
+package run
 
 import (
 	"crypto/sha256"
@@ -16,6 +16,8 @@ import (
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/latest"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/coverage/touched"
+	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
@@ -80,8 +82,18 @@ func TestReportsAreBroughtUpToDate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			m := &Measured{Passed: true, report: write("partial/report.json", reportOf(dir, tc.now, tc.partial, tc.hits))}
-			err = m.Stitch(to, Before{Header: last.Header(), Read: last.Read}, project, differs)
+			write("run/"+parts+"/1"+partSuffix, reportOf(dir, tc.now, tc.partial, tc.hits))
+			ready := &Run{dir: filepath.Join(dir, "run")}
+			set := touched.Of(differs)
+			bounds, err := set.Within(project, touched.Run{Header: last.Header(), Selection: report.FormerSelectionBelow(dir)}, change.Below(dir, []string{"run"}))
+			if err == nil {
+				err = last.Read(func(from io.Reader) error {
+					return files.Write(to, func(out io.Writer) error {
+						_, err := ready.Stitch(t.Context(), out, report.Input{Name: to, From: from}, bounds)
+						return err
+					})
+				})
+			}
 			raw, failed := os.ReadFile(to)
 			if failed != nil {
 				t.Fatal(failed)

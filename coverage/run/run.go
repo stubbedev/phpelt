@@ -27,15 +27,17 @@ import (
 
 	"github.com/stubbedev/phpelt/coverage/extension"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/internal/files"
 )
 
 const (
-	scripts    = "php"
-	settings   = "ini"
-	parts      = "parts"
-	merged     = "merged"
-	partSuffix = ".json"
-	noteSuffix = ".note"
+	scripts     = "php"
+	settings    = "ini"
+	parts       = "parts"
+	merged      = "merged"
+	partialName = "partial.json"
+	partSuffix  = ".json"
+	noteSuffix  = ".note"
 
 	testVariable = "PHPELT_COVERAGE_TEST"
 	stepVariable = "PHPELT_COVERAGE_STEP"
@@ -153,7 +155,7 @@ func (t *Tests) ready() (r *Run, first command, err error) {
 	r = &Run{workDir: t.Dir}
 	for i, args := range t.Commands {
 		c, err := t.parse(args)
-		if err != nil {
+		if err = cmp.Or(err, c.missing); err != nil {
 			return nil, first, err
 		}
 		if i == 0 {
@@ -307,14 +309,14 @@ func (r *Run) Start(ctx context.Context, with Streams) (Ending, error) {
 
 // Within is Start for commands that are stopped when ctx is over.
 func (r *Run) Within(ctx context.Context, with Streams) (Ending, error) {
-	return r.each(with, func(cmd *exec.Cmd) (Ending, error) { return Within(ctx, cmd) })
+	return r.each(with, func(cmd *exec.Cmd) (Ending, error) { return within(ctx, cmd) })
 }
 
 func (r *Run) each(with Streams, run func(*exec.Cmd) (Ending, error)) (all Ending, err error) {
 	for _, line := range r.lines {
 		ending, err := run(r.command(line, with))
 		if err != nil {
-			return ending, err
+			return ending, fmt.Errorf("running %s: %w", line[0], err)
 		}
 		all = Ending{Code: cmp.Or(all.Code, ending.Code), Interrupted: ending.Interrupted}
 		if all.Interrupted {
@@ -355,6 +357,20 @@ type Left struct {
 	Untold int
 	// Unmeasured are the PHPs without the extension that were run as well, sorted.
 	Unmeasured []string
+}
+
+// Notes tells what a report does not have, with paths as they are to be shown.
+func (l Left) Notes(shown func(path string) string) (notes []string) {
+	if l.Untold > 0 {
+		notes = append(notes, "the phar of PHPUnit does not tell which test has a process of its own: the report has "+strconv.Itoa(l.Untold)+" as what ran outside of the tests")
+	}
+	for _, php := range l.Unmeasured {
+		notes = append(notes, php+" does not load the extension opcov, so what it ran is not in the report")
+	}
+	for _, file := range slices.Sorted(maps.Keys(l.Failed)) {
+		notes = append(notes, shown(file)+" is not in the report: "+l.Failed[file])
+	}
+	return notes
 }
 
 // Report writes the report of what all processes of the run wrote.
@@ -410,6 +426,29 @@ func (r *Run) Report(ctx context.Context, out io.Writer) (left Left, err error) 
 		paths[i] = filepath.Join(r.dir, parts, name+partSuffix)
 	}
 	return left, r.merge(ctx, out, paths)
+}
+
+// Stitch writes the report that a run of every test would have, by laying that of the run over one from before a
+// change, as report.Stitch does.
+func (r *Run) Stitch(ctx context.Context, out io.Writer, before report.Input, now report.Project) (left Left, err error) {
+	const name = "the tests that ran"
+	partial, err := os.OpenFile(filepath.Join(r.dir, partialName), os.O_CREATE|os.O_EXCL|os.O_RDWR, private)
+	if err != nil {
+		return left, err
+	}
+	defer func() { err = errors.Join(err, partial.Close()) }()
+	err = files.Buffered(partial, func(to io.Writer) error {
+		left, err = r.Report(ctx, to)
+		return err
+	})
+	if err != nil {
+		return left, err
+	}
+	if _, err := partial.Seek(0, io.SeekStart); err != nil {
+		return left, err
+	}
+	_, err = report.Stitch(out, before, report.Input{Name: name, From: partial}, now)
+	return left, err
 }
 
 // withoutDropped takes out the parts of what was started in one of the steps. The name of a part begins with

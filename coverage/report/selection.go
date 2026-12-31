@@ -96,13 +96,18 @@ func (s Selection) Collects(real string, run Header) (Why, bool, error) {
 	return 0, true, nil
 }
 
-// SelectionBelow finds paths that are relative to a directory. Of what is not there any more, it resolves the part that is.
-func SelectionBelow(dir string) Selection {
+// SelectionBelow finds paths that are relative to a directory, all of which have to be there.
+func SelectionBelow(dir string) Selection { return selection(dir, filepath.EvalSymlinks) }
+
+// FormerSelectionBelow is SelectionBelow for paths that may not be there any more, of which it resolves the part that is.
+func FormerSelectionBelow(dir string) Selection { return selection(dir, resolved) }
+
+func selection(dir string, resolve func(path string) (string, error)) Selection {
 	return Selection{Resolve: func(path string) (string, error) {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(dir, path)
 		}
-		return resolved(path)
+		return resolve(path)
 	}}
 }
 

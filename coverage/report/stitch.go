@@ -16,6 +16,8 @@ type Project interface {
 	Was(path string, recorded Digest) error
 	// Digest gives that of a source as it is now, by its path in the file system, if it is still there.
 	Digest(path string) (d Digest, there bool, err error)
+	// Settle checks what only the whole baseline tells, once all of the others were asked.
+	Settle() error
 }
 
 // Stitch lays a run of some tests over the report of a run of all of them, and writes the report
@@ -69,7 +71,10 @@ func Stitch(out io.Writer, baseline, partial Input, project Project) (changes in
 		}
 		return w.file(united)
 	})
-	return changes, err
+	if err != nil {
+		return changes, err
+	}
+	return changes, project.Settle()
 }
 
 // compareToNow tells whether a file is another one than in the baseline, and checks that the partial

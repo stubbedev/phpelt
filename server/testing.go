@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/session"
@@ -17,8 +20,9 @@ import (
 	"github.com/stubbedev/phpelt/coverage/impact"
 	"github.com/stubbedev/phpelt/coverage/latest"
 	"github.com/stubbedev/phpelt/coverage/report"
-	"github.com/stubbedev/phpelt/coverage/rerun"
 	"github.com/stubbedev/phpelt/coverage/run"
+	"github.com/stubbedev/phpelt/coverage/touched"
+	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/protocol"
 	"github.com/stubbedev/phpelt/workspace"
 )
@@ -91,21 +95,11 @@ func runTest(ctx context.Context, c *call, given []protocol.LSPAny) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	wanted := tests.ID{Class: test.Class, Name: test.Name}
-	commands, err := rerun.In(v.Opened, test.Path, func(_ tests.Runner, found tests.Table) []tests.Choice {
-		has := slices.ContainsFunc(found.Tests, func(t tests.Test) bool {
-			return (wanted.Class == "" || t.Class == wanted.Class) && (wanted.Name == "" || t.Name == wanted.Name)
-		})
-		one, ok := tests.Choose(test.Path, wanted)
-		if !has || !ok {
-			return nil
-		}
-		return []tests.Choice{one}
-	})
+	plan, err := impact.In(v.Opened, test.Path, tests.ID{Class: test.Class, Name: test.Name})
 	if err != nil {
 		return nil, err
 	}
-	return v.runPlainly(ctx, commands)
+	return v.runPlainly(ctx, v.testsOf(v.Opened, plan), plan.Notes())
 }
 
 // ranTests is what the commands answer that run tests.
@@ -115,29 +109,61 @@ type ranTests struct {
 	Measured bool `json:"measured"`
 }
 
-// runPlainly runs tests without coverage.
-func (v *view) runPlainly(ctx context.Context, commands rerun.Commands) (any, error) {
-	out := &lineLog{to: v.Server}
-	passed, err := commands.Run(ctx, v.Opened, out)
-	out.end()
+// testsOf gives how to run what is planned for a project.
+func (v *view) testsOf(project *workspace.Opened, plan *impact.Plan) run.Tests {
+	return run.Tests{Commands: plan.All(), Dir: project.Root.Dir, Root: project.Root.Dir, Host: project.Root.Host}
+}
+
+// runPlainly runs tests without coverage. The notes are what the user has to know besides how they went.
+func (v *view) runPlainly(ctx context.Context, of run.Tests, notes []string) (any, error) {
+	ready, err := of.Unmeasured()
 	if err != nil {
 		return nil, err
 	}
-	v.showOutcome(passed, out.last, "")
-	return ranTests{Passed: passed}, nil
+	how, err := v.runReady(ctx, ready)
+	if err != nil {
+		return nil, err
+	}
+	v.showOutcome(how, notes)
+	return ranTests{Passed: how.passed}, nil
 }
 
-// showOutcome tells how the tests went, by the last line that they wrote.
-func (s *Server) showOutcome(passed bool, last, besides string) {
+// outcome is how tests went, with the last line that they wrote.
+type outcome struct {
+	passed bool
+	last   string
+}
+
+func (s *Server) runReady(ctx context.Context, ready *run.Run) (outcome, error) {
+	out := &lineLog{to: s}
+	ending, err := ready.Within(ctx, run.Streams{Out: out, Err: out})
+	out.end()
+	return outcome{ending.Code == 0, out.last}, err
+}
+
+// showOutcome tells how the tests went.
+func (s *Server) showOutcome(how outcome, notes []string) {
 	kind, text := protocol.MessageTypeInfo, "The tests passed: "
-	if !passed {
+	if !how.passed {
 		kind, text = protocol.MessageTypeError, "The tests failed: "
 	}
-	text += last
-	if besides != "" {
-		text += "\n" + besides
+	s.show(kind, s.noted(text+how.last, notes))
+}
+
+// noted gives a message with the notes that it has room for, and has all of them logged.
+func (s *Server) noted(message string, notes []string) string {
+	const room = 3
+	lines := []string{message}
+	for i, note := range notes {
+		s.log(protocol.MessageTypeInfo, note)
+		if i < room {
+			lines = append(lines, "Note: "+note)
+		}
 	}
-	s.show(kind, text)
+	if more := len(notes) - room; more > 0 {
+		lines = append(lines, fmt.Sprintf("Note: the log has %d more", more))
+	}
+	return strings.Join(lines, newline)
 }
 
 // lineLog writes lines into the log of the client.
@@ -196,11 +222,11 @@ func runCovering(ctx context.Context, c *call, given []protocol.LSPAny) (any, er
 			names = by.Names(by.Tests())
 		}
 	}
-	commands, err := rerun.Of(p.Opened, rerun.Named(names))
+	plan, err := impact.Named(p.Opened, names)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", of.Name, err)
 	}
-	return p.runPlainly(ctx, commands)
+	return p.runPlainly(ctx, p.testsOf(p.Opened, plan), plan.Notes())
 }
 
 // saved gives the project as it is on disk, which is what tests run.
@@ -241,44 +267,97 @@ func runImpacted(ctx context.Context, c *call, given []protocol.LSPAny) (any, er
 	if err != nil {
 		return nil, err
 	}
-	if !selected.Every && len(selected.Tests)+len(selected.Classes) == 0 {
-		v.show(protocol.MessageTypeInfo, "Nothing that changed reaches a test.")
-		return ranTests{Passed: true}, nil
-	}
-	commands, err := rerun.Of(now, rerun.Selected(selected))
+	plan, err := selected.Plan(now)
 	if err != nil {
 		return nil, err
+	}
+	notes := plan.Notes()
+	wanted := v.testsOf(now, plan)
+	if len(wanted.Commands) == 0 {
+		text := "Nothing that changed reaches a test."
+		if len(notes) > 0 {
+			text = "No test runs for what changed."
+		}
+		v.show(protocol.MessageTypeInfo, v.noted(text, notes))
+		return ranTests{Passed: true}, nil
 	}
 	to := v.reportOf(v.project)
 	if to == "" {
-		return v.runPlainly(ctx, commands)
+		return v.runPlainly(ctx, wanted, notes)
 	}
-	out := &lineLog{to: v.Server}
-	measured, err := commands.Measure(ctx, now, out)
-	out.end()
-	if _, unable := errors.AsType[*run.Unmeasurable](err); unable || errors.Is(err, exec.ErrNotFound) {
-		v.log(protocol.MessageTypeInfo, err.Error()+", so the report stays as it is")
-		return v.runPlainly(ctx, commands)
+	up := upToDate{Report: last}
+	if !selected.Every {
+		up.bounds, err = v.bounds(now, differs, last, of.Ignored)
+	}
+	if refused, is := errors.AsType[*report.Refusal](err); is {
+		return v.runPlainly(ctx, wanted, append(notes, staying(refused)))
 	}
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = measured.Close() }()
-	if selected.Every {
-		err = measured.Replace(to)
-	} else {
-		err = measured.Stitch(to, rerun.Before{Header: last.Header(), Read: last.Read}, now, differs)
-	}
-	besides := ""
-	if refused, is := errors.AsType[*report.Refusal](err); is {
-		besides, err = "The report stays as it was: "+refused.Error(), nil
+	ready, err := wanted.Prepare(ctx)
+	if _, unable := errors.AsType[*run.Unmeasurable](err); unable || errors.Is(err, exec.ErrNotFound) {
+		v.log(protocol.MessageTypeInfo, err.Error()+", so the report stays as it is")
+		return v.runPlainly(ctx, wanted, notes)
 	}
 	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = ready.Close() }()
+	how, err := v.runReady(ctx, ready)
+	if err != nil {
+		return nil, err
+	}
+	left, err := up.write(ctx, to, ready)
+	notes = append(notes, left.Notes(func(path string) string { return path })...)
+	refused, is := errors.AsType[*report.Refusal](err)
+	if is {
+		notes = append(notes, staying(refused))
+	} else if err != nil {
 		return nil, err
 	}
 	v.readReport(ctx, v.project)
-	v.showOutcome(measured.Passed, out.last, besides)
-	return ranTests{Passed: measured.Passed, Measured: besides == ""}, nil
+	v.showOutcome(how, notes)
+	return ranTests{Passed: how.passed, Measured: !is}, nil
+}
+
+func staying(why *report.Refusal) string { return "the report stays as it was: " + why.Error() }
+
+// bounds tells what a change can reach that the last report does not have.
+func (v *view) bounds(now *workspace.Opened, differs *change.Change, last *latest.Report, ignored []string) (*touched.Bounds, error) {
+	cached, err := impact.Caches(now)
+	if err != nil {
+		return nil, err
+	}
+	set := touched.Of(differs)
+	before := touched.Run{Header: last.Header(), Selection: report.FormerSelectionBelow(v.Root.Dir)}
+	return set.Within(now, before, change.Below(v.Root.Dir, slices.Concat(ignored, cached)))
+}
+
+// upToDate brings the last report up to date with a run. Without bounds the run is one of every test.
+type upToDate struct {
+	*latest.Report
+	bounds *touched.Bounds
+}
+
+func (u upToDate) write(ctx context.Context, path string, ready *run.Run) (left run.Left, err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil { //nolint:gosec // The umask decides who reads a new directory.
+		return left, err
+	}
+	if u.bounds == nil {
+		err = files.Write(path, func(out io.Writer) error {
+			left, err = ready.Report(ctx, out)
+			return err
+		})
+		return left, err
+	}
+	err = u.Read(func(was io.Reader) error {
+		return files.Write(path, func(out io.Writer) error {
+			left, err = ready.Stitch(ctx, out, report.Input{Name: filepath.Base(path), From: was}, u.bounds)
+			return err
+		})
+	})
+	return left, err
 }
 
 // lastEdited gives the document that changed last, or else the first project.

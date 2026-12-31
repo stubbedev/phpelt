@@ -17,7 +17,7 @@ func TestLensesOfEveryRunner(t *testing.T) {
 		library, program, file, src string
 		more                        map[string]string
 		lenses                      string
-		title, ran                  string
+		title, ran, note            string
 	}{
 		{
 			library: "pestphp/pest", program: "pest", file: "tests/CartTest.php",
@@ -40,6 +40,13 @@ func TestLensesOfEveryRunner(t *testing.T) {
 			src:    "<?php\nnamespace spec\\App;\nclass CartSpec extends \\PhpSpec\\ObjectBehavior\n{\n    function it_adds() {}\n}\n",
 			more:   map[string]string{"stubs/ObjectBehavior.php": "<?php\nnamespace PhpSpec;\nabstract class ObjectBehavior {}\n"},
 			lenses: "3 Run the tests\n5 Run the test\n", title: "Run the test", ran: "spec/App/CartSpec.php:5",
+		},
+		{
+			library: "phpspec/phpspec", program: "phpspec", file: "spec/App/CartSpec.php",
+			src:    "<?php\nnamespace spec\\App;\nclass CartSpec extends \\PhpSpec\\ObjectBehavior\n{\n    use Given;\n    function it_adds() {}\n}\n",
+			more:   map[string]string{"stubs/ObjectBehavior.php": "<?php\nnamespace PhpSpec;\nabstract class ObjectBehavior {}\n"},
+			lenses: "3 Run the tests\n6 Run the test\n", title: "Run the test", ran: "spec/App/CartSpec.php\n",
+			note: "\nNote: every test of spec/App/CartSpec.php runs, as its runner cannot be told to run only some",
 		},
 	} {
 		t.Run(tc.program, func(t *testing.T) {
@@ -64,7 +71,7 @@ func TestLensesOfEveryRunner(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("%s", raw)
-			until(e, protocol.ShowMessageNotification, func(p protocol.ShowMessageParams) bool { return p.Message == "The tests passed: OK (1 test)" })
+			until(e, protocol.ShowMessageNotification, func(p protocol.ShowMessageParams) bool { return p.Message == "The tests passed: OK (1 test)"+tc.note })
 			if got := string(raw); !strings.Contains(got, tc.ran) {
 				t.Errorf("ran %s, want %s", got, tc.ran)
 			}

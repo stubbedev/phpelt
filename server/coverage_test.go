@@ -364,7 +364,11 @@ func (e *editor) commit() {
 }
 
 func TestRunningWhatAChangeReaches(t *testing.T) {
-	e := edit(t, everything(), tested(nil))
+	const late = "late/LateTest.php"
+	e := edit(t, everything(), tested(map[string]string{
+		"composer.json": `{"require": {"php": "^8.4"}, "autoload": {"psr-4": {"App\\": "src/"}}, "autoload-dev": {"psr-4": {"T\\": ["tests/", "late/"], "PHPUnit\\Framework\\": "stubs/"}}}`,
+		late:            "<?php\nnamespace T;\nfinal class LateTest extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testLong(): void {}\n}\n",
+	}))
 	e.install("phpunit")
 	e.write(".gitignore", reportFile+"\nran.txt\n")
 	e.commit()
@@ -389,11 +393,18 @@ func TestRunningWhatAChangeReaches(t *testing.T) {
 		}
 	}
 	e.open(cartFile, cart)
-	run("PageTest")
+	run("\n", "Test")
 	e.renew(e.report(cart, cartLines))
 	e.awaits("the report", func() string { return e.lensed(cartFile) }, "covered by 2 tests")
 	run("")
 	until(e, protocol.ShowMessageNotification, func(p protocol.ShowMessageParams) bool { return p.Message == "Nothing that changed reaches a test." })
+	e.write(late, strings.Replace(e.read(late), "{}", "{ $this->fail(); }", 1))
+	run("")
+	const outside = "\nNote: the tests of " + late + " do not run, as no suite has them"
+	until(e, protocol.ShowMessageNotification, func(p protocol.ShowMessageParams) bool {
+		return p.Message == "No test runs for what changed."+outside
+	})
 	e.write(cartFile, strings.Replace(cart, "return 1", "return 5", 1))
 	run("CartTest", "PageTest")
+	until(e, protocol.ShowMessageNotification, func(p protocol.ShowMessageParams) bool { return strings.Contains(p.Message, "OK (1 test)"+outside) })
 }

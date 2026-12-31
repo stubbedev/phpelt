@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Within runs a command to its end, or until ctx is over, when it and what it started are stopped.
-func Within(ctx context.Context, cmd *exec.Cmd) (Ending, error) {
+// within runs a command to its end, or until ctx is over, when it and what it started are stopped.
+func within(ctx context.Context, cmd *exec.Cmd) (Ending, error) {
 	if ctx.Err() != nil {
 		return Ending{}, context.Cause(ctx)
 	}

@@ -278,6 +278,8 @@ the server first saw it has nothing shown but that the report is of another vers
 `phpelt.runImpacted` runs the tests that what changed since the report can reach, as
 it is saved. With the extension opcov it brings the report up to date; where only a
 run of every test could do that, it says so and leaves the report as it was.
+A message also names the files of which more tests ran than were asked for, as their
+runner cannot run one alone, and those with tests that no suite has, which did not run.
 
 ### Editor commands
 

@@ -3,7 +3,9 @@ package run
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +30,8 @@ type command struct {
 	options     []string
 	// byName tells that the script is run by its name, without PHP in front of it.
 	byName bool
+	// missing is why the program that it names is not there.
+	missing error
 }
 
 // parse finds the PHP script in a command line.
@@ -48,7 +52,12 @@ func (t *Tests) parse(args []string) (command, error) {
 		}
 		path = found
 	}
-	if is, err := isPHP(path); err != nil || !is {
+	is, err := isPHP(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		c.missing = fmt.Errorf("%s is not installed: %w", args[0], err)
+		return c, nil
+	}
+	if err != nil || !is {
 		return c, err
 	}
 	c.script, c.options = path, args[1:]
@@ -82,12 +91,9 @@ func fromScript(args []string) []string {
 	return nil
 }
 
-// isPHP tells whether a file is code for PHP, by its name or its first line. One that is not there is not.
+// isPHP tells whether a file is code for PHP, by its name or its first line.
 func isPHP(path string) (is bool, err error) {
 	file, err := os.Open(path) //nolint:gosec // The user names the file.
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
 	if err != nil {
 		return false, err
 	}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -154,7 +153,7 @@ func (a *App) gate(ctx context.Context, from *report.Reader, g *gating, set touc
 	if err != nil {
 		return nil, err
 	}
-	request := gate.Request{Paths: rule, Selection: a.selection(&g.patch, from.Header(), filepath.EvalSymlinks)}
+	request := gate.Request{Paths: rule, Selection: report.SelectionBelow(a.ran(&g.patch, from.Header()))}
 	templates := project.Templates()
 	for _, f := range set.Files {
 		request.Files = append(request.Files, gate.Wanted{File: f, Template: templates.Of(f.Path) != nil})
