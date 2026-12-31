@@ -231,10 +231,18 @@ func TestCoverageDoctor(t *testing.T) {
 		}
 		check("--report "+name+".json", 1, "1 test, 3 files\napp/A.php: error: the source has no "+tc.problem+" [not-in-source]\n", "1 problem\n")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "abstract.json"), []byte(inA(opened, opened+`,"App\\Shop::shut":{"span":null,"outcomes":[],"loops":[]}`)), 0o600); err != nil {
+	bodiless := map[string]string{"app/Rate.php": "<?php\nabstract class Rate\n{\n    abstract public int $base { get; }\n    abstract public function of(int $sum): int;\n}\n"}
+	for path, src := range bodiless {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const without = `:{"span":null,"outcomes":[],"loops":[]}`
+	abstract := changed(t, reportOf(dir, bodiless), `"App\\Shop::open":{"span":[5,5,8,6],"outcomes":[],"loops":[]}`, `"Rate::$base::get"`+without+`,"Rate::gone"`+without+`,"Rate::of"`+without)
+	if err := os.WriteFile(filepath.Join(dir, "abstract.json"), []byte(abstract), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	check("--report abstract.json", 0, "1 test, 3 files\n", "no problems\n")
+	check("--report abstract.json", 1, "1 test, 1 file\napp/Rate.php: error: the source has no Rate::gone [not-in-source]\n", "1 problem\n")
 	unparsed := map[string]string{"app/A.php": "<?php class {\n"}
 	if err := os.WriteFile(filepath.Join(dir, "unparsed.json"), []byte(reportOf(dir, unparsed)), 0o600); err != nil {
 		t.Fatal(err)

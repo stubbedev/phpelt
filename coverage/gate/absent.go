@@ -2,6 +2,7 @@ package gate
 
 import (
 	"github.com/stubbedev/phpkit/compiled"
+	"github.com/stubbedev/phpkit/symbols"
 
 	"github.com/stubbedev/phpelt/coverage/report"
 )
@@ -29,17 +30,17 @@ func AbsentFrom(code *Code, ran *report.File) ([]Absent, error) {
 			units[fn] = unit
 		}
 	}
+	declared := symbols.Build(code.Tree, code.Text, code.Names)
 	var absent []Absent
 	all := ran.Functions()
 	for i := range all {
 		fn := &all[i]
 		name := fn.Key.String()
 		unit, is := units[fn]
-		if _, _, compiled := fn.Lines(); !is && !compiled && len(fn.Outcomes)+len(fn.Loops) == 0 {
-			continue
-		}
 		if !is {
-			absent = append(absent, Absent{Function: name})
+			if !declares(declared, fn.Key) {
+				absent = append(absent, Absent{Function: name})
+			}
 			continue
 		}
 		for at, place := range e.located(unit, fn.Outcomes) {
@@ -57,4 +58,22 @@ func AbsentFrom(code *Code, ran *report.File) ([]Absent, error) {
 		}
 	}
 	return absent, nil
+}
+
+// declares tells whether a class of a file has a method or a hook, which may be without code.
+func declares(in *symbols.Table, key report.Key) bool {
+	class, found := in.Class(key.Class().String())
+	if !found {
+		return false
+	}
+	name, kind := key.Member(), symbols.Method
+	if property, is := key.Hooked(); is {
+		name, kind = property, symbols.Property
+	}
+	for member := range class.Members() {
+		if member.Kind() == kind && member.Name() == name {
+			return true
+		}
+	}
+	return false
 }

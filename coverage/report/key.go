@@ -25,6 +25,7 @@ const (
 	closurePrefix   = "{closure}@"
 	anonymousPrefix = "class@anonymous@"
 	scope           = "::"
+	sigil           = "$"
 	namespaceMark   = `\`
 	hookGet         = "get"
 	hookSet         = "set"
@@ -104,6 +105,15 @@ func (k Key) Member() string {
 	return k.member
 }
 
+// Hooked gives the property that a hook is of, without its $.
+func (k Key) Hooked() (property string, is bool) {
+	if k.kind != HookKey {
+		return "", false
+	}
+	property, _, _ = strings.CutLast(k.member, scope)
+	return property[len(sigil):], true
+}
+
 func (k Key) compare(other Key) int {
 	if order := cmp.Compare(k.kind, other.kind); order != 0 {
 		return order
@@ -166,7 +176,7 @@ func parseKeyParts(text string) (k Key, err error) {
 	}
 	k.kind, k.member = MethodKey, member
 	if class, property, found := strings.CutLast(owner, scope); found && (member == hookGet || member == hookSet) {
-		if name, sigil := strings.CutPrefix(property, "$"); sigil && identifier(name) {
+		if name, is := strings.CutPrefix(property, sigil); is && identifier(name) {
 			k.kind, k.member, owner = HookKey, text[len(class)+len(scope):], class
 		}
 	}
@@ -246,7 +256,7 @@ func KeyOf(path string, of Named) (Key, error) {
 	case MethodKey:
 		text = classText(path, of) + scope + escape(of.Name)
 	case HookKey:
-		text = classText(path, of) + scope + "$" + escape(of.Name) + scope + of.Hook
+		text = classText(path, of) + scope + sigil + escape(of.Name) + scope + of.Hook
 	case ClosureKey:
 		text = closurePrefix + placeText(path, of.At)
 	}
