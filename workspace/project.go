@@ -34,6 +34,8 @@ type Project struct {
 	Dir  string
 	host composer.Host
 	hear Listener
+	// origin is what the project was read from so far.
+	origin origin
 
 	lock    sync.Mutex
 	moved   chan struct{}
@@ -99,7 +101,9 @@ func newProject(host composer.Host, dir string, options Options, hear Listener) 
 	p := &Project{
 		Dir: dir, host: host, hear: hear, options: options, moved: make(chan struct{}), reopen: true, taken: 1,
 		set: map[string]string{}, removed: map[string]bool{}, turns: map[string]uint64{},
+		origin: origin{asked: map[string]access{}},
 	}
+	p.host.FS = p.origin.traced(host.FS)
 	return p
 }
 

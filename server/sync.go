@@ -115,14 +115,16 @@ func changedOnDisk(s *Server, p protocol.DidChangeWatchedFilesParams) error {
 	again := map[*workspace.Project]bool{}
 	for _, change := range p.Changes {
 		path := s.pathOf(change.URI)
-		switch {
-		case filepath.Ext(path) != phpExtension:
-			if filepath.Base(path) == composer.ManifestName {
-				s.work.Forget()
+		if filepath.Base(path) == composer.ManifestName {
+			s.work.Forget()
+		}
+		switch project := s.work.Of(path); project.PartOf(path) {
+		case workspace.Origin:
+			again[project] = true
+		case workspace.Code:
+			if !paths[path] {
+				s.readAgain(path)
 			}
-			again[s.work.Of(path)] = true
-		case !paths[path]:
-			s.readAgain(path)
 		}
 	}
 	for project := range again {
@@ -158,6 +160,7 @@ func (s *Server) Opened(p *workspace.Project, now *workspace.Opened, took time.D
 func (s *Server) Changed(p *workspace.Project, files []string, all bool) {
 	s.reports.changed(s, p, files)
 	if all {
+		s.aside(s.watch)
 		s.aside(s.refresh)
 		return
 	}

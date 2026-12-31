@@ -42,17 +42,18 @@ const (
 
 // Server is one connection to a client.
 type Server struct {
-	conn    *jsonrpc.Conn
-	host    composer.Host
-	version string
-	routes  map[string]route
-	ctx     context.Context
-	stop    context.CancelFunc
-	beside  sync.WaitGroup
-	reports reporter
-	tokens  progressTokens
-	painted painted
-	style   offeredStyle
+	conn     *jsonrpc.Conn
+	host     composer.Host
+	version  string
+	routes   map[string]route
+	ctx      context.Context
+	stop     context.CancelFunc
+	beside   sync.WaitGroup
+	reports  reporter
+	tokens   progressTokens
+	painted  painted
+	style    offeredStyle
+	watching watching
 	// mirror and homeless are settled by initialize, the latter for a client that names no folder.
 	mirror   mirror
 	homeless bool

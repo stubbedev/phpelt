@@ -61,6 +61,7 @@ func ready(s *Server, _ protocol.InitializedParams) error {
 		if err := s.register(ctx, wanted...); err != nil {
 			s.log(protocol.MessageTypeWarning, err.Error())
 		}
+		s.watch(ctx)
 		if s.homeless && s.client.workspace.WorkspaceFolders {
 			if folders, err := ask(ctx, s, protocol.WorkspaceFoldersRequest, protocol.Null{}); err == nil {
 				s.work.Change(s.dirs(folders), nil)

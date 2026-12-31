@@ -90,3 +90,45 @@ func TestTwig(t *testing.T) {
 		}
 	})
 }
+
+func TestWhatProjectsAreMadeOfIsWatched(t *testing.T) {
+	const name = "templates/shop/order.html.twig"
+	e := edit(t, everything(), twigFiles())
+	e.open(name, "{% extends 'base.html.twig' %}\n{% block head %}{% endblock %}\n{% include '@more/none.html.twig' %}\n")
+	until(e, protocol.RegistrationRequest, func(p protocol.RegistrationParams) bool {
+		for _, r := range p.Registrations {
+			var files protocol.DidChangeWatchedFilesRegistrationOptions
+			if r.Method != protocol.DidChangeWatchedFilesNotification.Method() || protocol.Unmarshal(r.RegisterOptions, &files) != nil {
+				continue
+			}
+			patterns := map[protocol.GlobPattern]bool{}
+			for _, w := range files.Watchers {
+				patterns[w.GlobPattern] = true
+			}
+			if patterns[protocol.Pattern("**/*.twig")] && patterns[protocol.Pattern("**/*.yaml")] && patterns[protocol.Pattern("**/*.php")] {
+				return true
+			}
+		}
+		return false
+	})
+	tell := func(name string) {
+		say(e, protocol.DidChangeWatchedFilesNotification, protocol.DidChangeWatchedFilesParams{Changes: []protocol.FileEvent{{URI: e.uri(name), Type: protocol.FileChangeTypeChanged}}})
+	}
+	leads := func(line, character uint32) func() string {
+		return func() string {
+			at := protocol.Position{Line: line, Character: character}
+			found, _ := request(e, protocol.DefinitionRequest, protocol.DefinitionParams{TextDocument: e.id(name), Position: at}).(protocol.Locations)
+			return e.lines(found)
+		}
+	}
+	e.write("templates/base.html.twig", "<b></b>\n\n\n{% block head %}{% endblock %}\n")
+	tell("templates/base.html.twig")
+	if got, ok := eventually(leads(1, 10), "base.html.twig:4 head, order.html.twig:2 head"); !ok {
+		t.Error("a template that changed leads to", got)
+	}
+	e.write("config/packages/twig.yaml", "twig:\n    paths:\n        elsewhere: more\n")
+	tell("config/packages/twig.yaml")
+	if got, ok := eventually(leads(2, 15), "none.html.twig:1 "); !ok {
+		t.Error("a new directory of templates leads to", got)
+	}
+}
