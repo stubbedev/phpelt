@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/spf13/cobra v1.10.2
-	github.com/stubbedev/phpkit v0.0.0-20261231040512-e467df2bb1d9
+	github.com/stubbedev/phpkit v0.0.0-20261231044016-ac03370037a8
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 )
