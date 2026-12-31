@@ -128,6 +128,31 @@ func TestUses(t *testing.T) {
 	}
 }
 
+// TestAnalyzeKeeps compares what is found again with what an analysis from nothing finds, before and after an edit.
+func TestAnalyzeKeeps(t *testing.T) {
+	const settled = 60 * time.Millisecond
+	dir, cache := repository(t, "plain"), t.TempDir()
+	apply(t, dir, edit{path: "src/Wrong.php", to: wrong}, edit{path: "tests/Wrong.php", to: wrong})
+	same := func(what string) {
+		t.Helper()
+		for _, args := range [][]string{{"analyze"}, {"analyze"}, {"analyze", "src"}, {"analyze", "--format", "json"}, {"analyze", "--level", "0"}, {"analyze", "--level", "0"}} {
+			wantExit, want, wantTold := run(dir, "", false, args...)
+			got, out, told := cached(cache, dir, "", false, args...)
+			if got != wantExit || out != want || told != wantTold {
+				t.Errorf("%s, %v: exit %d and\n%s%s\nand not %d and\n%s%s", what, args, got, out, told, wantExit, want, wantTold)
+			}
+		}
+		if kept := keptProjects(t, cache); len(kept) != 1 {
+			t.Errorf("%s: %d are kept", what, len(kept))
+		}
+	}
+	time.Sleep(settled)
+	same("two files more are wrong")
+	apply(t, dir, edit{path: "src/Wrong.php", gone: true}, edit{path: "tests/Wrong.php", to: clean})
+	time.Sleep(settled)
+	same("they are right or gone")
+}
+
 // TestUsesOfAKeptProject asks a project that was kept, and again after it changed.
 func TestUsesOfAKeptProject(t *testing.T) {
 	for _, c := range []struct {

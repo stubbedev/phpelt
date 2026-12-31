@@ -38,7 +38,9 @@ func (g graphed) To(ctx context.Context, limit session.Limit, of ...session.Code
 
 // Known gives the project as what it and a graph of it know of its code. Who asks more than once keeps the graph, as each
 // new one reads all of the project again.
-func (o *Opened) Known(graph *session.Graph) *Known { return &Known{o.Layout, graphed{o.Session, graph}} }
+func (o *Opened) Known(graph *session.Graph) *Known {
+	return &Known{o.Layout, graphed{o.Session, graph}}
+}
 
 // ReadFile gives the source of a file as the project has it, or as it is on disk.
 func (k *Known) ReadFile(path string) (string, error) { return k.readFile(k.Source, path) }

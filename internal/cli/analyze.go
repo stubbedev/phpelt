@@ -54,8 +54,67 @@ type finding struct {
 	Severity  string `json:"severity"`
 	Code      string `json:"code"`
 	Message   string `json:"message"`
+}
 
-	level analyzer.Severity
+func (f *finding) level() severity {
+	return severities[slices.IndexFunc(severities[:], func(s severity) bool { return s.word == f.Severity })]
+}
+
+// findings are all that was found in some files, by their paths from the root.
+type findings struct {
+	Files []string  `json:"files"`
+	Found []finding `json:"found"`
+}
+
+// in gives those of a scope, and how many files are in it.
+func (f *findings) in(scope scope) (found []finding, files int) {
+	found = slices.DeleteFunc(slices.Clone(f.Found), func(one finding) bool { return !scope.has(one.Path) })
+	return found, len(slices.DeleteFunc(slices.Clone(f.Files), func(path string) bool { return !scope.has(path) }))
+}
+
+// analyzed gives what is found in a scope, or in more, to who shows it. It is what was kept, if nothing changed since, and
+// what is found in all of a project is kept.
+func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *findings, dir string) error) error {
+	keeper, dir, err := a.keeper(c)
+	if err != nil {
+		return err
+	}
+	if keeper == nil {
+		project, err := a.open(c)
+		if err != nil {
+			return err
+		}
+		all, err := a.findings(ctx, project, in)
+		if err != nil {
+			return err
+		}
+		return show(all, dir)
+	}
+	all := &findings{}
+	kept, err := keeper.FindFindings(a.Host, dir, c.options, all)
+	if err != nil {
+		return err
+	}
+	if kept {
+		l, err := workspace.Read(a.Host, dir, c.options)
+		if err != nil {
+			return err
+		}
+		a.unfollowed(&l)
+		return show(all, dir)
+	}
+	project, err := a.readAnew(keeper, dir, c)
+	if err != nil {
+		return err
+	}
+	if all, err = a.findings(ctx, project.Opened, in); err != nil {
+		return err
+	}
+	shown := show(all, dir)
+	if len(in) > 0 || shown != nil && !errors.Is(shown, errFound) {
+		return shown
+	}
+	return errors.Join(shown, a.keeping(ctx, project.KeepFindings(all)))
 }
 
 func (a *App) analyzeCmd() *cobra.Command {
@@ -80,25 +139,23 @@ Level, rules, paths and baselines are those of phpstan.neon or psalm.xml.`,
 			if err != nil {
 				return err
 			}
-			project, err := a.open(&of)
-			if err != nil {
-				return err
-			}
-			found, files, err := a.findings(cmd.Context(), project, in)
-			if err != nil {
-				return err
-			}
-			if files == 0 {
-				return errNoFiles(project.Root.Dir)
-			}
-			if err := report(a, found); err != nil {
-				return err
-			}
-			a.summarize(found, files)
-			if len(found) > 0 {
-				return errFound
-			}
-			return nil
+			return a.analyzed(cmd.Context(), &of, in, func(all *findings, dir string) error {
+				found, files := all.in(in)
+				if files == 0 {
+					return errNoFiles(dir)
+				}
+				for i := range found {
+					found[i].Path = a.shown(found[i].Path)
+				}
+				if err := report(a, found); err != nil {
+					return err
+				}
+				a.summarize(found, files)
+				if len(found) > 0 {
+					return errFound
+				}
+				return nil
+			})
 		},
 	}
 	of.project(cmd)
@@ -123,19 +180,19 @@ func wanted(project *workspace.Opened, in scope) []string {
 	})
 }
 
-// findings gives what is wrong in the files of the scope, and how many files these are.
-func (a *App) findings(ctx context.Context, project *workspace.Opened, in scope) ([]finding, int, error) {
+// findings gives what is wrong in the files of the scope.
+func (a *App) findings(ctx context.Context, project *workspace.Opened, in scope) (*findings, error) {
 	paths := wanted(project, in)
 	byFile := make([][]finding, len(paths))
 	failed := make([]error, len(paths))
-	err := each(ctx, len(paths), func(i int) { byFile[i], failed[i] = a.findingsIn(project, paths[i]) })
+	err := each(ctx, len(paths), func(i int) { byFile[i], failed[i] = findingsIn(project, paths[i]) })
 	if err = errors.Join(append(failed, err)...); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	return slices.Concat(byFile...), len(paths), nil
+	return &findings{paths, slices.Concat(byFile...)}, nil
 }
 
-func (a *App) findingsIn(project *workspace.Opened, path string) (found []finding, err error) {
+func findingsIn(project *workspace.Opened, path string) (found []finding, err error) {
 	src, tree, err := project.Tree(path)
 	if err != nil {
 		return nil, err
@@ -145,7 +202,7 @@ func (a *App) findingsIn(project *workspace.Opened, path string) (found []findin
 		line, column := lines.Position(at.Start)
 		endLine, endColumn := lines.Position(at.End)
 		found = append(found, finding{
-			a.shown(path), line + 1, column + 1, endLine + 1, endColumn + 1, severities[level].word, code, message, level,
+			path, line + 1, column + 1, endLine + 1, endColumn + 1, severities[level].word, code, message,
 		})
 	}
 	for _, e := range tree.Errors {
@@ -166,7 +223,7 @@ func (a *App) reportText(found []finding) error {
 	var out strings.Builder
 	for _, f := range found {
 		fmt.Fprintf(&out, "%s:%d:%d: %s %s %s\n", a.out.Paint(f.Path, ui.Bold), f.Line, f.Column,
-			a.out.Paint(f.Severity+":", ui.Bold, severities[f.level].color), f.Message, a.out.Paint("["+f.Code+"]", ui.Gray))
+			a.out.Paint(f.Severity+":", ui.Bold, f.level().color), f.Message, a.out.Paint("["+f.Code+"]", ui.Gray))
 	}
 	_, err := io.WriteString(a.Stdout, out.String())
 	return err
@@ -188,7 +245,7 @@ var (
 func (a *App) reportGitHub(found []finding) error {
 	var out strings.Builder
 	for _, f := range found {
-		fmt.Fprintf(&out, "::%s file=%s,line=%d,endLine=%d,col=%d,title=%s::%s\n", severities[f.level].github,
+		fmt.Fprintf(&out, "::%s file=%s,line=%d,endLine=%d,col=%d,title=%s::%s\n", f.level().github,
 			githubValue.Replace(f.Path), f.Line, f.EndLine, f.Column, githubValue.Replace(f.Code), githubText.Replace(f.Message))
 	}
 	_, err := io.WriteString(a.Stdout, out.String())
@@ -201,10 +258,10 @@ func (a *App) summarize(found []finding, files int) {
 		return
 	}
 	var parts []string
-	for level, s := range slices.Backward(severities[:]) {
+	for _, s := range slices.Backward(severities[:]) {
 		n := 0
 		for _, f := range found {
-			if f.level == analyzer.Severity(level) {
+			if f.Severity == s.word {
 				n++
 			}
 		}

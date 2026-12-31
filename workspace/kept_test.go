@@ -54,7 +54,7 @@ func TestKeeperRefuses(t *testing.T) {
 	}
 	given("as it was", workspace.Options{}, true)
 	given("another version of PHP", workspace.Options{PHPVersion: "8.1"}, false)
-	paths, err := filepath.Glob(filepath.Join(cache, "*", "*"))
+	paths, err := filepath.Glob(filepath.Join(cache, "*"))
 	if err != nil || len(paths) != 1 {
 		t.Fatal(paths, err)
 	}
