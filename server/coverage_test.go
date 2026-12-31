@@ -39,6 +39,7 @@ final class Cart
 	pageFile   = "src/Page.php"
 	cartFile   = "src/Cart.php"
 	cartTests  = "tests/CartTest.php"
+	pageTests  = "tests/PageTest.php"
 	reportFile = "coverage.json"
 	// fakeRunner writes down what it is told to run, and fails when a file says so.
 	fakeRunner = "#!/bin/sh\necho \"$@\" >> ran.txt\necho 'OK (1 test)'\n[ ! -e slow ] || { : > started; sleep 60; }\n[ ! -e broken ]\n"
@@ -48,7 +49,7 @@ final class Cart
 func tested(more map[string]string) map[string]string {
 	files := map[string]string{
 		pageFile:                         page,
-		"tests/PageTest.php":             "<?php\nnamespace T;\nfinal class PageTest extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testShow(): void { (new \\App\\Page())->show(); }\n}\n",
+		pageTests:                        "<?php\nnamespace T;\nfinal class PageTest extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testShow(): void { (new \\App\\Page())->show(); }\n}\n",
 		"composer.json":                  `{"require": {"php": "^8.4"}, "autoload": {"psr-4": {"App\\": "src/"}}, "autoload-dev": {"psr-4": {"T\\": "tests/", "PHPUnit\\Framework\\": "stubs/"}}}`,
 		"phpunit.xml":                    `<phpunit><testsuites><testsuite name="all"><directory>tests</directory></testsuite></testsuites><source><include><directory>src</directory></include></source></phpunit>`,
 		"vendor/composer/installed.json": `{"packages": [{"name": "phpunit/phpunit", "version": "12.0.0", "install-path": "../phpunit/phpunit"}]}`,

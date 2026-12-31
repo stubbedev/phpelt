@@ -56,7 +56,7 @@ jobs:
           sha256sum --check --ignore-missing SHA256SUMS
           tar --extract --file "$archive"
           cd "$GITHUB_WORKSPACE"
-          PHPELT_TEST_OPCOV="$(find "$RUNNER_TEMP/opcov" -name opcov.so)" go test -count=1 -run '^TestRunners$' ./coverage/run
+          PHPELT_TEST_OPCOV="$(find "$RUNNER_TEMP/opcov" -name opcov.so)" go test -count=1 -run '^(TestRunners|TestRunningTestsUnderCoverage)$' ./coverage/run ./server
       - name: Hold the limits
         run: go test -count=1 -run '^TestLimits' ./server ./coverage/...
 
