@@ -37,10 +37,8 @@ func (o *origin) note(path string, how hostfs.Access) {
 	}
 	o.lock.Lock()
 	defer o.lock.Unlock()
-	if was, ok := o.asked[path]; !ok {
-		o.asked[strings.Clone(path)] = by(how)
-	} else if was&by(how) == 0 {
-		o.asked[path] = was | by(how)
+	if was := o.asked[path]; was&by(how) == 0 {
+		o.asked[strings.Clone(path)] = was | by(how)
 	}
 }
 
