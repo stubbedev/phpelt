@@ -20,3 +20,10 @@ func (k *Keeper) Forget() error {
 	}
 	return k.forget()
 }
+
+// Restarted gives the keeper as it is after the system started again.
+func (k *Keeper) Restarted() *Keeper {
+	after := *k
+	after.boot += "again"
+	return &after
+}

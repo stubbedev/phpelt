@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,7 +42,7 @@ const (
 	// writtenFor is how long a file may take to be written. An older one was left by a process that was killed.
 	writtenFor = time.Hour
 	// keptFormat begins each file, and is another one whenever the front is.
-	keptFormat uint64 = 0x01_74_6c_65_70_68_70
+	keptFormat uint64 = 0x02_74_6c_65_70_68_70
 	// wordSize is what the parts of a kept project begin at a multiple of.
 	wordSize = 8
 )
@@ -51,8 +52,8 @@ const (
 // directory: a file takes the place of another one at once, and who has that open goes on with it.
 type Keeper struct {
 	dir string
-	// build tells this program from all others.
-	build string
+	// build tells this program from all others, and boot this run of the system, or is empty where that is not known.
+	build, boot string
 }
 
 // NewKeeper gives one that keeps projects below a directory.
@@ -66,7 +67,11 @@ func NewKeeper(dir string) (*Keeper, error) {
 		return nil, err
 	}
 	build, err := json.Marshal([]any{program, is.Size(), is.ModTime().UnixNano()})
-	return &Keeper{dir, string(build)}, err
+	if err != nil {
+		return nil, err
+	}
+	boot, err := booted()
+	return &Keeper{dir, string(build), boot}, err
 }
 
 // keeping is a kind of what is kept of a project, by how that is looked at.
@@ -93,13 +98,15 @@ func (k *keeping) path() string {
 // identity is what is known of a project rests on, with what it was read from.
 func (k *keeping) identity(record []byte) string { return k.looked + string(record) }
 
-// keptFront begins the file of a kept project. After it come the directory of that, the record of what it was read from,
-// what else is kept, and its state, each from the next multiple of wordSize on.
-type keptFront struct{ format, dir, record, beside uint64 }
+// keptFront begins the file of a kept project. After it come the directory of that, the run of the system that wrote it,
+// the record of what it was read from, what else is kept, and its state, each from the next multiple of wordSize on.
+type keptFront struct{ format, dir, boot, record, beside uint64 }
 
 type kept struct {
-	file                       *memory.ConstFile
-	dir, record, beside, state []byte
+	file                             *memory.ConstFile
+	dir, boot, record, beside, state []byte
+	// damaged checks the state once for all that share it.
+	damaged func() error
 	// users are how many have yet to close it.
 	users atomic.Int32
 }
@@ -125,13 +132,14 @@ func openKept(path string) (*kept, error) {
 	for _, part := range []struct {
 		to   *[]byte
 		size uint64
-	}{{&of.dir, front.dir}, {&of.record, front.record}, {&of.beside, front.beside}} {
+	}{{&of.dir, front.dir}, {&of.boot, front.boot}, {&of.record, front.record}, {&of.beside, front.beside}} {
 		if part.size > uint64(len(rest)) || filled(part.size) > uint64(len(rest)) {
 			return nil, file.Close()
 		}
 		*part.to, rest = rest[:part.size], rest[filled(part.size):]
 	}
 	of.state = rest
+	of.damaged = sync.OnceValue(func() error { return session.CheckStored(of.state) })
 	return of, nil
 }
 
@@ -151,6 +159,17 @@ func (k *kept) Close() error {
 		return nil
 	}
 	return k.file.Close()
+}
+
+// stateOf gives the state of a kept project. What this run of the system wrote is all there. After another one a file may
+// lack what was not on the disk yet.
+func (k *Keeper) stateOf(was *kept) ([]byte, error) {
+	if k.boot == "" || string(was.boot) != k.boot {
+		if err := was.damaged(); err != nil {
+			return nil, err
+		}
+	}
+	return was.state, nil
 }
 
 // changes gives the files of a kept project that are others now, or tells that more is.
@@ -256,7 +275,14 @@ func (k *keeping) edited(host composer.Host, was *kept, changed []string) (*Read
 	if err != nil {
 		return nil, err
 	}
-	now, err := session.Reopen(was.state, k.identity(was.record), changed, l.Root, l.Options.config(&l.Settings), l.plugins()...)
+	state, err := k.stateOf(was)
+	if errors.Is(err, session.ErrNotStored) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	now, err := session.Reopen(state, k.identity(was.record), changed, l.Root, l.Options.config(&l.Settings), l.plugins()...)
 	if errors.Is(err, session.ErrNotStored) || errors.Is(err, session.ErrOutdated) {
 		return nil, nil
 	}
@@ -292,11 +318,11 @@ func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Wr
 		return err
 	}
 	return files.WriteAs(k.path(), 0o600, func(to io.Writer) error {
-		front := keptFront{keptFormat, uint64(len(k.dir)), uint64(len(record)), uint64(len(beside))}
+		front := keptFront{keptFormat, uint64(len(k.dir)), uint64(len(k.boot)), uint64(len(record)), uint64(len(beside))}
 		if _, err := to.Write(memory.BorrowValueBytes(&front)); err != nil {
 			return err
 		}
-		for _, part := range [][]byte{[]byte(k.dir), record, beside} {
+		for _, part := range [][]byte{[]byte(k.dir), []byte(k.boot), record, beside} {
 			if _, err := to.Write(part); err != nil {
 				return err
 			}

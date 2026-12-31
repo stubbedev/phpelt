@@ -144,6 +144,39 @@ func TestKeeperReadsWhatChanged(t *testing.T) {
 	ask("a part of what was kept", workspace.Options{}, anew, wantCallers(2))
 }
 
+// TestKeeperChecksAfterARestart damages what is kept as a system that goes down may.
+func TestKeeperChecksAfterARestart(t *testing.T) {
+	dir, cache := place(t), t.TempDir()
+	write(t, dir, callers(2))
+	time.Sleep(settled)
+	keeper := keeperIn(t, cache)
+	ask := func(what string, of *workspace.Keeper, how string) {
+		t.Helper()
+		names, was, err := asked(t, of, dir, workspace.Options{})
+		if err != nil {
+			t.Fatal(what, err)
+		}
+		if was != how || !slices.Equal(names, wantCallers(2)) {
+			t.Errorf("%s: the project was %s and has %v, want %s", what, was, names, how)
+		}
+	}
+	ask("nothing kept", keeper, anew)
+	ask("after a restart", keeper.Restarted(), kept)
+	for path := range keptIn(t, cache) {
+		whole, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clear(whole[len(whole)*3/4:])
+		if err := os.WriteFile(path, whole, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask("damaged before a restart", keeper.Restarted(), anew)
+	ask("kept again", keeper.Restarted(), kept)
+	ask("after another restart", keeper, kept)
+}
+
 // keptIn gives the files in a directory with their sizes.
 func keptIn(tb testing.TB, dir string) map[string]int64 {
 	tb.Helper()
