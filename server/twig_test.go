@@ -77,6 +77,10 @@ func TestTwig(t *testing.T) {
 			{"{% import 'forms.html.twig' as forms %}{{ forms.fi| }}\n", "field", "{% import 'forms.html.twig' as forms %}{{ forms.field }}\n"},
 			{"{% extends 'base.html.twig' %}{{ block('he|') }}\n", "head", "{% extends 'base.html.twig' %}{{ block('head') }}\n"},
 			{"{% apply pri| %}{% endapply %}\n", "price", "{% apply price %}{% endapply %}\n"},
+			{"{% inclu| %}\n", "include", "{% include %}\n"},
+			{"{% set size = {width: 1, height: 2} %}{{ size.wi| }}\n", "width", "{% set size = {width: 1, height: 2} %}{{ size.width }}\n"},
+			{"{% set size = {width: 1, height: 2} %}{{ size['he|'] }}\n", "height", "{% set size = {width: 1, height: 2} %}{{ size['height'] }}\n"},
+			{"{% import 'forms.html.twig' as forms %}{{ forms.field(na|) }}\n", "name:", "{% import 'forms.html.twig' as forms %}{{ forms.field(name: ) }}\n"},
 		} {
 			if got := e.complete(name, c[0], c[1]); got != c[2] {
 				t.Errorf("%q becomes %q, want %q", c[0], got, c[2])

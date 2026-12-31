@@ -322,6 +322,7 @@ func TestCompletion(t *testing.T) {
 		{"$book->price(co|);", "count:", "$book->price(count: );"},
 		{"echo $book->data['|'];", "weight", "echo $book->data['weight'];"},
 		{"echo $book->data['we|'];", "weight", "echo $book->data['weight'];"},
+		{"$sizes = ['max-width' => 1, 'max' => 'a']; echo $sizes['max-|'];", "max-width", "$sizes = ['max-width' => 1, 'max' => 'a']; echo $sizes['max-width'];"},
 		{"ret|", "return", "return"},
 	} {
 		if got := e.complete("src/here.php", here(c.code), c.label); got != here(c.want) {

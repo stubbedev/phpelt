@@ -16,7 +16,6 @@ import (
 	"github.com/stubbedev/phpkit/session"
 	"github.com/stubbedev/phpkit/signature"
 	"github.com/stubbedev/phpkit/token"
-	"github.com/stubbedev/phpkit/types"
 
 	"github.com/stubbedev/phpelt/document"
 	"github.com/stubbedev/phpelt/protocol"
@@ -93,11 +92,12 @@ func complete(ctx context.Context, c *call, params protocol.CompletionParams) (p
 	if !inside && php && params.Context != nil && params.Context.TriggerCharacter == nameSeparator {
 		return &protocol.CompletionList{Items: []protocol.CompletionItem{}}, nil
 	}
-	if !inside && !of.keys() {
+	if !inside {
+		key := of.key()
 		if err := of.symbols(); err != nil {
 			return nil, err
 		}
-		if php {
+		if php && !key {
 			of.keywords()
 		}
 	}
@@ -129,20 +129,14 @@ func (c *completer) docblock() (inside bool, err error) {
 	return true, nil
 }
 
-// keys offers the keys that an array is known to have.
-func (c *completer) keys() bool {
+// key begins the word that is typed where the key of an array is written, which may hold any character.
+func (c *completer) key() bool {
 	dim, ok := cursor.StringDimAt(c.seen.Tree, c.Src, c.offset)
-	if !ok {
-		return false
+	if ok {
+		c.typed, c.start = dim.Partial, c.offset-uint32(len(dim.Partial))
+		c.replaced = c.Range(ast.Span{Start: c.start, End: c.offset})
 	}
-	partial := uint32(len(dim.Partial))
-	c.replaced = c.Range(ast.Span{Start: c.offset - partial, End: c.offset})
-	for key := range types.KnownKeys(c.seen.TypeOf(dim.Fetch.Array().ID())) {
-		if strings.HasPrefix(key.Name, dim.Partial) {
-			c.add(protocol.CompletionItem{Label: key.Name, Kind: protocol.CompletionItemKindField, Detail: key.Value.Describe()}, key.Name)
-		}
-	}
-	return true
+	return ok
 }
 
 func (c *completer) symbols() error {
@@ -155,10 +149,31 @@ func (c *completer) symbols() error {
 	importer := fixes.NewImporter(c.seen, c.start)
 	c.Read(func(in session.Declarations) {
 		for _, f := range found[:min(len(found), mostCompletions)] {
+			if f.Word != session.NoWord {
+				c.word(f)
+				continue
+			}
 			c.symbol(in, importer, f)
 		}
 	})
 	return nil
+}
+
+var wordCompletions = map[session.WordKind]protocol.CompletionItemKind{
+	session.WordItem: protocol.CompletionItemKindField, session.WordTag: protocol.CompletionItemKindKeyword,
+	session.WordAttribute: protocol.CompletionItemKindProperty,
+}
+
+// word offers what has a name but no declaration.
+func (c *completer) word(f session.Completion) {
+	item := protocol.CompletionItem{Label: f.Text, Kind: wordCompletions[f.Word]}
+	if !f.Type.IsNil() {
+		item.Detail = f.Type.Describe()
+	}
+	if f.Possibly {
+		item.LabelDetails = &protocol.CompletionItemLabelDetails{Description: "maybe"}
+	}
+	c.add(item, f.Text)
 }
 
 func (c *completer) symbol(in session.Declarations, importer fixes.Importer, f session.Completion) {
