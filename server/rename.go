@@ -101,7 +101,7 @@ func rename(ctx context.Context, c *call, params protocol.RenameParams) (*protoc
 	show := progress{c.Server, params.WorkDoneToken, nil}
 	show.begin("Renaming " + from)
 	defer show.end()
-	found, err := p.RenameAt(ctx, p.path, begin, strings.TrimPrefix(params.NewName, "$"))
+	found, err := p.RenameAt(ctx, session.SearchNaming, p.path, begin, strings.TrimPrefix(params.NewName, "$"))
 	if err != nil {
 		return nil, err
 	}

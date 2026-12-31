@@ -206,7 +206,7 @@ func refer(ctx context.Context, c *call, params protocol.ReferenceParams) ([]pro
 
 // references gives the places that name some symbols, with those that declare them if declared is set.
 func (v *view) references(ctx context.Context, declared bool, of ...session.Symbol) (protocol.Locations, error) {
-	found, err := v.References(ctx, of...)
+	found, err := v.References(ctx, session.SearchNaming, of...)
 	if err != nil {
 		return nil, err
 	}

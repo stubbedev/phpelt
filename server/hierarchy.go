@@ -92,7 +92,7 @@ func incoming(ctx context.Context, c *call, params protocol.CallHierarchyIncomin
 	if err != nil {
 		return nil, err
 	}
-	callers, err := hierarchy.Callers(ctx, v.Session, t.symbol())
+	callers, err := hierarchy.Callers(ctx, v.Session, session.SearchNaming, t.symbol())
 	if err != nil {
 		return nil, err
 	}
