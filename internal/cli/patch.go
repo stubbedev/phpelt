@@ -1,14 +1,11 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -17,6 +14,7 @@ import (
 
 	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/coverage/touched"
+	"github.com/stubbedev/phpelt/internal/git"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
@@ -71,29 +69,27 @@ func (a *App) diffed(c *patch) (touched.Set, error) {
 // since gives what changed since the first revision parted from the second, or from the files as
 // they are now, with those that Git does not know yet.
 func (a *App) since(ctx context.Context, revisions []string) (touched.Set, error) {
-	top, err := a.git(ctx, "rev-parse", "--show-toplevel")
+	dir, err := filepath.EvalSymlinks(a.Dir)
 	if err != nil {
 		return touched.Set{}, err
 	}
-	base := filepath.FromSlash(strings.TrimSuffix(top, "\n"))
-	args := []string{"diff", "--merge-base", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "--find-renames", "--end-of-options"}
-	diff, err := a.git(ctx, append(append(args, revisions...), "--")...)
+	r, err := git.Open(ctx, dir)
 	if err != nil {
 		return touched.Set{}, err
 	}
-	set, err := touched.Diff(diff, 1, base, readText)
+	diff, err := r.Patch(ctx, revisions...)
+	if err != nil {
+		return touched.Set{}, err
+	}
+	set, err := touched.Diff(diff, 1, r.Dir, readText)
 	if err != nil || len(revisions) > 1 {
 		return set, err
 	}
-	unknown, err := a.git(ctx, "-C", base, "ls-files", "--others", "--exclude-standard", "-z")
+	unknown, err := r.Unknown(ctx)
 	if err != nil {
 		return set, err
 	}
-	for path := range strings.SplitSeq(strings.TrimSuffix(unknown, "\x00"), "\x00") {
-		if path == "" {
-			continue
-		}
-		path = filepath.Join(base, filepath.FromSlash(path))
+	for _, path := range unknown {
 		src, err := readText(path)
 		if err != nil {
 			return set, err
@@ -101,19 +97,6 @@ func (a *App) since(ctx context.Context, revisions []string) (touched.Set, error
 		set.Add(path, src)
 	}
 	return set, nil
-}
-
-func (a *App) git(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // Arguments are never read as options after --end-of-options.
-	var out, failed bytes.Buffer
-	cmd.Dir, cmd.Stdout, cmd.Stderr = a.Dir, &out, &failed
-	if err := cmd.Run(); err != nil {
-		if _, ended := errors.AsType[*exec.ExitError](err); ended && failed.Len() > 0 {
-			err = errors.New(strings.TrimSpace(failed.String()))
-		}
-		return "", fmt.Errorf("git %s: %w", args[0], err)
-	}
-	return out.String(), nil
 }
 
 // entries gives the files and lines that are named, of which @list stands for the lines of a file.

@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,23 +18,18 @@ import (
 )
 
 const (
-	flagDiff  = "diff"
-	flagStrip = "strip"
 	flagBase  = "base"
 	flagHead  = "head"
 	flagDepth = "depth"
 	flagPath  = "path"
 
 	formatMarkdown = "markdown"
-
-	standardInput = "-"
 )
 
 // changed are the flags for which change a command is about.
 type changed struct {
-	diff  string
-	strip int
-	of    change.Revisions
+	patch
+	of change.Revisions
 }
 
 const changedText = `The change is what git has as different between the files on disk and the last commit,
@@ -44,9 +38,8 @@ ignores them. With --head it is that of another commit, which is not checked out
 --diff it is a unified diff that leads to the files on disk.`
 
 func (c *changed) flags(cmd *cobra.Command) {
+	c.patch.flags(cmd)
 	flags := cmd.Flags()
-	flags.StringVar(&c.diff, flagDiff, "", "take the change from this `file` with a unified diff, or from standard input as -")
-	flags.IntVar(&c.strip, flagStrip, 1, "how many directories to take off the paths of the diff")
 	flags.StringVar(&c.of.Base, flagBase, "", "take what changed since this `revision` of git")
 	flags.StringVar(&c.of.Head, flagHead, "", "take this `revision` of git in place of the files on disk")
 	cmd.MarkFlagsMutuallyExclusive(flagDiff, flagBase)
@@ -75,10 +68,7 @@ func (a *App) sides(ctx context.Context, c *chosen, of *changed) (*sides, error)
 	if of.diff == "" {
 		s.Change, err = change.FromGit(ctx, a.Host.FS, dir, of.of, nil)
 	} else {
-		var text []byte
-		if text, err = a.input(of.diff); err == nil {
-			s.Change, err = change.FromDiff(a.Host.FS, string(text), of.strip, dir)
-		}
+		s.Change, err = a.patched(&of.patch)
 	}
 	if err != nil {
 		return nil, err
@@ -108,11 +98,16 @@ func (a *App) sides(ctx context.Context, c *chosen, of *changed) (*sides, error)
 	return s, nil
 }
 
-func (a *App) input(path string) ([]byte, error) {
-	if path == standardInput {
-		return io.ReadAll(a.Stdin)
+func (a *App) patched(by *patch) (*change.Change, error) {
+	text, err := a.input(by.diff)
+	if err != nil {
+		return nil, err
 	}
-	return os.ReadFile(a.absolute(path))
+	root, err := filepath.EvalSymlinks(a.from(by.root))
+	if err != nil {
+		return nil, err
+	}
+	return change.FromDiff(a.Host.FS, string(text), by.strip, root)
 }
 
 // inProject gives a filter for paths below the project by the files and directories that a flag names.

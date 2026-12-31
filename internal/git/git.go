@@ -10,6 +10,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -118,15 +119,51 @@ func (r Repository) Changed(ctx context.Context, from, to string) ([]Difference,
 	if to != "" {
 		return all, nil
 	}
-	if out, err = r.run(ctx, nil, "ls-files", "--others", "--exclude-standard", "-z", "--full-name", "--", ":/"); err != nil {
+	unknown, err := r.unknown(ctx)
+	if err != nil {
 		return nil, err
 	}
-	for name := range strings.SplitSeq(string(out), "\x00") {
-		if name != "" {
-			all = append(all, Difference{Path: r.path(name), After: Side{There: true, Text: !strings.HasSuffix(name, "/")}})
-		}
+	for _, name := range unknown {
+		all = append(all, Difference{Path: r.path(name), After: Side{There: true, Text: !isRepository(name)}})
 	}
 	return all, nil
+}
+
+// unknown gives the names of the files on disk that git does not have and does not ignore. One that ends
+// in a slash is another repository.
+func (r Repository) unknown(ctx context.Context) ([]string, error) {
+	out, err := r.run(ctx, nil, "ls-files", "--others", "--exclude-standard", "-z", "--full-name", "--", ":/")
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+}
+
+func isRepository(name string) bool { return strings.HasSuffix(name, "/") }
+
+// Unknown gives the paths of the files on disk that git does not have and does not ignore.
+func (r Repository) Unknown(ctx context.Context) ([]string, error) {
+	names, err := r.unknown(ctx)
+	names = slices.DeleteFunc(names, isRepository)
+	for i, name := range names {
+		names[i] = r.path(name)
+	}
+	return names, err
+}
+
+// Patch gives a unified diff without context from where the first revision parted from the second, or
+// from the files on disk where that is not given. Its paths are below Dir.
+func (r Repository) Patch(ctx context.Context, revisions ...string) (string, error) {
+	args := []string{"diff", "--merge-base", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "--find-renames"}
+	for _, revision := range revisions {
+		commit, err := r.Commit(ctx, revision)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, commit)
+	}
+	out, err := r.run(ctx, nil, append(args, "--")...)
+	return string(out), err
 }
 
 func (r Repository) path(name string) string {

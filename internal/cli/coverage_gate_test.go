@@ -2,18 +2,14 @@ package cli_test
 
 import (
 	"crypto/sha256"
-	"flag"
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
-
-var update = flag.Bool("update", false, "write what the gate says as what is expected")
 
 var digestOf = regexp.MustCompile(`"([^"]+)":\{"sha256":""`)
 
@@ -140,16 +136,6 @@ func TestCoverageGate(t *testing.T) {
 	}
 }
 
-func git(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %q: %v\n%s", args, err, out)
-	}
-}
-
 func TestCoverageGateOfRevisions(t *testing.T) {
 	dir := gated(t, nil, nil)
 	foo := filepath.Join(dir, "app", "Foo.php")
@@ -159,15 +145,11 @@ func TestCoverageGateOfRevisions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	commit := func(message string) {
-		git(t, dir, "add", "--all")
-		git(t, dir, "-c", "user.name=a", "-c", "user.email=a", "commit", "--quiet", "-m", message)
-	}
 	write(foo, strings.Replace(now, "$x * 2", "$x * 3", 1))
 	git(t, dir, "init", "--quiet", "--initial-branch=main")
-	commit("before")
+	commit(t, dir)
 	write(foo, now)
-	commit("after")
+	commit(t, dir)
 	write(filepath.Join(dir, "app", "New.php"), fresh)
 	for _, tc := range []struct {
 		in, args string
@@ -178,8 +160,8 @@ func TestCoverageGateOfRevisions(t *testing.T) {
 		{args: "HEAD~1 HEAD", exit: 1, out: "app/Foo.php\n  App\\Foo::baz (lines 19-22)\n    uncovered lines: 21\n"},
 		{in: "app", args: "HEAD~1 HEAD", exit: 1, out: "Foo.php\n  App\\Foo::baz (lines 19-22)\n    uncovered lines: 21\n"},
 		{args: "HEAD HEAD", err: "nothing found, 0 functions checked\n"},
-		{args: "nope", exit: 2, err: "error: git diff: fatal: "},
-		{args: "--report report.json -- --output=x", exit: 2, err: "error: git diff: fatal: "},
+		{args: "nope", exit: 2, err: `error: "nope" is no revision of `},
+		{args: "--report report.json -- --output=x", exit: 2, err: `error: "--output=x" is no revision of `},
 	} {
 		exit, out, told := run(filepath.Join(dir, tc.in), "", false, append([]string{"coverage", "gate", "--report", filepath.Join(dir, "report.json")}, strings.Fields(tc.args)...)...)
 		if exit != tc.exit || out != tc.out || !strings.Contains(told, tc.err) {

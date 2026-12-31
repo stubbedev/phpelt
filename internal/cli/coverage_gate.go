@@ -25,7 +25,6 @@ const (
 	flagFiles     = "files"
 	flagPaths     = "paths"
 	flagPathLimit = "path-limit"
-	flagDepth     = "depth"
 )
 
 // gating are the flags of the gate.
