@@ -138,6 +138,8 @@ func FromDiff(disk fs.FS, text string, strip int, dir string) (*Change, error) {
 	return c, nil
 }
 
+const noText = "it is a link or another repository"
+
 // Revisions are what git is to compare: the files on disk, or those of Head, with those of the commit
 // where that went apart from Base.
 type Revisions struct{ Base, Head string }
@@ -274,7 +276,7 @@ func (c *Change) read(ctx context.Context, r git.Repository, found []git.Differe
 	}
 	for _, d := range found {
 		if d.Before.There && !d.Before.Text || d.After.There && !d.After.Text {
-			c.Unread = append(c.Unread, Unread{d.Path, "it is a link or another repository"})
+			c.Unread = append(c.Unread, Unread{d.Path, noText})
 			continue
 		}
 		before, err := source(d.Path, d.Before)

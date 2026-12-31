@@ -4,10 +4,13 @@ package git
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -61,9 +64,64 @@ func (r Repository) run(ctx context.Context, in io.Reader, args ...string) ([]by
 func (r Repository) Commit(ctx context.Context, revision string) (string, error) {
 	out, err := r.run(ctx, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", revision+"^{commit}")
 	if exit, is := errors.AsType[*exec.ExitError](err); is && exit.ExitCode() == 1 {
-		return "", fmt.Errorf("%q is no revision of %s", revision, r.Dir)
+		return "", &NoRevision{revision, r.Dir}
 	}
 	return strings.TrimSpace(string(out)), err
+}
+
+// NoRevision is that a repository does not have a revision.
+type NoRevision struct{ Revision, Dir string }
+
+func (n *NoRevision) Error() string { return fmt.Sprintf("%q is no revision of %s", n.Revision, n.Dir) }
+
+const (
+	headRef   = "HEAD"
+	branches  = "refs/heads/"
+	remotes   = "refs/remotes/"
+	noBranch  = "[gone]"
+	refFields = 4
+)
+
+// defaults are the refs that are most likely what branches begin from.
+var defaults = [...]string{remotes + "origin/HEAD", remotes + "origin/main", remotes + "origin/master", branches + "main", branches + "master"}
+
+// Beginning gives the ref that the branch here most likely began from: its upstream where that is another branch,
+// else the default branch, else its own upstream. It is HEAD where there is none of these.
+func (r Repository) Beginning(ctx context.Context) (string, error) {
+	out, err := r.run(ctx, nil, "for-each-ref", "--format=%(HEAD)%00%(refname)%00%(upstream)%00%(upstream:track)", branches, defaults[0], defaults[1], defaults[2])
+	if err != nil {
+		return "", err
+	}
+	known := map[string]bool{}
+	branch, upstream := "", ""
+	for line := range strings.Lines(string(out)) {
+		is := strings.Split(strings.TrimSuffix(line, "\n"), "\x00")
+		if len(is) != refFields {
+			return "", fmt.Errorf("git tells %q of a branch", line)
+		}
+		known[is[1]] = true
+		if is[0] == "*" && is[3] != noBranch {
+			branch, upstream = strings.TrimPrefix(is[1], branches), is[2]
+		}
+	}
+	if upstream != "" && named(upstream) != branch {
+		return upstream, nil
+	}
+	for _, ref := range defaults {
+		if known[ref] {
+			return ref, nil
+		}
+	}
+	return cmp.Or(upstream, headRef), nil
+}
+
+// named gives the name that a ref has for its branch, which begins with that of the remote for one from there.
+func named(ref string) string {
+	if name, is := strings.CutPrefix(ref, branches); is {
+		return name
+	}
+	_, name, _ := strings.Cut(strings.TrimPrefix(ref, remotes), "/")
+	return name
 }
 
 // Parting gives the commit that two others have in common, where the one went apart from the other.
@@ -76,11 +134,11 @@ func (r Repository) Parting(ctx context.Context, one, other string) (string, err
 }
 
 // Side is a file in one version: the blob with its text, or none where the text is only on disk.
-// There is False where the version has no such file, and Text where it is something without a text of
-// its own: a link or another repository.
+// There is False where the version has no such file. Text is where it is a file with a text, and Link
+// where it is a symbolic link, whose text is where that leads to. Else it is another repository.
 type Side struct {
-	There, Text bool
-	Blob        string
+	There, Text, Link bool
+	Blob              string
 }
 
 // Difference is a file that differs, by its absolute path.
@@ -93,6 +151,7 @@ const (
 	noBlob     = "0"
 	modeNone   = "000000"
 	modeFile   = "100"
+	modeLink   = "120"
 	fieldsRead = 5
 )
 
@@ -124,7 +183,20 @@ func (r Repository) Changed(ctx context.Context, from, to string) ([]Difference,
 		return nil, err
 	}
 	for _, name := range unknown {
-		all = append(all, Difference{Path: r.path(name), After: Side{There: true, Text: !isRepository(name)}})
+		path := r.path(name)
+		is := Side{There: true}
+		if !isRepository(name) {
+			found, err := os.Lstat(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			is.Link = found.Mode()&fs.ModeSymlink != 0
+			is.Text = !is.Link
+		}
+		all = append(all, Difference{Path: path, After: is})
 	}
 	return all, nil
 }
@@ -175,7 +247,7 @@ func (r Repository) path(name string) string {
 }
 
 func side(mode, blob string) Side {
-	s := Side{There: mode != modeNone, Text: strings.HasPrefix(mode, modeFile)}
+	s := Side{There: mode != modeNone, Text: strings.HasPrefix(mode, modeFile), Link: strings.HasPrefix(mode, modeLink)}
 	if strings.Trim(blob, noBlob) != "" {
 		s.Blob = blob
 	}

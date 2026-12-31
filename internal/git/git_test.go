@@ -43,3 +43,45 @@ func TestRepositoryOfALinkedDirectory(t *testing.T) {
 		t.Error("an option is taken for a revision")
 	}
 }
+
+func TestBeginning(t *testing.T) {
+	origin, dir := filepath.Join(t.TempDir(), "origin"), filepath.Join(t.TempDir(), "clone")
+	run := func(in string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", in, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	run(".", "init", "--quiet", "--initial-branch", "trunk", origin)
+	run(origin, "commit", "--quiet", "--allow-empty", "--message", "one")
+	run(origin, "branch", "next")
+	for _, c := range []struct {
+		name string
+		does [][]string
+		want string
+	}{
+		{"the default branch itself", nil, "refs/remotes/origin/HEAD"},
+		{"a branch without an upstream", [][]string{{"switch", "--quiet", "--create", "a", "--no-track"}}, "refs/remotes/origin/HEAD"},
+		{"a branch that is pushed", [][]string{{"push", "--quiet", "--set-upstream", "origin", "a"}}, "refs/remotes/origin/HEAD"},
+		{"a branch of another one", [][]string{{"switch", "--quiet", "--create", "b", "--track", "origin/next"}}, "refs/remotes/origin/next"},
+		{"a branch of a local one", [][]string{{"switch", "--quiet", "--create", "c", "--track", "a"}}, "refs/heads/a"},
+		{"no branch", [][]string{{"switch", "--quiet", "--detach"}}, "refs/remotes/origin/HEAD"},
+		{"no default branch", [][]string{{"remote", "set-head", "origin", "--delete"}, {"switch", "--quiet", "a"}}, "refs/remotes/origin/a"},
+		{"no remote", [][]string{{"remote", "remove", "origin"}}, "HEAD"},
+		{"a local main", [][]string{{"branch", "main"}}, "refs/heads/main"},
+	} {
+		if c.does == nil {
+			run(".", "clone", "--quiet", origin, dir)
+		}
+		for _, args := range c.does {
+			run(dir, args...)
+		}
+		r, err := git.Open(t.Context(), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := r.Beginning(t.Context()); err != nil || got != c.want {
+			t.Errorf("%s: %s, %v", c.name, got, err)
+		}
+	}
+}
