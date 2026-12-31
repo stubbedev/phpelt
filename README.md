@@ -24,7 +24,7 @@ go install github.com/stubbedev/phpelt@latest
 | `phpelt coverage merge <report>...` | make one report of the parts of a parallel run |
 | `phpelt coverage stitch` | lay a run of some tests over the report of all of them |
 | `phpelt coverage impact` | select the tests that a change can reach, as `text`, `json`, `filter` or `commands` |
-| `phpelt coverage convert <report>` | write a report as `clover`, `cobertura`, `html`, `lcov` or a `.cov` of php-code-coverage |
+| `phpelt coverage convert <report>` | write a report as `clover`, `cobertura`, `html` or `lcov`, or as `text`, `crap4j`, `openclover`, `phpunit-xml`, `jsonl` or a `.cov`, as php-code-coverage does |
 | `phpelt coverage doctor` | tell whether PHP can write reports, or with `--report` whether one is sound |
 | `phpelt lsp` | run the language server |
 | `phpelt completion <shell>` | write the completions for a shell |
@@ -103,6 +103,10 @@ when tests fail.
 `--coverage-targeting` a test counts only for what it names with `#[CoversClass]` and
 its like, and `--strict-coverage` leaves out the tests that run more, as PHPUnit does. Its `html` is
 its own; for that of php-code-coverage, give the `.cov` to `phpcov merge --html`.
+
+The formats `phpunit-xml` and `jsonl` are directories, which `-o` names. One that is there
+is replaced only if nothing but such a report is in it. A flag that a format has no use
+for is an error.
 
 ### Check a change
 

@@ -79,21 +79,21 @@ func (w *watcher) wanted(string) bool {
 
 func TestLimitsOfAConversion(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
-	for format := range names {
+	for format := range formats {
 		run := func(files int, seen *watcher) uint64 {
 			aside, err := os.Create(t.TempDir() + "/aside")
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer aside.Close()
-			with := Options{Format: Format(format), Statements: everyLine{}, Scratch: aside, Read: func(string) ([]byte, error) { return limitSource, nil }}
+			with := Options{Format: Format(format), Code: everyLineOf, Threshold: DefaultThreshold, Scratch: aside, Read: func(string) ([]byte, error) { return limitSource, nil }}
 			if seen != nil {
 				with.Wanted = seen.wanted
 			}
 			from := large(t, files)
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
-			if err := Write(io.Discard, from, with); err != nil {
+			if err := writeAny(io.Discard, from, with); err != nil {
 				t.Fatal(err)
 			}
 			runtime.ReadMemStats(&after)

@@ -5,10 +5,9 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"io"
+	"iter"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/stubbedev/phpkit/plugins/phpunit/codecoverage"
@@ -16,9 +15,11 @@ import (
 	"github.com/stubbedev/phpelt/coverage/report"
 )
 
-// Statements tells what php-code-coverage knows of a source.
-type Statements interface {
-	Statements(path string, src []byte, release codecoverage.Release) (codecoverage.File, error)
+// Code tells what php-code-coverage knows of a source.
+type Code interface {
+	Statements(release codecoverage.Release) codecoverage.File
+	Declared() codecoverage.Units
+	Tokens() iter.Seq[codecoverage.SourceToken]
 }
 
 // maxPaths is how many paths of one function are listed at most.
@@ -52,7 +53,7 @@ func resized[T any](list []T, size int) []T {
 }
 
 func (s *statements) of(src []byte, is codecoverage.File, last uint32, release codecoverage.Release, left ...[]uint32) {
-	size := max(is.Lines, bytes.Count(src, []byte("\n"))+1, int(last)) + 1
+	size := max(bytes.Count(src, []byte("\n"))+bytes.Count(src, []byte("\r"))+1, int(last)) + 1
 	s.release, s.is = release, is
 	s.group, s.blank, s.ignored = resized(s.group, size), resized(s.blank, size), resized(s.ignored, size)
 	for _, line := range is.Executable {
@@ -172,11 +173,15 @@ type counted struct {
 // saw is that a test ran a line.
 type saw struct{ test, line uint32 }
 
+func (s saw) compare(other saw) int {
+	return cmp.Or(cmp.Compare(s.test, other.test), cmp.Compare(s.line, other.line))
+}
+
 // measured is a file as the .cov formats have it.
 type measured struct {
 	statements statements
 	covered    covered
-	lines      []counted
+	counted    []counted
 	saw        []saw
 	ran        []uint32
 	// tests are those that ran anything in the file, sorted.
@@ -192,9 +197,9 @@ func (m *measured) of(f *report.File, tests report.Tests) {
 			m.saw = append(m.saw, saw{test, line.Number})
 		}
 	}
-	slices.SortFunc(m.saw, func(a, b saw) int { return cmp.Or(cmp.Compare(a.test, b.test), cmp.Compare(a.line, b.line)) })
+	slices.SortFunc(m.saw, saw.compare)
 	m.covered.apply(m.ran, notRun, &m.statements)
-	m.at, m.lines = resized(m.at, len(m.statements.group)), m.lines[:0]
+	m.at, m.counted = resized(m.at, len(m.statements.group)), m.counted[:0]
 	for _, line := range m.covered.order {
 		m.line(line, m.covered.status[line] == dead)
 	}
@@ -212,21 +217,21 @@ func (m *measured) of(f *report.File, tests report.Tests) {
 			if m.at[line] == 0 {
 				m.line(line, false)
 			}
-			on := &m.lines[m.at[line]-1]
+			on := &m.counted[m.at[line]-1]
 			on.hits = append(on.hits, test)
 		}
 	}
 }
 
 func (m *measured) line(number uint32, isDead bool) {
-	if len(m.lines) < cap(m.lines) {
-		m.lines = m.lines[:len(m.lines)+1]
+	if len(m.counted) < cap(m.counted) {
+		m.counted = m.counted[:len(m.counted)+1]
 	} else {
-		m.lines = append(m.lines, counted{})
+		m.counted = append(m.counted, counted{})
 	}
-	on := &m.lines[len(m.lines)-1]
+	on := &m.counted[len(m.counted)-1]
 	on.number, on.dead, on.hits = number, isDead, on.hits[:0]
-	m.at[number] = len(m.lines)
+	m.at[number] = len(m.counted)
 }
 
 // way is a branch as the .cov formats have it: one way out, with a number in its function.
@@ -258,86 +263,55 @@ func ways(all []way, fn *report.Function, tests report.Tests) []way {
 	return all
 }
 
-// found is what a file adds to the whole of a .cov.
+// found is a file as php-code-coverage has it.
 type found struct {
-	disk string
 	measured
-	counted bool
-	// lines and functions are what is put aside of it.
-	lines, functions pieces
-	ways             []way
-	warnings         []string
+	disk     string
+	src      []byte
+	code     Code
+	ways     []way
+	warnings []string
 }
 
-// placed is a file of which the parts are put aside.
-type placed struct {
-	disk             string
-	lines, functions span
+// sheet is what a format of php-code-coverage makes of a file.
+type sheet[T any] struct {
+	found
+	has  bool
+	text []byte
+	of   T
 }
 
-// Release gives the release of php-code-coverage that a format goes by.
-func (c *Options) Release() codecoverage.Release {
-	if c.Format == CodeCoverage12 {
-		return codecoverage.Release12
-	}
-	return codecoverage.Release14
-}
-
-// codeCoverage writes what php-code-coverage itself would have written of the run.
-func (c *conversion) codeCoverage(from *report.Reader, to io.Writer) error {
-	aside := spool{Scratch: c.Scratch}
-	var files []placed
-	var loaded []string
-	ran := make([]bool, len(c.header.Tests.Names()))
-	err := report.Each(from, func(f *report.File, p *found) error {
+// sheets works on each file that has lines, and takes the results in the order of the report.
+func sheets[T any](c *conversion, from *report.Reader, work func(f *report.File, p *sheet[T]) error, take func(p *sheet[T]) error) error {
+	return report.Each(from, func(f *report.File, p *sheet[T]) error {
 		p.disk = c.header.Base.Disk(f.Path())
-		p.counted, p.warnings = len(f.Lines()) > 0, p.warnings[:0]
+		p.has, p.warnings, p.text = false, p.warnings[:0], p.text[:0]
 		if !c.wants(f, p.disk) {
 			p.disk = ""
 			return nil
 		}
-		if !p.counted {
+		if p.has = len(f.Lines()) > 0; !p.has {
 			return nil
 		}
-		return c.find(f, p)
-	}, func(p *found) error {
-		if p.disk == "" {
-			return nil
+		if err := c.measure(f, &p.found); err != nil {
+			return err
 		}
-		loaded = append(loaded, p.disk)
-		if !p.counted {
+		return work(f, p)
+	}, func(p *sheet[T]) error {
+		if p.disk != "" && c.release == codecoverage.Release12 {
+			c.loaded = append(c.loaded, p.disk)
+		}
+		if !p.has {
 			return nil
 		}
 		for _, warning := range p.warnings {
 			c.Warn(warning)
 		}
 		for _, test := range p.tests {
-			ran[test] = true
+			c.ran[test] = true
 		}
-		lines, err := aside.put(p.lines.end())
-		if err != nil {
-			return err
-		}
-		functions, err := aside.put(p.functions.end())
-		files = append(files, placed{p.disk, lines, functions})
-		return err
+		return take(p)
 	})
-	if err != nil {
-		return err
-	}
-	slices.SortFunc(files, func(a, b placed) int { return strings.Compare(a.disk, b.disk) })
-	cov := &cov{conversion: c, aside: aside, files: files, loaded: loaded}
-	cov.number(ran)
-	return cov.write(to)
-}
-
-func (c *conversion) find(f *report.File, p *found) error {
-	if err := c.measure(f, p); err != nil {
-		return err
-	}
-	p.lines.reset()
-	appendCounted(&p.lines, p.measured.lines)
-	return c.branches(f, p)
 }
 
 // measure finds the lines of a file that php-code-coverage counts, and what ran them.
@@ -346,11 +320,11 @@ func (c *conversion) measure(f *report.File, p *found) error {
 	if err != nil {
 		return err
 	}
-	release := c.Release()
-	is, err := c.Statements.Statements(p.disk, src, release)
-	if err != nil {
+	if p.code, err = c.Code(p.disk, src); err != nil {
 		return err
 	}
+	p.src = src
+	is := p.code.Statements(c.release)
 	var left [][]uint32
 	if c.Annotations != nil {
 		left = append(left, is.Uncoverable, is.Ignored)
@@ -359,38 +333,25 @@ func (c *conversion) measure(f *report.File, p *found) error {
 		}
 	}
 	last := f.Lines()[len(f.Lines())-1].Number
-	p.statements.of(src, is, last, release, left...)
+	p.statements.of(src, is, last, c.release, left...)
 	c.target(f, p.disk)
 	p.of(f, c.header.Tests)
 	return nil
 }
 
-func appendCounted(to *pieces, lines []counted) {
-	to.array(len(lines))
-	for _, line := range lines {
-		to.integer(uint64(line.number))
-		if line.dead {
-			to.null()
-			continue
-		}
-		to.hits(line.hits)
-	}
-	to.close()
-}
-
-// branches adds the functions of a file that have branches, and the tests that took them.
-func (c *conversion) branches(f *report.File, p *found) error {
-	p.functions.reset()
-	branched := 0
+// branched counts the functions of a file that have branches.
+func (c *conversion) branched(f *report.File, p *found) (n int) {
 	for i := range f.Functions() {
 		if p.ways = ways(p.ways[:0], &f.Functions()[i], c.header.Tests); len(p.ways) > 0 {
-			branched++
+			n++
 		}
 	}
-	if branched == 0 {
-		return nil
-	}
-	p.functions.array(branched)
+	return n
+}
+
+// eachBranched goes over the functions of a file that have branches, with how many of these are not
+// ignored, and adds the tests that took them.
+func (c *conversion) eachBranched(f *report.File, p *found, do func(fn *report.Function, kept int) error) error {
 	for i := range f.Functions() {
 		fn := &f.Functions()[i]
 		if p.ways = ways(p.ways[:0], fn, c.header.Tests); len(p.ways) == 0 {
@@ -404,103 +365,50 @@ func (c *conversion) branches(f *report.File, p *found) error {
 				kept++
 			}
 		}
-		if err := c.function(p, fn, kept); err != nil {
+		if err := do(fn, kept); err != nil {
 			return fmt.Errorf("%s: %s: %w", p.disk, fn.Key, err)
 		}
 	}
-	p.functions.close()
 	slices.Sort(p.tests)
 	p.tests = slices.Compact(p.tests)
 	return nil
 }
 
-func (c *conversion) function(p *found, fn *report.Function, kept int) error {
-	out := &p.functions
-	out.key(functionName(fn.Key, p.disk))
-	out.object(classFunction, 2)
-	out.text("branches")
-	out.array(kept)
-	for _, w := range p.ways {
-		if w.left {
-			continue
-		}
-		out.integer(uint64(w.id))
-		out.object(classBranch, 7)
-		for _, of := range []struct {
-			name  string
-			value uint32
-		}{{"op_start", w.site}, {"op_end", w.site}, {"line_start", w.line}, {"line_end", w.line}} {
-			out.text(of.name)
-			out.integer(uint64(of.value))
-		}
-		out.text(propertyHit)
-		out.hits(w.hits)
-		for _, name := range []string{"out", "out_hit"} {
-			out.text(name)
-			out.array(0)
-			out.close()
-		}
-		out.close()
+func (p *found) way(outcome uint32) *way {
+	if i := slices.IndexFunc(p.ways, func(w way) bool { return w.id == outcome }); i >= 0 {
+		return &p.ways[i]
 	}
-	out.close()
-	out.text("paths")
-	if !c.Paths {
-		out.array(0)
-	} else if err := c.paths(p, fn); err != nil {
-		return err
-	}
-	out.close()
-	out.close()
 	return nil
 }
 
-func (c *conversion) paths(p *found, fn *report.Function) error {
+// paths lists the ways through a function, each with the branches that it takes and the tests that
+// count for it.
+func (c *conversion) paths(p *found, fn *report.Function) ([]report.ListedPath, error) {
 	if fn.Paths == nil {
-		return errors.New("the report has no paths: run the tests with opcov.path_coverage=1")
+		return nil, errors.New("the report has no paths: run the tests with opcov.path_coverage=1")
 	}
 	gaps := strings.Join(fn.Paths.Gaps.Names(), ", ")
 	if fn.Paths.Graph == nil {
-		return fmt.Errorf("its paths are not known (%s)", gaps)
+		return nil, fmt.Errorf("its paths are not known (%s)", gaps)
 	}
 	if gaps != "" {
 		p.warnings = append(p.warnings, fmt.Sprintf("%s: some paths of %s may be missing as taken: %s", p.disk, fn.Key, gaps))
 	}
-	branch := func(outcome uint32) *way {
-		if i := slices.IndexFunc(p.ways, func(w way) bool { return w.id == outcome }); i >= 0 {
-			return &p.ways[i]
-		}
-		return nil
-	}
 	list, err := fn.Paths.List(maxPaths, func(outcome uint32) bool {
-		w := branch(outcome)
+		w := p.way(outcome)
 		return w != nil && w.left
 	})
-	if err != nil {
-		return err
-	}
-	p.functions.array(len(list))
-	for _, listed := range list {
-		p.functions.integer(listed.Number)
-		p.functions.object(classPath, 2)
-		p.functions.text("path")
-		hits := listed.Hits[:c.header.Tests.Count(listed.Hits)]
-		through := slices.DeleteFunc(listed.Outcomes, func(outcome uint32) bool { return branch(outcome) == nil })
-		p.functions.array(len(through))
-		for i, outcome := range through {
-			p.functions.integer(uint64(i))
-			p.functions.integer(uint64(outcome))
-		}
-		p.functions.close()
-		p.functions.text(propertyHit)
+	for i := range list {
+		listed := &list[i]
+		listed.Hits = listed.Hits[:c.header.Tests.Count(listed.Hits)]
+		listed.Outcomes = slices.DeleteFunc(listed.Outcomes, func(outcome uint32) bool { return p.way(outcome) == nil })
 		if c.Targets != nil {
-			hits = slices.DeleteFunc(slices.Clone(hits), func(test uint32) bool {
-				return slices.ContainsFunc(through, func(outcome uint32) bool { return !c.Targets.counts(test, p.disk, branch(outcome).line) })
+			listed.Hits = slices.DeleteFunc(slices.Clone(listed.Hits), func(test uint32) bool {
+				return slices.ContainsFunc(listed.Outcomes, func(outcome uint32) bool { return !c.Targets.counts(test, p.disk, p.way(outcome).line) })
 			})
 		}
-		p.functions.hits(hits)
-		p.functions.close()
 	}
-	return nil
+	return list, err
 }
 
 // functionName gives the name that Xdebug has for a function, which php-code-coverage goes by.
@@ -526,15 +434,16 @@ func functionName(key report.Key, disk string) string {
 	return report.Bytes(key.String())
 }
 
-// commonRoot gives the directory that all of the sorted paths are in, and what of each is below it.
-func commonRoot(files []placed) (root string, below func(disk string) string) {
+// rootOf gives the directory that all files are in, which are in the order of their paths, and what
+// of each path is below it.
+func rootOf[T any](files []T, disk func(*T) string) (root string, below func(disk string) string) {
 	switch len(files) {
 	case 0:
 		return "", nil
 	case 1:
-		return path.Dir(files[0].disk), path.Base
+		return path.Dir(disk(&files[0])), path.Base
 	}
-	first, last := files[0].disk, files[len(files)-1].disk
+	first, last := disk(&files[0]), disk(&files[len(files)-1])
 	end := 0
 	for i := 0; i < min(len(first), len(last)) && first[i] == last[i]; i++ {
 		if first[i] == '/' {
@@ -542,199 +451,4 @@ func commonRoot(files []placed) (root string, below func(disk string) string) {
 		}
 	}
 	return cmp.Or(strings.TrimSuffix(first[:end], "/"), "."), func(disk string) string { return disk[end:] }
-}
-
-// cov writes the parts of a .cov together.
-type cov struct {
-	*conversion
-	aside  spool
-	files  []placed
-	loaded []string
-	// tests are those that ran, and position where each is among them.
-	tests    []uint32
-	position []uint32
-}
-
-func (c *cov) number(ran []bool) {
-	c.position = make([]uint32, len(ran))
-	for test, has := range ran {
-		if has {
-			c.position[test] = uint32(len(c.tests))
-			c.tests = append(c.tests, uint32(test))
-		}
-	}
-}
-
-func (c *cov) name(test uint32) string { return c.header.Tests.At(test).Name }
-
-// hit writes one of the hits on something.
-func (c *cov) hit(to []byte, i int, test uint32) []byte {
-	if c.Format == CodeCoverage12 {
-		return appendText(appendInteger(to, uint64(i)), c.name(test))
-	}
-	return appendInteger(appendInteger(to, uint64(c.position[test])), 1)
-}
-
-func (c *cov) write(to io.Writer) error {
-	out := &php{to: to, hit: c.hit}
-	const opening, closing = "\nreturn \\unserialize(<<<'END_OF_COVERAGE_SERIALIZATION'\n", "\nEND_OF_COVERAGE_SERIALIZATION\n);"
-	if c.Format == CodeCoverage12 {
-		out.raw("<?php" + opening)
-		c.release12(out)
-	} else {
-		out.raw("<?php // phpunit/php-code-coverage serialization format " + strconv.Itoa(serialFormat) + opening)
-		c.release14(out)
-	}
-	out.raw(closing)
-	return out.flush()
-}
-
-const (
-	serialFormat = 4
-	// serialVersion is the php-code-coverage whose format and rules these are.
-	serialVersion = "14.5.2"
-
-	classData       = `SebastianBergmann\CodeCoverage\Data\ProcessedCodeCoverageData`
-	classFunction   = `SebastianBergmann\CodeCoverage\Data\ProcessedFunctionCoverageData`
-	classBranch     = `SebastianBergmann\CodeCoverage\Data\ProcessedBranchCoverageData`
-	classPath       = `SebastianBergmann\CodeCoverage\Data\ProcessedPathCoverageData`
-	classCoverage   = `SebastianBergmann\CodeCoverage\CodeCoverage`
-	classFilter     = `SebastianBergmann\CodeCoverage\Filter`
-	classComparator = `SebastianBergmann\Comparator\Comparator`
-
-	propertyHit       = "hit"
-	propertyLines     = "lineCoverage"
-	propertyFunctions = "functionCoverage"
-)
-
-func (c *cov) release14(out *php) {
-	root, below := commonRoot(c.files)
-	out.array(4)
-	out.text("buildInformation")
-	out.array(3)
-	out.pair("timestamp", "Thu Jan 1 0:00:00 UTC 1970")
-	out.text("runtime")
-	out.array(3)
-	out.pair("name", "PHP")
-	out.pair("version", c.header.Generator.PHP)
-	out.pair("vendorUrl", "https://www.php.net/")
-	out.close()
-	out.text("phpCodeCoverage")
-	out.array(3)
-	out.pair("version", serialVersion)
-	out.text("serializationFormat")
-	out.integer(serialFormat)
-	out.text("driverInformation")
-	out.array(2)
-	out.pair("name", "opcov")
-	out.pair("version", c.header.Generator.Opcov)
-	out.close()
-	out.close()
-	out.close()
-	out.pair("basePath", root)
-
-	out.text("codeCoverage")
-	out.object(classData, 8)
-	out.private(classData, propertyLines)
-	c.parts(out, below, func(f placed) span { return f.lines })
-	out.private(classData, "testIdToIndex")
-	out.array(len(c.tests))
-	for i, test := range c.tests {
-		out.key(c.name(test))
-		out.integer(uint64(i))
-		out.spill()
-	}
-	out.close()
-	out.private(classData, "nextTestIndex")
-	out.integer(uint64(len(c.tests)))
-	out.private(classData, propertyFunctions)
-	c.parts(out, below, func(f placed) span { return f.functions })
-	out.private(classData, "filesSeededFromStaticAnalysis")
-	out.array(0)
-	out.close()
-	out.flag(classData, "collectsHitCounts", false)
-	// Making paths relative leaves the order for the reader to find.
-	out.flag(classData, "lineCoverageSorted", len(c.files) == 0)
-	out.flag(classData, "functionCoverageSorted", len(c.files) == 0)
-	out.close()
-
-	out.text("testResults")
-	c.results(out)
-	out.close()
-}
-
-func (c *cov) release12(out *php) {
-	whole := func(disk string) string { return disk }
-	out.object(classCoverage, 9)
-	out.private(classCoverage, "cacheDirectory")
-	out.null()
-	out.flag(classCoverage, "checkForUnintentionallyCoveredCode", c.Targets.isStrict())
-	out.flag(classCoverage, "includeUncoveredFiles", true)
-	out.flag(classCoverage, "ignoreDeprecatedCode", c.Deprecated)
-	out.private(classCoverage, "parentClassesExcludedFromUnintentionallyCoveredCodeCheck")
-	out.array(1)
-	out.integer(0)
-	out.text(classComparator)
-	out.close()
-	out.flag(classCoverage, "useAnnotationsForIgnoringCode", c.Annotations != nil)
-	out.private(classCoverage, "filter")
-	out.object(classFilter, 2)
-	out.private(classFilter, "files")
-	out.array(len(c.loaded))
-	for _, disk := range c.loaded {
-		out.key(disk)
-		out.boolean(true)
-	}
-	out.close()
-	out.private(classFilter, "isFileCache")
-	out.array(len(c.files))
-	for _, f := range c.files {
-		out.key(f.disk)
-		out.boolean(true)
-	}
-	out.close()
-	out.close()
-	out.private(classCoverage, "data")
-	out.object(classData, 2)
-	out.private(classData, propertyLines)
-	c.parts(out, whole, func(f placed) span { return f.lines })
-	out.private(classData, propertyFunctions)
-	c.parts(out, whole, func(f placed) span { return f.functions })
-	out.close()
-	out.private(classCoverage, "tests")
-	c.results(out)
-	out.close()
-}
-
-// parts writes what was put aside of each file that has it.
-func (c *cov) parts(out *php, name func(disk string) string, part func(f placed) span) {
-	size := 0
-	for _, f := range c.files {
-		if part(f).size > 0 {
-			size++
-		}
-	}
-	out.array(size)
-	for _, f := range c.files {
-		if at := part(f); at.size > 0 {
-			out.key(name(f.disk))
-			out.pieces(c.aside.open(at))
-		}
-	}
-	out.close()
-}
-
-func (c *cov) results(out *php) {
-	out.array(len(c.tests))
-	for _, test := range c.tests {
-		out.key(c.name(test))
-		out.array(3)
-		out.pair("size", "unknown")
-		out.pair("status", "unknown")
-		out.text("time")
-		out.raw("d:0;")
-		out.close()
-		out.spill()
-	}
-	out.close()
 }

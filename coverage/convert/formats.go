@@ -1,0 +1,124 @@
+package convert
+
+import (
+	"fmt"
+	"io"
+	"path"
+	"slices"
+
+	"github.com/stubbedev/phpkit/plugins/phpunit/codecoverage"
+
+	"github.com/stubbedev/phpelt/coverage/report"
+)
+
+// Format is a format that a report is written in.
+type Format uint8
+
+const (
+	Clover Format = iota
+	Cobertura
+	HTML
+	Lcov
+	// Text, Crap4J, OpenClover, PHPUnitXML and JSONL are the reports of php-code-coverage 14. The last
+	// two are directories.
+	Text
+	Crap4J
+	OpenClover
+	PHPUnitXML
+	JSONL
+	// CodeCoverage is the .cov of php-code-coverage 14, and CodeCoverage12 that of 12 and 13.
+	CodeCoverage
+	CodeCoverage12
+)
+
+// Setting is a part of the options that only some formats have a use for.
+type Setting uint8
+
+const (
+	SettingDeprecated Setting = 1 << iota
+	SettingPaths
+	SettingText
+	SettingThreshold
+	SettingWithoutSource
+)
+
+// Directory is where a format of several files writes them.
+type Directory interface {
+	// Create writes a file by its path in the directory, with slashes.
+	Create(path string, to func(io.Writer) error) error
+}
+
+// format is what there is to know of a format. It is written to one file or to many.
+type format struct {
+	name    string
+	release codecoverage.Release
+	takes   Setting
+	// sources tells that the format shows them.
+	sources bool
+	one     func(c *conversion, from *report.Reader, to io.Writer) error
+	many    func(c *conversion, from *report.Reader, to Directory) error
+	// owns tells which files a directory of the format has.
+	owns func(path string) bool
+}
+
+const covSettings = SettingDeprecated | SettingPaths
+
+var formats = [...]format{
+	Clover:     {name: "clover", one: (*conversion).clover},
+	Cobertura:  {name: "cobertura", one: (*conversion).cobertura},
+	HTML:       {name: "html", one: (*conversion).html, sources: true},
+	Lcov:       {name: "lcov", one: (*conversion).lcov},
+	Text:       {name: "text", one: (*conversion).text, release: codecoverage.Release14, takes: covSettings | SettingText},
+	Crap4J:     {name: "crap4j", one: (*conversion).crap4j, release: codecoverage.Release14, takes: covSettings | SettingThreshold},
+	OpenClover: {name: "openclover", one: (*conversion).openClover, release: codecoverage.Release14, takes: SettingDeprecated},
+	PHPUnitXML: {
+		name: "phpunit-xml", many: (*conversion).phpunitXML, release: codecoverage.Release14, takes: covSettings | SettingWithoutSource,
+		owns: func(name string) bool { return path.Ext(name) == xmlExtension },
+	},
+	JSONL: {
+		name: "jsonl", many: (*conversion).jsonl, release: codecoverage.Release14, takes: SettingDeprecated,
+		owns: func(name string) bool { return slices.Contains(jsonlFiles, name) },
+	},
+	CodeCoverage:   {name: "php", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings},
+	CodeCoverage12: {name: "php-12", one: (*conversion).codeCoverage, release: codecoverage.Release12, takes: covSettings},
+}
+
+func (f Format) String() string { return formats[f].name }
+
+// Release gives the release of php-code-coverage that a format goes by.
+func (f Format) Release() codecoverage.Release { return formats[f].release }
+
+// Takes tells whether a format has a use for a setting.
+func (f Format) Takes(of Setting) bool { return formats[f].takes&of != 0 }
+
+// Several tells whether a format is a directory.
+func (f Format) Several() bool { return formats[f].many != nil }
+
+// Owns tells whether a file, by its path in a directory of the format, may be one of the format.
+func (f Format) Owns(path string) bool { return formats[f].owns(path) }
+
+func namesOf(has func(*format) bool) (names []string) {
+	for i := range formats {
+		if has(&formats[i]) {
+			names = append(names, formats[i].name)
+		}
+	}
+	return names
+}
+
+// Names gives the names of all formats.
+func Names() []string { return namesOf(func(*format) bool { return true }) }
+
+// Takers gives the names of the formats that have a use for a setting.
+func Takers(of Setting) []string {
+	return namesOf(func(f *format) bool { return f.takes&of != 0 })
+}
+
+// ParseFormat gives the format of a name.
+func ParseFormat(name string) (Format, error) {
+	i := slices.IndexFunc(formats[:], func(f format) bool { return f.name == name })
+	if i < 0 {
+		return 0, fmt.Errorf("no such format: %q", name)
+	}
+	return Format(i), nil
+}

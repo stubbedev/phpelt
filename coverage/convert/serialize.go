@@ -103,9 +103,13 @@ type php struct {
 	err error
 }
 
+const errAside = "reading what was put aside: %w"
+
+// enough is how much is written at a time.
+const enough = 1 << 16
+
 // spill writes what there is, once it is enough to be worth it.
 func (p *php) spill() {
-	const enough = 1 << 16
 	if len(p.buf) >= enough {
 		p.err = p.flush()
 	}
@@ -141,7 +145,7 @@ func (p *php) pieces(from *bufio.Reader) {
 			}
 		}
 		if err != nil {
-			p.err = fmt.Errorf("reading what was put aside: %w", err)
+			p.err = fmt.Errorf(errAside, err)
 			return
 		}
 		p.spill()

@@ -111,7 +111,7 @@ func coberturaMethod(x *xml, v *view, f *function) {
 	for i := f.first; i != none; i = v.lines[i].next {
 		own.line(&v.lines[i])
 	}
-	x.open(tagMethod, rated(own, attribute{attrName, f.key.Member()}, attribute{"signature", ""})...)
+	x.open(tagMethod, rated(own, attribute{attrName, f.key.Member()}, attribute{attrSignature, ""})...)
 	x.open(tagLines)
 	for i := f.first; i != none; i = v.lines[i].next {
 		coberturaLine(x, &v.lines[i])

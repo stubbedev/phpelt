@@ -10,39 +10,8 @@ import (
 	"slices"
 
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/internal/ui"
 )
-
-// Format is a format that a report is written in.
-type Format uint8
-
-const (
-	Clover Format = iota
-	Cobertura
-	HTML
-	Lcov
-	// CodeCoverage is the .cov of php-code-coverage 14, and CodeCoverage12 that of 12 and 13.
-	CodeCoverage
-	CodeCoverage12
-)
-
-var names = []string{
-	Clover: "clover", Cobertura: "cobertura", HTML: "html", Lcov: "lcov",
-	CodeCoverage: "php", CodeCoverage12: "php-12",
-}
-
-func (f Format) String() string { return names[f] }
-
-// Names gives the names of all formats.
-func Names() []string { return slices.Clone(names) }
-
-// ParseFormat gives the format of a name.
-func ParseFormat(name string) (Format, error) {
-	i := slices.Index(names, name)
-	if i < 0 {
-		return 0, fmt.Errorf("no such format: %q", name)
-	}
-	return Format(i), nil
-}
 
 // Annotations tells which lines of a source its authors do not want counted, sorted.
 type Annotations interface {
@@ -65,11 +34,19 @@ type Options struct {
 	// Annotations is nil where every line is counted. Only then can a report be converted without its
 	// sources.
 	Annotations Annotations
-	// Statements, Deprecated, Paths and Warn are for the .cov formats only. Deprecated leaves out what
-	// is marked as such, unless every line is counted, and Paths adds the paths through functions.
-	Statements        Statements
+	// Code and Warn are for the formats of php-code-coverage.
+	Code func(path string, src []byte) (Code, error)
+	Warn func(text string)
+	// Deprecated leaves out what is marked as such, unless every line is counted, and Paths adds the
+	// paths through functions.
 	Deprecated, Paths bool
-	Warn              func(text string)
+	// Detail, Bounds and Style are for Text, Threshold is the CRAP index from which Crap4J takes a
+	// method for crap, and WithoutSource leaves the sources out of PHPUnitXML.
+	Detail        Detail
+	Bounds        Bounds
+	Style         ui.Style
+	Threshold     int
+	WithoutSource bool
 	// Targets is nil where all that a test ran counts for it.
 	Targets *Targets
 	// Wanted tells which files to convert, by their paths in the file system. Nil wants all.
@@ -79,25 +56,36 @@ type Options struct {
 
 type conversion struct {
 	Options
+	*format
 	header report.Header
+	// ran tells which tests ran anything that a format of php-code-coverage has, and loaded lists the
+	// files for the older release, which names those without lines too.
+	ran    []bool
+	loaded []string
 }
 
-// Write converts a report. The result depends on nothing but the report, the sources and the options.
+func converting(from *report.Reader, with Options) *conversion {
+	header := from.Header()
+	return &conversion{Options: with, format: &formats[with.Format], header: header, ran: make([]bool, len(header.Tests.Names()))}
+}
+
+// Write converts a report to a format of one file. The result depends on nothing but the report, the
+// sources and the options.
 func Write(to io.Writer, from *report.Reader, with Options) error {
-	c := &conversion{with, from.Header()}
-	switch with.Format {
-	case Clover:
-		return c.clover(from, to)
-	case Cobertura:
-		return c.cobertura(from, to)
-	case HTML:
-		return c.html(from, to)
-	case Lcov:
-		return c.lcov(from, to)
-	case CodeCoverage, CodeCoverage12:
-		return c.codeCoverage(from, to)
+	c := converting(from, with)
+	if c.one == nil {
+		return fmt.Errorf("%s is a directory", c.name)
 	}
-	return fmt.Errorf("no such format: %d", with.Format)
+	return c.one(c, from, to)
+}
+
+// WriteSeveral is Write for a format that is a directory.
+func WriteSeveral(to Directory, from *report.Reader, with Options) error {
+	c := converting(from, with)
+	if c.many == nil {
+		return fmt.Errorf("%s is no directory", c.name)
+	}
+	return c.many(c, from, to)
 }
 
 // page is what a format makes of a file.
@@ -140,7 +128,7 @@ func each[T any](c *conversion, from *report.Reader, render func(p *page[T], src
 
 // source reads a source where it is needed, and takes out of the file what its annotations ignore.
 func (c *conversion) source(f *report.File, path string) ([]byte, error) {
-	if c.Annotations == nil && c.Format != HTML {
+	if c.Annotations == nil && !c.sources {
 		return nil, nil
 	}
 	src, err := c.unchanged(f, path)

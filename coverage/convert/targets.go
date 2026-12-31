@@ -89,19 +89,10 @@ func (t *Targets) counts(ran uint32, path string, line uint32) bool {
 func (t *Targets) Refuse(from *report.Reader, with Options) error {
 	t.strict = true
 	with.Targets, with.Wanted = nil, nil
-	c := &conversion{with, from.Header()}
+	c := converting(from, with)
 	unnamed := make([]map[string]struct{}, len(t.scopes))
-	err := report.Each(from, func(f *report.File, p *found) error {
-		p.disk = c.header.Base.Disk(f.Path())
-		if p.counted = c.wants(f, p.disk) && len(f.Lines()) > 0; !p.counted {
-			return nil
-		}
-		return c.measure(f, p)
-	}, func(p *found) error {
-		if !p.counted {
-			return nil
-		}
-		for _, line := range p.measured.lines {
+	err := sheets(c, from, func(*report.File, *sheet[struct{}]) error { return nil }, func(p *sheet[struct{}]) error {
+		for _, line := range p.counted {
 			for _, test := range line.hits {
 				code, is, err := t.scoper.Unnamed(&t.scopes[test], p.disk, line.number)
 				if err != nil {

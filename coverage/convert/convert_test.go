@@ -5,9 +5,11 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -48,15 +50,57 @@ type ignoring []uint32
 
 func (i ignoring) Ignored(string, []byte) ([]uint32, error) { return i, nil }
 
-// everyLine has each line of a source run on its own.
-type everyLine struct{}
+// everyLine has each line of a source run on its own, and a class of eight methods.
+type everyLine struct{ lines int }
 
-func (everyLine) Statements(_ string, src []byte, _ codecoverage.Release) (is codecoverage.File, err error) {
-	is.Lines = bytes.Count(src, []byte("\n")) + 1
+func everyLineOf(_ string, src []byte) (Code, error) {
+	return everyLine{bytes.Count(src, []byte("\n")) + 1}, nil
+}
+
+func (l everyLine) Statements(codecoverage.Release) (is codecoverage.File) {
+	is.Lines = l.lines
 	for i := range is.Lines {
 		is.Executable = append(is.Executable, codecoverage.Line{Number: uint32(i) + 1, Group: uint32(i) + 1})
 	}
-	return is, nil
+	return is
+}
+
+func (l everyLine) Declared() codecoverage.Units {
+	class := codecoverage.Unit{Name: `App\Foo`, Namespace: "App", Start: 1}
+	for i := range 8 {
+		if end := i*5 + 5; end <= l.lines {
+			name := "f" + strconv.Itoa(i)
+			class.Methods = append(class.Methods, codecoverage.Callable{Name: name, Signature: name + "()", Start: uint32(end - 4), End: uint32(end), Complexity: 2})
+		}
+	}
+	return codecoverage.Units{Classes: []codecoverage.Unit{class}}
+}
+
+func (l everyLine) Tokens() iter.Seq[codecoverage.SourceToken] {
+	return func(yield func(codecoverage.SourceToken) bool) {
+		for i := range l.lines {
+			if !yield(codecoverage.SourceToken{Name: "T_STRING", Text: "line", Line: uint32(i) + 1}) {
+				return
+			}
+		}
+	}
+}
+
+// oneFile takes the files of a directory as one.
+type oneFile struct{ io.Writer }
+
+func (f oneFile) Create(path string, to func(io.Writer) error) error {
+	if _, err := io.WriteString(f, path+":\n"); err != nil {
+		return err
+	}
+	return to(f)
+}
+
+func writeAny(to io.Writer, from *report.Reader, with Options) error {
+	if with.Format.Several() {
+		return WriteSeveral(oneFile{to}, from, with)
+	}
+	return Write(to, from, with)
 }
 
 func converted(document string, with Options) (string, error) {
@@ -65,14 +109,14 @@ func converted(document string, with Options) (string, error) {
 		return "", err
 	}
 	with.Version, with.Scratch = cmp.Or(with.Version, version), &memory{}
-	with.Statements = everyLine{}
+	with.Code, with.Threshold = everyLineOf, DefaultThreshold
 	if with.Read == nil {
 		with.Read = func(path string) ([]byte, error) {
 			return os.ReadFile(filepath.Join("testdata", strings.TrimPrefix(path, root)))
 		}
 	}
 	var out bytes.Buffer
-	err = Write(&out, from, with)
+	err = writeAny(&out, from, with)
 	return out.String(), err
 }
 
@@ -129,7 +173,7 @@ func TestBranchesThatWereNotReached(t *testing.T) {
 func TestEvaluatedCodeIsLeftOut(t *testing.T) {
 	document := testdata(t, "report.json")
 	evaluated := swap(t, document, "}}}\n", `},"`+evalFile+`":{"sha256":"`+strings.Repeat("a", 64)+`","lines":{"1":[0]},"functions":{}}}}`+"\n")
-	for format := range names {
+	for format := range formats {
 		with := Options{Format: Format(format)}
 		if got, want := must(t, evaluated, with), must(t, document, with); got != want {
 			t.Errorf("%s:\n%s\nwant:\n%s", with.Format, got, want)
@@ -157,7 +201,7 @@ func TestIgnoredLinesAreLeftOut(t *testing.T) {
 }
 
 func TestOnlyWantedFiles(t *testing.T) {
-	for format := range names {
+	for format := range formats {
 		got := must(t, testdata(t, "report.json"), Options{Format: Format(format), Wanted: func(path string) bool { return path != foo }})
 		if strings.Contains(got, "Foo.php") {
 			t.Errorf("%s has the file:\n%s", Format(format), got)
@@ -243,5 +287,67 @@ func TestFunctionsWithinOthers(t *testing.T) {
 	}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("%v\n%s\nwant:\n%s", err, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestWhatEachTestRan has more tests than are written at once.
+func TestWhatEachTestRan(t *testing.T) {
+	const files, tests = 99, 900
+	head, _, _ := strings.Cut(testdata(t, "report.json"), `"app/Foo.php":{`)
+	before, after, _ := strings.Cut(head, `"T\\A::one"`)
+	_, after, _ = strings.Cut(after, `"T\\B::two"`)
+	document := []byte(before)
+	name := func(test int) string { return fmt.Sprintf("T::a%03d", test) }
+	for test := range tests {
+		if test > 0 {
+			document = append(document, ',')
+		}
+		document = fmt.Appendf(document, "%q", name(test))
+	}
+	document = append(document, after...)
+	src := bytes.Repeat([]byte("a line;\n"), 41)
+	ran := make([]string, tests)
+	for file := range files {
+		if file > 0 {
+			document = append(document, ',')
+		}
+		path := fmt.Sprintf("app/%02d.php", file)
+		document = fmt.Appendf(document, `%q:{"sha256":"%s","lines":{`, path, report.DigestOf(src))
+		for line := 1; line <= 41; line++ {
+			if line > 1 {
+				document = append(document, ',')
+			}
+			document = fmt.Appendf(document, `"%d":[`, line)
+			comma := ""
+			for test := range tests {
+				if test%41+1 == line && test%(file+2) == 0 {
+					document = fmt.Appendf(document, "%s%d", comma, test)
+					comma = ","
+					if ran[test] != "" {
+						ran[test] += ","
+					}
+					ran[test] += fmt.Sprintf(`"%02d.php":["%d"]`, file, line)
+				}
+			}
+			document = append(document, ']')
+		}
+		document = append(document, `},"functions":{}}`...)
+	}
+	document = append(document, "}}\n"...)
+	var want []string
+	for test, what := range ran {
+		if what != "" {
+			want = append(want, fmt.Sprintf(`{"test":%q,"covers":{%s}}`, name(test), what))
+		}
+	}
+	out := must(t, string(document), Options{Format: JSONL, Read: func(string) ([]byte, error) { return src, nil }})
+	_, out, _ = strings.Cut(out, jsonlTests+":\n")
+	out, _, _ = strings.Cut(out, jsonlMeta+":\n")
+	if len(out) <= enough {
+		t.Fatalf("%d bytes are written at once", len(out))
+	}
+	got := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if !slices.Equal(got, want) {
+		t.Errorf("got %d tests, want %d, the first %s, want %s", len(got), len(want), got[0], want[0])
 	}
 }

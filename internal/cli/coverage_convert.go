@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/stubbedev/phpelt/coverage/convert"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/internal/files"
 )
 
 // The names of these flags are PHPUnit's.
@@ -24,38 +26,111 @@ const (
 	flagIgnoreDeprecated = "ignore-deprecated-code"
 	flagPathCoverage     = "path-coverage"
 	flagStrict           = "strict-coverage"
+	flagSummary          = "only-summary-for-coverage-text"
+	flagUncovered        = "show-uncovered-for-coverage-text"
+	flagWithoutSource    = "exclude-source-from-xml-coverage"
 	// flagTargeting is the opposite of PHPUnit's --disable-coverage-targeting.
 	flagTargeting = "coverage-targeting"
+	// PHPUnit has these in its configuration.
+	flagLowUpper  = "low-upper-bound"
+	flagHighLower = "high-lower-bound"
+	flagThreshold = "crap4j-threshold"
 )
+
+// formatFlags are the flags that only some formats have a use for.
+var formatFlags = []struct {
+	name string
+	of   convert.Setting
+}{
+	{flagIgnoreDeprecated, convert.SettingDeprecated},
+	{flagPathCoverage, convert.SettingPaths},
+	{flagSummary, convert.SettingText},
+	{flagUncovered, convert.SettingText},
+	{flagLowUpper, convert.SettingText},
+	{flagHighLower, convert.SettingText},
+	{flagThreshold, convert.SettingThreshold},
+	{flagWithoutSource, convert.SettingWithoutSource},
+}
+
+// fits tells whether the format has a use for all flags that were given.
+func fits(cmd *cobra.Command, format convert.Format) error {
+	for _, flag := range formatFlags {
+		if cmd.Flags().Changed(flag.name) && !format.Takes(flag.of) {
+			return fmt.Errorf("--%s is for %s", flag.name, strings.Join(convert.Takers(flag.of), ", "))
+		}
+	}
+	return nil
+}
+
+// textual are the flags of the text format.
+type textual struct {
+	summary, uncovered bool
+	low, high          int
+}
+
+func (t *textual) detail() convert.Detail {
+	switch {
+	case t.summary:
+		return convert.DetailSummary
+	case t.uncovered:
+		return convert.DetailAll
+	}
+	return convert.DetailCovered
+}
 
 func (a *App) coverageConvertCmd() *cobra.Command {
 	var format, to string
 	var only []string
-	everything, deprecated, paths, targeted := false, false, false, targeting{}
+	var everything, deprecated, paths, withoutSource bool
+	var targeted targeting
+	var text textual
+	var threshold int
 	cmd := &cobra.Command{
 		Use:   "convert <report>",
-		Short: "Write a report as Clover, Cobertura, HTML, lcov or .cov",
+		Short: "Write a report in the format of another tool",
 		Long: `Write a report in the format of another tool. Its counts are numbers of tests, and
 what ran outside every test, as a bootstrap or a data provider, is not counted.
 
 What @codeCoverageIgnore and its like leave out is not in the result. That takes
 the sources as they were when the report was written, as HTML does.
 
-The format php is the .cov of php-code-coverage 14, and php-12 that of 12 and 13,
-from which phpcov makes its reports.
+The formats text, crap4j, openclover, phpunit-xml and jsonl are the reports that
+PHPUnit 13 writes with php-code-coverage 14, and php is its .cov, from which phpcov
+makes its reports. The format php-12 is the .cov of php-code-coverage 12 and 13. All
+of these need the sources. The time in them is that of the Unix epoch, for the same
+report to give the same result.
+
+The formats phpunit-xml and jsonl are directories, which --output names. One that is
+there is replaced if nothing but such a report is in it. The format text has colours
+on a terminal, and elsewhere with FORCE_COLOR=1.
 
 A report has all that each test ran. With --coverage-targeting only the code that a
 test names with #[CoversClass] and its like counts for it. That takes the tests as
 they were when the report was written.`,
 		Example: "  phpelt coverage convert build/coverage.json --format clover -o build/clover.xml\n  phpelt coverage convert build/coverage.json --format html -o build/coverage.html",
 		Args:    cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) (err error) {
-			options := convert.Options{Version: a.Version, Read: os.ReadFile, Warn: a.warn, Deprecated: deprecated, Paths: paths}
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			options := convert.Options{
+				Version: a.Version, Read: os.ReadFile, Warn: a.warn, Deprecated: deprecated, Paths: paths,
+				Detail: text.detail(), Threshold: threshold, WithoutSource: withoutSource,
+			}
 			if options.Format, err = convert.ParseFormat(format); err != nil {
 				return fmt.Errorf("%w, only %s", err, strings.Join(convert.Names(), ", "))
 			}
-			if (deprecated || paths) && options.Format != convert.CodeCoverage && options.Format != convert.CodeCoverage12 {
-				return fmt.Errorf("--%s and --%s are for %s and %s", flagIgnoreDeprecated, flagPathCoverage, convert.CodeCoverage, convert.CodeCoverage12)
+			if err := fits(cmd, options.Format); err != nil {
+				return err
+			}
+			if options.Bounds, err = convert.NewBounds(text.low, text.high); err != nil {
+				return fmt.Errorf("--%s and --%s: %w", flagLowUpper, flagHighLower, err)
+			}
+			if threshold < 1 {
+				return fmt.Errorf("--%s has to be 1 or more", flagThreshold)
+			}
+			if to == "" {
+				options.Style = a.out
+			}
+			if to == "" && options.Format.Several() {
+				return fmt.Errorf("%s is a directory: name it with --%s", options.Format, flagOutput)
 			}
 			if targeted.strict && !targeted.on {
 				return fmt.Errorf("--%s is for --%s", flagStrict, flagTargeting)
@@ -73,8 +148,15 @@ they were when the report was written.`,
 	cmd.Flags().StringVarP(&format, flagFormat, "f", "", "the format to write: "+strings.Join(convert.Names(), ", "))
 	cmd.Flags().StringArrayVar(&only, flagCoverageFilter, nil, "convert only the files in this `directory`, which may be given again")
 	cmd.Flags().BoolVar(&everything, flagDisableIgnore, false, "count what annotations leave out as well")
-	cmd.Flags().BoolVar(&deprecated, flagIgnoreDeprecated, false, "leave out what is marked @deprecated as well, for php and php-12")
-	cmd.Flags().BoolVar(&paths, flagPathCoverage, false, "add the paths through functions, for php and php-12")
+	cmd.Flags().BoolVar(&deprecated, flagIgnoreDeprecated, false, "leave out what is marked @deprecated as well"+forFormats(convert.SettingDeprecated))
+	cmd.Flags().BoolVar(&paths, flagPathCoverage, false, "count the paths through functions as well"+forFormats(convert.SettingPaths))
+	cmd.Flags().BoolVar(&text.summary, flagSummary, false, "write only the summary"+forFormats(convert.SettingText))
+	cmd.Flags().BoolVar(&text.uncovered, flagUncovered, false, "list the classes that no test ran as well"+forFormats(convert.SettingText))
+	cmd.MarkFlagsMutuallyExclusive(flagSummary, flagUncovered)
+	cmd.Flags().IntVar(&text.low, flagLowUpper, convert.DefaultLow, "colour coverage up to this `percentage` as low"+forFormats(convert.SettingText))
+	cmd.Flags().IntVar(&text.high, flagHighLower, convert.DefaultHigh, "colour coverage from this `percentage` on as high"+forFormats(convert.SettingText))
+	cmd.Flags().IntVar(&threshold, flagThreshold, convert.DefaultThreshold, "the CRAP `index` from which a method is crap"+forFormats(convert.SettingThreshold))
+	cmd.Flags().BoolVar(&withoutSource, flagWithoutSource, false, "leave the sources out"+forFormats(convert.SettingWithoutSource))
 	cmd.Flags().BoolVar(&targeted.on, flagTargeting, false, "count for each test only the code that it names, as PHPUnit does")
 	cmd.Flags().BoolVar(&targeted.strict, flagStrict, false, "leave out the tests that run code which they do not name")
 	targeted.in.project(cmd)
@@ -86,13 +168,15 @@ they were when the report was written.`,
 	return cmd
 }
 
+func forFormats(of convert.Setting) string { return ", for " + strings.Join(convert.Takers(of), ", ") }
+
 func (a *App) convert(path, to string, everything bool, targeted *targeting, options convert.Options) error {
 	return a.reading(path, func(from *report.Reader) error {
 		version, err := token.ParseVersion(from.Header().Generator.PHP)
 		if err != nil {
 			return err
 		}
-		options.Statements = sourceCode(version)
+		options.Code = sourceCode(version).read
 		if !everything {
 			options.Annotations = sourceCode(version)
 		}
@@ -110,6 +194,9 @@ func (a *App) convert(path, to string, everything bool, targeted *targeting, opt
 			return err
 		}
 		options.Scratch = aside
+		if options.Format.Several() {
+			return files.WriteDirectory(a.absolute(to), options.Format.Owns, func(out files.Directory) error { return convert.WriteSeveral(out, from, options) })
+		}
 		return a.write(to, func(out io.Writer) error { return convert.Write(out, from, options) })
 	})
 }
@@ -134,13 +221,26 @@ func (a *App) reading(path string, do func(from *report.Reader) error) error {
 // sourceCode says what php-code-coverage says of code for a version of PHP.
 type sourceCode token.Version
 
-func (v sourceCode) Statements(path string, src []byte, release codecoverage.Release) (is codecoverage.File, err error) {
+func (v sourceCode) read(path string, src []byte) (convert.Code, error) {
 	code := string(src)
 	tree, err := v.parse(path, code)
-	if err != nil {
-		return is, err
-	}
-	return codecoverage.Read(tree, code, release), nil
+	return readCode{tree, code}, err
+}
+
+// readCode is a source that is read.
+type readCode struct {
+	tree *ast.File
+	src  string
+}
+
+func (c readCode) Statements(release codecoverage.Release) codecoverage.File {
+	return codecoverage.Read(c.tree, c.src, release)
+}
+
+func (c readCode) Declared() codecoverage.Units { return codecoverage.Declared(c.tree, c.src) }
+
+func (c readCode) Tokens() iter.Seq[codecoverage.SourceToken] {
+	return codecoverage.Source(c.src, c.tree.Version)
 }
 
 func (v sourceCode) parse(path, code string) (*ast.File, error) {
@@ -168,6 +268,9 @@ func (v sourceCode) Ignored(path string, src []byte) ([]uint32, error) {
 	if !bytes.Contains(bytes.ToLower(src), []byte("codecoverageignore")) {
 		return nil, nil
 	}
-	is, err := v.Statements(path, src, codecoverage.Release14)
-	return is.Ignored, err
+	is, err := v.read(path, src)
+	if err != nil {
+		return nil, err
+	}
+	return is.Statements(codecoverage.Release14).Ignored, nil
 }

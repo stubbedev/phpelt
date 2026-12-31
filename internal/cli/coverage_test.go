@@ -3,6 +3,7 @@ package cli_test
 import (
 	"crypto/sha256"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -415,16 +416,27 @@ func TestCoverageStitch(t *testing.T) {
 func TestCoverageConvertAsPHPCodeCoverage(t *testing.T) {
 	const cases, rootMark = "testdata/codecoverage", "@ROOT@"
 	digest, text := regexp.MustCompile(`@SHA:([^@]+)@`), regexp.MustCompile(`s:\d+:"([^"]*)"`)
-	usual := map[string]string{"coverage.cov": "php", "coverage-12.cov": "php-12", "disregard/coverage-12.cov": "php-12 --disable-coverage-ignore --ignore-deprecated-code"}
+	bounds := " --low-upper-bound 40 --high-lower-bound 80"
+	usual := map[string]string{
+		"coverage.cov": "php", "coverage-12.cov": "php-12", "disregard/coverage-12.cov": "php-12 --disable-coverage-ignore --ignore-deprecated-code",
+		"text.txt": "text", "text-colors.txt": "text" + bounds, "text-uncovered.txt": "text --show-uncovered-for-coverage-text", "text-summary.txt": "text --only-summary-for-coverage-text",
+		"crap4j.xml": "crap4j", "crap4j-threshold.xml": "crap4j --crap4j-threshold 5",
+		"openclover.xml": "openclover", "disable-ignore/openclover.xml": "openclover --disable-coverage-ignore", "ignore-deprecated/openclover.xml": "openclover --ignore-deprecated-code",
+		"xml": "phpunit-xml", "xml-nosource": "phpunit-xml --exclude-source-from-xml-coverage", "jsonl": "jsonl",
+	}
 	for name, goldens := range map[string]map[string]string{
 		"edge": usual, "foo": usual, "tree": usual,
 		"paths": {
 			"path-coverage/coverage.cov": "php --path-coverage", "path-coverage/coverage-12.cov": "php-12 --path-coverage", "path-coverage/disable-ignore.cov": "php --path-coverage --disable-coverage-ignore",
 			"path-coverage-targeting/coverage.cov": "php --path-coverage --coverage-targeting", "path-coverage-targeting/coverage-12.cov": "php-12 --path-coverage --coverage-targeting",
+			"path-coverage/text.txt": "text --path-coverage", "path-coverage/text-colors.txt": "text --path-coverage" + bounds,
+			"path-coverage/crap4j.xml": "crap4j --path-coverage", "path-coverage/xml": "phpunit-xml --path-coverage",
 		},
 		"targets": {
 			"targeting/coverage.cov": "php --coverage-targeting", "targeting/coverage-12.cov": "php-12 --coverage-targeting",
+			"targeting/openclover.xml": "openclover --coverage-targeting", "targeting/xml": "phpunit-xml --coverage-targeting",
 			"strict/coverage.cov": "php --coverage-targeting --strict-coverage", "strict/coverage-12.cov": "php-12 --coverage-targeting --strict-coverage",
+			"strict/openclover.xml": "openclover --coverage-targeting --strict-coverage",
 		},
 	} {
 		dir := t.TempDir()
@@ -440,32 +452,100 @@ func TestCoverageConvertAsPHPCodeCoverage(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(strings.ReplaceAll(document, rootMark, dir)), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		for golden, args := range goldens {
-			exit, out, told := run(dir, "", false, append([]string{"coverage", "convert", "report.json", "--format"}, strings.Fields(args)...)...)
-			if exit != 0 {
-				t.Errorf("%s, %s: exit %d: %s", name, golden, exit, told)
-				continue
-			}
-			if name == "targets" {
-				notices := strings.NewReplacer("coverage", "warnings", ".cov", ".txt").Replace(golden)
-				if got, want := strings.ReplaceAll(told, dir, rootMark), read(t, filepath.Join(cases, name, "golden", notices)); got != want {
-					t.Errorf("%s: got\n%s\nwant\n%s", notices, got, want)
-				}
-			}
-			got := text.ReplaceAllStringFunc(out, func(value string) string {
+		general := func(out string) string {
+			out = text.ReplaceAllStringFunc(out, func(value string) string {
 				if inner := text.FindStringSubmatch(value)[1]; strings.Contains(inner, dir) {
 					return `s:@LEN@:"` + strings.ReplaceAll(inner, dir, rootMark) + `"`
 				}
 				return value
 			})
-			if want := read(t, filepath.Join(cases, name, "golden", golden)); got != want {
+			return strings.ReplaceAll(out, dir, rootMark)
+		}
+		for golden, args := range goldens {
+			wanted := filepath.Join(cases, name, "golden", golden)
+			several := filepath.Ext(golden) == ""
+			command := append([]string{"coverage", "convert", "report.json", "--format"}, strings.Fields(args)...)
+			if several {
+				command = append(command, "-o", args)
+			}
+			exit, out, told := run(dir, "", strings.Contains(golden, "colors"), command...)
+			if exit != 0 {
+				t.Errorf("%s, %s: exit %d: %s", name, golden, exit, told)
+				continue
+			}
+			if notices := strings.NewReplacer("coverage", "warnings", ".cov", ".txt").Replace(golden); name == "targets" && notices != golden {
+				if got, want := strings.ReplaceAll(told, dir, rootMark), read(t, filepath.Join(cases, name, "golden", notices)); got != want {
+					t.Errorf("%s: got\n%s\nwant\n%s", notices, got, want)
+				}
+			}
+			got, want := map[string]string{golden: out}, map[string]string{}
+			if several {
+				got = tree(t, filepath.Join(dir, args))
+				want = tree(t, wanted)
+			} else {
+				want[golden] = read(t, wanted)
+			}
+			for file := range got {
+				if _, is := want[file]; !is {
+					t.Errorf("%s, %s: %s is too much", name, golden, file)
+				}
+			}
+			for file, want := range want {
+				got := general(got[file])
+				if got == want {
+					continue
+				}
 				at := 0
 				for at < min(len(got), len(want)) && got[at] == want[at] {
 					at++
 				}
 				from := max(0, at-200)
-				t.Errorf("%s, %s from byte %d:\n%q\nwant:\n%q", name, golden, at, got[from:min(len(got), at+200)], want[from:min(len(want), at+200)])
+				t.Errorf("%s, %s, %s from byte %d:\n%q\nwant:\n%q", name, golden, file, at, got[from:min(len(got), at+200)], want[from:min(len(want), at+200)])
 			}
 		}
+	}
+}
+
+// tree gives the files in a directory by their paths in it.
+func tree(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	if err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		name, err := filepath.Rel(dir, path)
+		files[filepath.ToSlash(name)] = read(t, path)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestCoverageConvertRefusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args, want string
+	}{
+		"flag of another format":      {"lcov --only-summary-for-coverage-text", "--only-summary-for-coverage-text is for text\n"},
+		"default of another format":   {"text --crap4j-threshold 30", "--crap4j-threshold is for crap4j\n"},
+		"paths that are not in it":    {"jsonl --path-coverage -o out", "--path-coverage is for text, crap4j, phpunit-xml, php, php-12\n"},
+		"deprecated in no such":       {"clover --ignore-deprecated-code", "--ignore-deprecated-code is for text, crap4j, openclover, phpunit-xml, jsonl, php, php-12\n"},
+		"bounds in no order":          {"text --low-upper-bound 95", "--low-upper-bound and --high-lower-bound: the bounds 95 and 90 are not in order from 0 to 100\n"},
+		"no threshold":                {"crap4j --crap4j-threshold 0", "--crap4j-threshold has to be 1 or more\n"},
+		"directory without a name":    {"jsonl", "jsonl is a directory: name it with --output\n"},
+		"directory of something else": {"jsonl -o src", "src has Cart.php, which would be lost: name a directory of its own\n"},
+		"strict without targeting":    {"php --strict-coverage", "--strict-coverage is for --coverage-targeting\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := project(t, map[string]string{"src/Cart.php": cart, "report.json": reportOf("/srv/app", nil)})
+			exit, out, told := run(dir, "", false, append([]string{"coverage", "convert", "report.json", "--format"}, strings.Fields(tc.args)...)...)
+			if exit != 2 || out != "" || !strings.HasSuffix(told, tc.want) {
+				t.Errorf("exit %d, %q, %q, want %q", exit, out, told, tc.want)
+			}
+			if got := read(t, filepath.Join(dir, "src/Cart.php")); got != cart {
+				t.Errorf("the directory has %q", got)
+			}
+		})
 	}
 }

@@ -15,7 +15,6 @@ const (
 	tagMetrics = "metrics"
 	attrNum    = "num"
 	attrType   = "type"
-	attrCount  = "count"
 )
 
 // clovered is what Clover sums up of a file, a package or a project.
@@ -94,11 +93,6 @@ func (c *conversion) clover(from *report.Reader, to io.Writer) error {
 		all.add(sum)
 	}
 	x := &xml{buf: []byte(xmlStart)}
-	flush := func() error {
-		_, err := to.Write(x.buf)
-		x.buf = x.buf[:0]
-		return err
-	}
 	x.open(tagCoverage, attribute{"clover", c.Version}, attribute{"generated", noTimestamp})
 	x.open(tagProject, attribute{attrTimestamp, noTimestamp})
 	metrics(x, all.totals, count("packages", all.packages), count("files", all.files), count("classes", all.classes))
@@ -107,7 +101,7 @@ func (c *conversion) clover(from *report.Reader, to io.Writer) error {
 			x.open(tagPackage, attribute{attrName, name})
 			metrics(x, sums[name].totals, count("files", sums[name].files), count("classes", sums[name].classes))
 		}
-		if err := flush(); err != nil {
+		if err := x.flush(to); err != nil {
 			return err
 		}
 		for _, f := range packages[name] {
@@ -121,10 +115,7 @@ func (c *conversion) clover(from *report.Reader, to io.Writer) error {
 	}
 	x.close(tagProject)
 	x.close(tagCoverage)
-	if x.err != nil {
-		return x.err
-	}
-	return flush()
+	return x.flush(to)
 }
 
 func appendClover(buf []byte, v *view, location string) ([]byte, cloverFile, error) {
@@ -143,7 +134,7 @@ func appendClover(buf []byte, v *view, location string) ([]byte, cloverFile, err
 	if f.namespace != "" {
 		x.depth = inPackage
 	}
-	x.open(tagFile, attribute{attrName, location}, attribute{"path", location})
+	x.open(tagFile, attribute{attrName, location}, attribute{attrPath, location})
 	metrics(x, f.sum.totals, count("classes", f.sum.classes))
 	for _, unit := range v.units {
 		if unit == (report.Class{}) {

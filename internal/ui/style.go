@@ -13,12 +13,19 @@ type Attr string
 
 const (
 	Bold   Attr = "1"
+	Black  Attr = "30"
 	Red    Attr = "31"
 	Green  Attr = "32"
 	Yellow Attr = "33"
 	Blue   Attr = "34"
 	Cyan   Attr = "36"
+	White  Attr = "37"
 	Gray   Attr = "90"
+
+	OnBlack  Attr = "40"
+	OnRed    Attr = "41"
+	OnGreen  Attr = "42"
+	OnYellow Attr = "43"
 )
 
 const (
@@ -56,6 +63,15 @@ func (s Style) Paint(text string, attrs ...Attr) string {
 	}
 	b.WriteString(sgrEnd + text + reset)
 	return b.String()
+}
+
+// Bar paints a text as a bar that is so many bytes wide, or leaves it as it is where there is no
+// colour.
+func (s Style) Bar(text string, width int, attrs ...Attr) string {
+	if s.color && len(text) < width {
+		text += strings.Repeat(" ", width-len(text))
+	}
+	return s.Paint(text, attrs...)
 }
 
 // DetectColor tells whether a stream takes colours: a terminal does, unless the environment says

@@ -33,7 +33,7 @@ func (a *App) target(path string, of report.Header, by *targeting, options *conv
 	}
 	disk := measuredDisk{report.SelectionBelow(a.ran(&patch{}, of)), of}
 	project.Read(func(known session.Declarations) {
-		if options.Targets, err = convert.Target(of.Tests, suites, known, disk, options.Release()); err != nil || !by.strict {
+		if options.Targets, err = convert.Target(of.Tests, suites, known, disk, options.Format.Release()); err != nil || !by.strict {
 			return
 		}
 		err = a.reading(path, func(from *report.Reader) error { return options.Targets.Refuse(from, *options) })
