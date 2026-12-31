@@ -13,6 +13,7 @@ import (
 
 	"github.com/stubbedev/phpelt/coverage/extension"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/internal/ui"
 )
 
@@ -63,7 +64,7 @@ are those that ran. Whether each branch in it is one of the source is not looked
 
 // tell writes what a doctor found, and gives errFound when that is a problem.
 func (a *App) tell(format string, found any, problems int, text func(w io.Writer)) error {
-	err := buffered(a.Stdout, func(out io.Writer) error {
+	err := files.Buffered(a.Stdout, func(out io.Writer) error {
 		if format == formatText {
 			text(out)
 			return nil

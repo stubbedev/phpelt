@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/internal/files"
 )
 
 const flagOutput = "output"
@@ -64,9 +65,9 @@ func output(cmd *cobra.Command, to *string) {
 
 func (a *App) write(path string, to func(io.Writer) error) error {
 	if path == "" {
-		return buffered(a.Stdout, to)
+		return files.Buffered(a.Stdout, to)
 	}
-	return write(a.absolute(path), to)
+	return files.Write(a.absolute(path), to)
 }
 
 // reports opens reports, and gives what closes them.

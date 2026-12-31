@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/stubbedev/phpelt/coverage/impact"
+	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/internal/ui"
 )
 
@@ -50,7 +51,7 @@ paratest take as --filter, and nothing where no test has to run.`,
 				return err
 			}
 			expression, cannot := selection.Filter()
-			err = buffered(a.Stdout, func(out io.Writer) error {
+			err = files.Buffered(a.Stdout, func(out io.Writer) error {
 				switch format {
 				case formatJSON:
 					return asJSON(out, selection)

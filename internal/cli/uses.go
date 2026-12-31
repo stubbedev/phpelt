@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/internal/markdown"
 	"github.com/stubbedev/phpelt/internal/ui"
 	"github.com/stubbedev/phpelt/review"
@@ -62,7 +63,7 @@ with the reason.
 				return err
 			}
 			found.Within(has)
-			return buffered(a.Stdout, func(out io.Writer) error {
+			return files.Buffered(a.Stdout, func(out io.Writer) error {
 				switch format {
 				case formatJSON:
 					return asJSON(out, found)

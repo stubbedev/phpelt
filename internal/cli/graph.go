@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/internal/markdown"
 	"github.com/stubbedev/phpelt/review"
 )
@@ -66,7 +67,7 @@ changed them, routes to what is gone, and what no test ran.
 			if err != nil {
 				return err
 			}
-			return buffered(a.Stdout, func(out io.Writer) error {
+			return files.Buffered(a.Stdout, func(out io.Writer) error {
 				if format == formatJSON {
 					return asJSON(out, found)
 				}

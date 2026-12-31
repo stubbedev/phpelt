@@ -12,6 +12,7 @@ import (
 	"github.com/stubbedev/phpkit/ast"
 	"github.com/stubbedev/phpkit/fixes"
 
+	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/internal/ui"
 	"github.com/stubbedev/phpelt/workspace"
 )
@@ -140,10 +141,10 @@ func (f fixing) fixed(ctx context.Context, path string) (string, error) {
 type rewrite struct{ path, src string }
 
 // finish writes the files that changed and tells of them, or only tells of them for a check.
-func (a *App) finish(changed []rewrite, files int, check bool, done, could string) error {
+func (a *App) finish(changed []rewrite, of int, check bool, done, could string) error {
 	for _, r := range changed {
 		if !check {
-			err := write(r.path, func(out io.Writer) error {
+			err := files.Write(r.path, func(out io.Writer) error {
 				_, err := io.WriteString(out, r.src)
 				return err
 			})
@@ -162,7 +163,7 @@ func (a *App) finish(changed []rewrite, files int, check bool, done, could strin
 			color = ui.Red
 		}
 	}
-	fmt.Fprintf(a.Stderr, "%s %s\n", a.err.Paint(fmt.Sprintf("%d of %s", len(changed), counted(files, "file")), color), word)
+	fmt.Fprintf(a.Stderr, "%s %s\n", a.err.Paint(fmt.Sprintf("%d of %s", len(changed), counted(of, "file")), color), word)
 	if check && len(changed) > 0 {
 		return errFound
 	}
