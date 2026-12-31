@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -104,15 +103,21 @@ func keyOf(token protocol.ProgressToken) string {
 	return string(raw)
 }
 
-// working shows that a request is at work until it is done, under the token of the client. Where that gave none, and the
-// work has a title, it is one of the server. The context ends when the client cancels the work.
-func (s *Server) working(ctx context.Context, token protocol.ProgressToken, title string) (context.Context, func()) {
-	if token == nil && title != "" && s.client.window.WorkDoneProgress {
-		own := s.tokens.make()
-		if _, err := ask(ctx, s, protocol.WorkDoneProgressCreateRequest, protocol.WorkDoneProgressCreateParams{Token: own}); err == nil {
-			token = own
-		}
+// token gives one that the client shows work of the server under, or none where it does not.
+func (s *Server) token(ctx context.Context) protocol.ProgressToken {
+	if !s.client.window.WorkDoneProgress {
+		return nil
 	}
+	token := s.tokens.make()
+	if _, err := ask(ctx, s, protocol.WorkDoneProgressCreateRequest, protocol.WorkDoneProgressCreateParams{Token: token}); err != nil {
+		return nil
+	}
+	return token
+}
+
+// working shows that a request is at work until it is done, if there is a token for that. The context ends when the
+// client cancels the work.
+func (s *Server) working(ctx context.Context, token protocol.ProgressToken, title string) (context.Context, func()) {
 	if token == nil {
 		return ctx, func() {}
 	}
@@ -124,7 +129,7 @@ func (s *Server) working(ctx context.Context, token protocol.ProgressToken, titl
 	}
 	s.running.stop[key] = stop
 	s.running.lock.Unlock()
-	s.report(token, protocol.WorkDoneProgressBegin{Title: cmp.Or(title, name), Cancellable: true})
+	s.report(token, protocol.WorkDoneProgressBegin{Title: title, Cancellable: true})
 	return ctx, func() {
 		stop()
 		s.running.lock.Lock()

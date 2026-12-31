@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,8 +21,8 @@ const (
 
 var errNoCommand = errors.New("no such command")
 
-// command is something that the client can have the server do. One that takes long has a title, under which the client is
-// shown that it is at work.
+// command is something that the client can have the server do. One that takes long has a title, and is shown to be
+// at work also where the client did not ask for that.
 type command struct {
 	run   func(context.Context, *call, []protocol.LSPAny) (any, error)
 	title string
@@ -49,7 +50,11 @@ func execute(ctx context.Context, c *call, params protocol.ExecuteCommandParams)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", errNoCommand, params.Command)
 	}
-	ctx, done := c.working(ctx, params.WorkDoneToken, command.title)
+	token := params.WorkDoneToken
+	if token == nil && command.title != "" {
+		token = c.token(ctx)
+	}
+	ctx, done := c.working(ctx, token, cmp.Or(command.title, params.Command))
 	defer done()
 	result, err := command.run(ctx, c, params.Arguments)
 	if err != nil || result == nil {
