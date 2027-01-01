@@ -82,7 +82,7 @@ with the reason.
 	}
 	of.project(cmd)
 	changed.flags(cmd)
-	cmd.Flags().UintVar(&depth, flagDepth, depth, "how many uses to follow one after the other, or 0 for any `number`")
+	depthFlag(cmd, &depth)
 	cmd.Flags().StringArrayVar(&paths, flagPath, nil, "list only uses in this `file` or directory, which may be given again")
 	formatFlag(cmd, &format, formats)
 	return cmd

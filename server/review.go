@@ -184,7 +184,7 @@ func selectTests(ctx context.Context, c *call, given []protocol.LSPAny) (any, er
 	if err != nil {
 		return nil, err
 	}
-	question := impact.Question{Change: differs, Before: before, After: v.now, Project: v.Root.Dir, Ignored: change.Below(v.Root.Dir, of.Ignored)}
+	question := impact.Question{Change: differs, Before: before, After: v.now, Project: v.Root.Dir, Ignored: change.Below(v.Root.Dir, of.Ignored), Depth: int(of.Depth)}
 	var found *impact.Selection
 	if of.Report == "" {
 		found, err = impact.WithoutReport(ctx, question)

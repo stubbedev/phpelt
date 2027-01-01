@@ -34,6 +34,13 @@ type changed struct {
 	of change.Revisions
 }
 
+// reviewedDepth is how many uses are followed for who wants to read what a change reaches.
+const reviewedDepth uint = 2
+
+func depthFlag(cmd *cobra.Command, depth *uint) {
+	cmd.Flags().UintVar(depth, flagDepth, *depth, "how many uses to follow one after the other, or 0 for any `number`")
+}
+
 const changedText = `The change is what git has as different between the files on disk and the last commit,
 or the commit where they went apart from --base. New files are part of it unless git
 ignores them. With --head it is that of another commit, which is not checked out. With

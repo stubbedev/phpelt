@@ -316,11 +316,13 @@ func TestCoverageImpactOfAReportFromAnotherMachine(t *testing.T) {
 func TestCoverageImpactWithoutAReport(t *testing.T) {
 	dir := repository(t, "plain")
 	apply(t, dir, edit{path: "src/Free.php", from: "return 0;", to: "return 1;"})
-	exit, out, told := run(dir, "", false, "coverage", "impact")
-	if exit != 1 || told != "" {
-		t.Errorf("exit %d: %s", exit, told)
+	for name, args := range map[string][]string{"impact-without-report": {"--depth", "0"}, "impact-without-report-nearby": nil} {
+		exit, out, told := run(dir, "", false, append([]string{"coverage", "impact"}, args...)...)
+		if exit != 1 || told != "" {
+			t.Fatalf("exit code %d: %s", exit, told)
+		}
+		golden(t, name, out)
 	}
-	golden(t, "impact-without-report", out)
 	if exit, out, _ := run(dir, "", false, "coverage", "impact", "--ignore", "src"); exit != 0 || strings.Contains(out, "every") {
 		t.Errorf("exit %d: %s", exit, out)
 	}

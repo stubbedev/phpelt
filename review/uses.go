@@ -356,7 +356,7 @@ func (p *project) unresolved(u *Uses, found session.Callers, names []Code) error
 		node ast.NodeID
 	}
 	seen := map[use]struct{}{}
-	for open := range found.Open() {
+	for open := range found.NearestOpen() {
 		key := use{open.Location, open.Node}
 		if _, twice := seen[key]; twice {
 			continue

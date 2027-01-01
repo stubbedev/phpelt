@@ -22,7 +22,7 @@ func (a *App) graphCmd() *cobra.Command {
 	var of chosen
 	var changed changed
 	var path, format, links string
-	depth := uint(2)
+	depth := reviewedDepth
 	formats := []string{formatMarkdown, formatJSON}
 	cmd := &cobra.Command{
 		Use:   "graph",
@@ -66,7 +66,7 @@ changed them, routes to what is gone, and what no test ran.
 	}
 	of.project(cmd)
 	changed.flags(cmd)
-	cmd.Flags().UintVar(&depth, flagDepth, depth, "how many uses to follow one after the other, or 0 for any `number`")
+	depthFlag(cmd, &depth)
 	cmd.Flags().StringVar(&path, flagReport, "", "the `report` of a run of the tests before the change, to tell what they ran of it")
 	cmd.Flags().StringVar(&links, flagLinks, "", "with --head, link members to this `URL`, in which {commit}, {path}, {first} and {last} are filled in")
 	formatFlag(cmd, &format, formats)

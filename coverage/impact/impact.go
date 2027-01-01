@@ -107,6 +107,8 @@ type Question struct {
 	Ignored func(path string) bool
 	// WholeFiles selects also what ran any part of a file that changed.
 	WholeFiles bool
+	// Depth is how many uses to follow one after the other from what changed where there is no report, or 0 for any number.
+	Depth int
 }
 
 // Select gives the tests that a change can reach by a report.
@@ -158,7 +160,7 @@ func WithoutReport(ctx context.Context, q Question) (*Selection, error) {
 	if len(q.Paths()) == 0 {
 		return result, nil
 	}
-	uses, err := review.OfChange(ctx, q.Before, q.After, q.Change, 0)
+	uses, err := review.OfChange(ctx, q.Before, q.After, q.Change, q.Depth)
 	if err != nil {
 		return nil, err
 	}

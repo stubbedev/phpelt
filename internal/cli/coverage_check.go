@@ -731,7 +731,7 @@ func (k *checker) listed(ctx context.Context, of *check.State) (answer *check.An
 		return nil, err
 	}
 	defer func() { failed = errors.Join(failed, sides.Close()) }()
-	found, err := impact.WithoutReport(ctx, impact.Question{Change: between, Before: sides.Before, After: k.opened, Project: k.dir, Ignored: k.reachesNone(of)})
+	found, err := impact.WithoutReport(ctx, impact.Question{Change: between, Before: sides.Before, After: k.opened, Project: k.dir, Ignored: k.reachesNone(of), Depth: int(reviewedDepth)})
 	if err != nil {
 		return nil, err
 	}

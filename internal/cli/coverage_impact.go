@@ -21,12 +21,19 @@ const (
 	formatCommands = "commands"
 )
 
+// selecting is how tests are selected for a change.
+type selecting struct {
+	report  string
+	ignored []string
+	whole   bool
+	depth   uint
+}
+
 func (a *App) coverageImpactCmd() *cobra.Command {
 	var of chosen
 	var changed changed
-	var path, format string
-	var ignored []string
-	var whole bool
+	var format string
+	by := selecting{depth: reviewedDepth}
 	formats := []string{formatText, formatJSON, formatFilter, formatCommands}
 	cmd := &cobra.Command{
 		Use:   "impact",
@@ -38,7 +45,7 @@ reach it. What is not known selects more tests, up to every one, with the reason
 ` + changedText + `
 
 The report has to be of the code before the change, file by file. Without one, list
-what changed with what uses it, and select every test.
+what changed with what uses it, up to --depth, and select every test.
 
 The exit code is 1 where every test has to run. The filter is what PHPUnit, Pest and
 paratest take as --filter, and nothing where no test has to run. The commands are those
@@ -54,7 +61,7 @@ A runner that cannot be told to run a test alone runs all of its file.`,
 				return err
 			}
 			return a.between(cmd.Context(), &of, &changed, func(s *sides) error {
-				selection, err := a.impact(cmd.Context(), s, path, ignored, whole)
+				selection, err := a.impact(cmd.Context(), s, by)
 				if err != nil {
 					return err
 				}
@@ -70,9 +77,10 @@ A runner that cannot be told to run a test alone runs all of its file.`,
 	}
 	of.project(cmd)
 	changed.flags(cmd)
-	cmd.Flags().StringVar(&path, flagReport, "", "the `report` of a run of every test before the change")
-	cmd.Flags().StringArrayVar(&ignored, "ignore", nil, "a `file` or directory that no test depends on, which may be given again")
-	cmd.Flags().BoolVar(&whole, "whole-files", false, "select also what ran any part of a file that changed, as coverage stitch needs")
+	cmd.Flags().StringVar(&by.report, flagReport, "", "the `report` of a run of every test before the change")
+	cmd.Flags().StringArrayVar(&by.ignored, "ignore", nil, "a `file` or directory that no test depends on, which may be given again")
+	cmd.Flags().BoolVar(&by.whole, "whole-files", false, "select also what ran any part of a file that changed, as coverage stitch needs")
+	depthFlag(cmd, &by.depth)
 	formatFlag(cmd, &format, formats)
 	return cmd
 }
@@ -143,16 +151,16 @@ func (a *App) tellPlan(plan *impact.Plan) {
 }
 
 // impact selects tests.
-func (a *App) impact(ctx context.Context, s *sides, path string, ignored []string, whole bool) (*impact.Selection, error) {
-	out, err := a.below(ignored)
+func (a *App) impact(ctx context.Context, s *sides, by selecting) (*impact.Selection, error) {
+	out, err := a.below(by.ignored)
 	if err != nil {
 		return nil, err
 	}
-	question := impact.Question{Change: s.Change, Before: s.Before, After: s.After, Project: s.dir, Ignored: out, WholeFiles: whole}
-	if path == "" {
+	question := impact.Question{Change: s.Change, Before: s.Before, After: s.After, Project: s.dir, Ignored: out, WholeFiles: by.whole, Depth: int(by.depth)}
+	if by.report == "" {
 		return impact.WithoutReport(ctx, question)
 	}
-	baseline, err := a.baseline(path, s)
+	baseline, err := a.baseline(by.report, s)
 	if err != nil {
 		return nil, err
 	}
