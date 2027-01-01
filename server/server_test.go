@@ -104,6 +104,13 @@ func TestWorkspaceReports(t *testing.T) {
 			t.Errorf("%#v", item)
 		}
 	}
+	e.write("src/bad.php", "<?php\necho 1;\n")
+	e.touched("src/bad.php")
+	for _, item := range request(e, protocol.WorkspaceDiagnosticRequest, protocol.WorkspaceDiagnosticParams{PreviousResultIds: before}).Items {
+		if r, again := item.(*protocol.WorkspaceFullDocumentDiagnosticReport); again && r.URI != e.uri("src/bad.php") {
+			t.Errorf("%#v", item)
+		}
+	}
 }
 
 func TestSettings(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -34,27 +35,53 @@ var ErrClosed = errors.New("the project is closed")
 type Project struct {
 	Dir  string
 	host composer.Host
+	// disk is the file system of the host, where that of host notes what the project was read from.
+	disk fs.FS
 	// keeper is nil where nothing is kept.
 	keeper *Keeper
 	hear   Listener
 	// origin is what the project was read from so far.
 	origin origin
 
-	lock    sync.Mutex
-	moved   chan struct{}
-	set     map[string]string
-	removed map[string]bool
-	reopen  bool
-	closed  bool
-	options Options
-	taken   uint64
-	applied uint64
-	opened  *Opened
-	failed  error
+	lock  sync.Mutex
+	moved chan struct{}
+	edits map[string]edit
+	// open are the files that are worked in, as they are where that is, and not as on disk.
+	open map[string]bool
+	// began and last are when the first and the last of the edits on disk were told that are not applied.
+	began, last time.Time
+	reopen      bool
+	closed      bool
+	options     Options
+	taken       uint64
+	applied     uint64
+	opened      *Opened
+	failed      error
 	// turns count for each file how often something else may have been found in it.
 	turns map[string]uint64
 	all   uint64
 }
+
+// edit is what a file is to be now: what was written, or what it is on disk, if it is there.
+type edit struct {
+	src  string
+	kind editKind
+}
+
+type editKind uint8
+
+const (
+	written editKind = iota
+	onDisk
+	gone
+)
+
+// Files change on disk together, as when another branch is checked out, but are told of one after the other. They are
+// taken in at once when nothing more was told for a while, and at the latest after a longer one.
+const (
+	quiet  = 75 * time.Millisecond
+	latest = time.Second
+)
 
 // Opened is a project that is analysed.
 type Opened struct {
@@ -103,7 +130,7 @@ type Listener interface {
 func newProject(host composer.Host, keeper *Keeper, dir string, options Options, hear Listener) *Project {
 	p := &Project{
 		Dir: dir, host: host, keeper: keeper, hear: hear, options: options, moved: make(chan struct{}), reopen: true, taken: 1,
-		set: map[string]string{}, removed: map[string]bool{}, turns: map[string]uint64{},
+		disk: host.FS, edits: map[string]edit{}, open: map[string]bool{}, turns: map[string]uint64{},
 		origin: origin{asked: map[string]hostfs.Accesses{}},
 	}
 	p.host.FS = p.origin.traced(host.FS)
@@ -124,17 +151,31 @@ func (p *Project) wake() {
 	p.moved = make(chan struct{})
 }
 
+// Set has a file be what is written where it is worked in, until Read or Remove.
 func (p *Project) Set(path, src string) {
-	p.change(func() {
-		delete(p.removed, path)
-		p.set[path] = src
-	})
+	p.change(func() { p.write(path, src) })
+}
+
+func (p *Project) write(path, src string) {
+	p.edits[path] = edit{src: src, kind: written}
+	p.open[path] = true
 }
 
 func (p *Project) Remove(path string) {
 	p.change(func() {
-		delete(p.set, path)
-		p.removed[path] = true
+		p.edits[path] = edit{kind: gone}
+		delete(p.open, path)
+	})
+}
+
+// Read has the project take a file as it is on disk. It is read with others that change soon after.
+func (p *Project) Read(path string) {
+	p.change(func() {
+		p.edits[path] = edit{kind: onDisk}
+		delete(p.open, path)
+		if p.last = time.Now(); p.began.IsZero() {
+			p.began = p.last
+		}
 	})
 }
 
@@ -142,7 +183,9 @@ func (p *Project) Remove(path string) {
 func (p *Project) Reopen(options Options, sources map[string]string) {
 	p.change(func() {
 		p.options, p.reopen = options, true
-		maps.Copy(p.set, sources)
+		for path, src := range sources {
+			p.write(path, src)
+		}
 	})
 }
 
@@ -192,11 +235,25 @@ func (p *Project) Turn(path string) uint64 {
 }
 
 type work struct {
-	set     map[string]string
-	remove  []string
+	edits map[string]edit
+	// open are the files that are worked in, sorted.
+	open    []string
 	reopen  bool
 	options Options
 	taken   uint64
+}
+
+// waits tells how long to wait for more changes: not at all if something else is to be done than to read files.
+func (p *Project) waits() time.Duration {
+	if p.reopen || p.began.IsZero() {
+		return 0
+	}
+	for _, e := range p.edits {
+		if e.kind == written {
+			return 0
+		}
+	}
+	return min(time.Until(p.last.Add(quiet)), time.Until(p.began.Add(latest)))
 }
 
 func (p *Project) next(ctx context.Context) (work, bool) {
@@ -206,15 +263,21 @@ func (p *Project) next(ctx context.Context) (work, bool) {
 			p.lock.Unlock()
 			return work{}, false
 		}
+		var ready <-chan time.Time
 		if p.applied < p.taken {
-			w := work{p.set, slices.Sorted(maps.Keys(p.removed)), p.reopen, p.options, p.taken}
-			p.set, p.removed, p.reopen = map[string]string{}, map[string]bool{}, false
-			p.lock.Unlock()
-			return w, true
+			waits := p.waits()
+			if waits <= 0 {
+				w := work{p.edits, slices.Sorted(maps.Keys(p.open)), p.reopen, p.options, p.taken}
+				p.edits, p.reopen, p.began = map[string]edit{}, false, time.Time{}
+				p.lock.Unlock()
+				return w, true
+			}
+			ready = time.After(waits)
 		}
 		moved := p.moved
 		p.lock.Unlock()
 		select {
+		case <-ready:
 		case <-moved:
 		case <-ctx.Done():
 			return work{}, false
@@ -256,7 +319,7 @@ func (p *Project) apply(w work) {
 	var changed []string
 	if opened != nil {
 		err := panics.Caught(func() (err error) {
-			changed, err = opened.update(w)
+			changed, err = opened.update(p.disk, w)
 			return err
 		})
 		if err != nil {
@@ -307,26 +370,49 @@ func (p *Project) read(options Options) (*Reading, error) {
 	return read, nil
 }
 
-func (o *Opened) update(w work) ([]string, error) {
-	sources := make([]plugins.Source, 0, len(w.set))
-	for _, path := range slices.Sorted(maps.Keys(w.set)) {
-		physical := o.Autoload.Physical(path)
-		if was, err := o.Source(physical); err != nil || was != w.set[path] {
-			sources = append(sources, plugins.Source{Path: physical, Src: w.set[path]})
+// update takes in the edits. What could not be read is left as it was, and told.
+func (o *Opened) update(disk fs.FS, w work) ([]string, error) {
+	var sources []plugins.Source
+	var remove []string
+	var unread error
+	for _, path := range slices.Sorted(maps.Keys(w.edits)) {
+		e, physical := w.edits[path], o.Autoload.Physical(path)
+		if e.kind == onDisk {
+			var src string
+			err := panics.Caught(func() (err error) {
+				src, err = hostfs.ReadString(disk, path)
+				return err
+			})
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				e.kind = gone
+			case err != nil:
+				unread = errors.Join(unread, err)
+				continue
+			default:
+				e.src = src
+			}
+		}
+		if e.kind == gone {
+			remove = append(remove, physical)
+		} else if was, err := o.Source(physical); err != nil || was != e.src {
+			sources = append(sources, plugins.Source{Path: physical, Src: e.src})
 		}
 	}
-	if len(sources)+len(w.remove) == 0 {
-		return nil, nil
+	open := make([]string, len(w.open))
+	for i, path := range w.open {
+		open[i] = o.Autoload.Physical(path)
 	}
-	for i, path := range w.remove {
-		w.remove[i] = o.Autoload.Physical(path)
+	o.Attend(open...)
+	if len(sources)+len(remove) == 0 {
+		return nil, unread
 	}
-	change, err := o.Update(sources, w.remove)
+	change, err := o.Update(sources, remove)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(unread, err)
 	}
 	o.note(change)
-	return change.Files, nil
+	return change.Files, unread
 }
 
 // Read reads the configuration of the project in a directory, and none of its code.

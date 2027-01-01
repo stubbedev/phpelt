@@ -60,7 +60,7 @@ func TestPanicsDoNotEndTheServer(t *testing.T) {
 	answers()
 
 	e.touched("src/Brittle.php")
-	logged(protocol.DidChangeWatchedFilesNotification.Method())
+	logged(e.dir)
 	answers()
 
 	if _, err := try(e, protocol.ExecuteCommandRequest, protocol.ExecuteCommandParams{Command: "phpelt.reopen"}); err != nil {

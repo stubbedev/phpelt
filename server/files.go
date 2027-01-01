@@ -250,7 +250,7 @@ func didRename(s *Server, p protocol.RenameFilesParams) error {
 func (s *Server) fileChanged(path string) {
 	if filepath.Ext(path) == phpExtension {
 		if _, err := s.document(s.uriOf(path)); err != nil {
-			s.readAgain(path)
+			s.work.Of(path).Read(path)
 		}
 	}
 }

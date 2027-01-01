@@ -172,25 +172,20 @@ func diagnoseWorkspace(ctx context.Context, c *call, params protocol.WorkspaceDi
 			return report, err
 		}
 		turns := map[string]string{}
-		changed := false
+		var again []string
 		for _, path := range v.Files() {
-			if v.isNotebook(path) {
+			if v.isNotebook(path) || !v.Ours(path) {
 				continue
 			}
-			turns[path] = v.resultID(path)
-			changed = changed || before[v.uri(path)] != turns[path]
-		}
-		if !changed {
-			for path, id := range turns {
+			id := v.resultID(path)
+			if before[v.uri(path)] == id {
 				report.Items = append(report.Items, &protocol.WorkspaceUnchangedDocumentDiagnosticReport{URI: v.uri(path), Version: v.version(path), ResultID: id})
+				continue
 			}
-			continue
+			turns[path], again = id, append(again, path)
 		}
 		open := map[string]*protocol.WorkspaceFullDocumentDiagnosticReport{}
-		err = v.Check(ctx, func(path, src string, issues []analyzer.Issue) {
-			if !v.Ours(path) || v.isNotebook(path) {
-				return
-			}
+		err = v.CheckFiles(ctx, again, func(path, src string, issues []analyzer.Issue) {
 			_, tree, err := v.Tree(path)
 			if err != nil {
 				return

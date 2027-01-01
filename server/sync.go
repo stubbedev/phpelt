@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/stubbedev/phpkit/composer"
-	"github.com/stubbedev/phpkit/hostfs"
 
 	"github.com/stubbedev/phpelt/document"
 	"github.com/stubbedev/phpelt/internal/panics"
@@ -99,24 +97,10 @@ func closed(s *Server, p protocol.DidCloseTextDocumentParams) error {
 	s.painted.drop(d.URI)
 	if d.Read() && !document.Virtual(d.Path) {
 		s.covers.forget(s.work.Of(d.Path), d.Path)
-		s.readAgain(d.Path)
+		s.work.Of(d.Path).Read(d.Path)
 		s.reports.clear(s, d.URI)
 	}
 	return nil
-}
-
-// readAgain has the project take a file as it is on disk.
-func (s *Server) readAgain(path string) {
-	p := s.work.Of(path)
-	src, err := hostfs.ReadString(s.host.FS, path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		p.Remove(path)
-	case err != nil:
-		s.log(protocol.MessageTypeWarning, err.Error())
-	default:
-		p.Set(path, src)
-	}
 }
 
 func changedOnDisk(s *Server, p protocol.DidChangeWatchedFilesParams) error {
@@ -141,7 +125,7 @@ func changedOnDisk(s *Server, p protocol.DidChangeWatchedFilesParams) error {
 			again[project] = true
 		case workspace.Code:
 			if !paths[path] {
-				s.readAgain(path)
+				project.Read(path)
 			}
 		}
 	}
