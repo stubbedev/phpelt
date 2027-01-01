@@ -2,8 +2,6 @@ package workspace
 
 import (
 	"context"
-	"maps"
-	"slices"
 	"sync"
 
 	"github.com/stubbedev/phpkit/session"
@@ -17,13 +15,12 @@ type graphed struct {
 	turn chan struct{}
 
 	lock sync.Mutex
-	// files and declares are of all that changed since the graph took something in, if anything did.
-	files             map[string]struct{}
-	declares, changed bool
+	// since is all that changed since the graph took something in, or nil where nothing did.
+	since *session.Change
 }
 
 func graphedBy(s *session.Session, graph *session.Graph) *graphed {
-	return &graphed{Session: s, graph: graph, turn: make(chan struct{}, 1), files: map[string]struct{}{}}
+	return &graphed{Session: s, graph: graph, turn: make(chan struct{}, 1)}
 }
 
 func (g *graphed) In(path string) []session.Code { return g.graph.In(path) }
@@ -35,20 +32,19 @@ func (g *graphed) To(ctx context.Context, limit session.Limit, of ...session.Cod
 func (g *graphed) note(c session.Change) {
 	g.lock.Lock()
 	defer g.lock.Unlock()
-	for _, path := range c.Files {
-		g.files[path] = struct{}{}
+	if g.since != nil {
+		c = g.since.And(c)
 	}
-	g.declares, g.changed = g.declares || c.Declares, true
+	g.since = &c
 }
 
 func (g *graphed) takeIn() {
 	g.lock.Lock()
-	since, changed := session.Change{Files: slices.Collect(maps.Keys(g.files)), Declares: g.declares}, g.changed
-	clear(g.files)
-	g.declares, g.changed = false, false
+	since := g.since
+	g.since = nil
 	g.lock.Unlock()
-	if changed {
-		g.graph.Update(since)
+	if since != nil {
+		g.graph.Update(*since)
 	}
 }
 

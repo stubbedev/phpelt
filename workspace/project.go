@@ -326,7 +326,7 @@ func (p *Project) apply(w work) {
 			p.hear.Failed(p, err)
 		}
 	}
-	asRead := read != nil && !opened.changed
+	asRead := read != nil && opened.since == nil
 	p.lock.Lock()
 	p.opened, p.failed, p.applied = opened, failed, w.taken
 	if w.reopen {
