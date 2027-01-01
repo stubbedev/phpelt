@@ -8,7 +8,8 @@ import (
 
 	"github.com/stubbedev/phpkit/changes"
 	"github.com/stubbedev/phpkit/session"
-	"github.com/stubbedev/phpkit/token"
+
+	"github.com/stubbedev/phpelt/workspace"
 )
 
 // Unresolved are places that may use a changed member, of which nothing but the name says that they
@@ -20,15 +21,15 @@ type Unresolved struct {
 
 // Follow asks for the functions that use what changed as well: what calls or reads a member, what
 // takes one from a class above it, and what a framework runs by a file that is no PHP. Only files
-// that are wanted are taken in.
-func (r *Request) Follow(ctx context.Context, s *session.Session, files []changes.File, version token.Version, limit session.Limit, wanted func(path string) bool) error {
-	templates := s.Templates()
-	changed, err := changes.Of(files, templates, version)
+// of the project itself are taken in.
+func (r *Request) Follow(ctx context.Context, project *workspace.Opened, files []changes.File, limit session.Limit) error {
+	s, templates := project.Session, project.Templates()
+	changed, err := changes.Of(files, templates, project.Version)
 	if err != nil {
 		return fmt.Errorf("comparing the versions of the files: %w", err)
 	}
 	add := func(code session.Code, of string, certainty session.Certainty) {
-		if code.Path != "" && wanted(code.Path) {
+		if code.Path != "" && project.Ours(code.Path) {
 			r.use(User{code, of, certainty}, templates.Of(code.Path) != nil)
 		}
 	}
@@ -63,7 +64,7 @@ func (r *Request) Follow(ctx context.Context, s *session.Session, files []change
 	if len(roots) == 0 {
 		return nil
 	}
-	callers, err := s.Graph().To(ctx, limit, roots...)
+	callers, err := project.Graph().To(ctx, limit, roots...)
 	if err != nil {
 		return err
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/coverage/touched"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
 const (
@@ -109,7 +110,13 @@ func (a *App) changedSince(baseline string, by *patch, in *chosen, gone, ignored
 	if err != nil {
 		return nil, err
 	}
-	project, err := touched.Unopened(layout)
+	project, err := touched.Unopened(layout, func() (*workspace.Opened, error) {
+		read, err := a.open(in)
+		if err != nil {
+			return nil, err
+		}
+		return read.Opened, nil
+	})
 	if err != nil {
 		return nil, err
 	}

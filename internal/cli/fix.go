@@ -117,15 +117,11 @@ func (a *App) fixes(ctx context.Context, c *chosen, in scope, rules, codes []str
 		return found, err
 	}
 	if keeper == nil {
-		l, err := workspace.Read(a.Host, dir, c.options)
+		project, err := a.open(c)
 		if err != nil {
 			return found, err
 		}
-		project, err := l.Open()
-		if err != nil {
-			return found, err
-		}
-		found.Changed, err = fixing{project, rules}.all(ctx, may)
+		found.Changed, err = fixing{project.Opened, rules}.all(ctx, may)
 		return found, err
 	}
 	project, err := keeper.Found(a.Host, dir, c.options)

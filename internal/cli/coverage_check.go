@@ -125,9 +125,6 @@ func (a *App) check(ctx context.Context, c *checking) (err error) {
 	if k.compared != nil {
 		failed = errors.Join(failed, a.keep(ctx, k.compared), k.compared.Close())
 	}
-	if k.alone != nil {
-		failed = errors.Join(failed, k.alone.Close())
-	}
 	return errors.Join(failed, k.store.Close())
 }
 
@@ -155,8 +152,6 @@ type checker struct {
 	last    *check.State
 	// compared are the last checked version of the project and this one, to which what is selected may refer.
 	compared *sides
-	// alone is the project where it was read without a change.
-	alone *workspace.Reading
 	// touched are the files that opening the project asked for, with whether that was for their text.
 	touched map[string]bool
 	means   run.Means
@@ -260,24 +255,11 @@ func (k *checker) open() (*workspace.Opened, error) {
 
 // read gives the project on disk, which is that after the change where one is looked at.
 func (k *checker) read() (*workspace.Reading, error) {
-	if k.compared != nil {
-		_, err := k.compared.After()
-		return k.compared.disk, err
+	if k.compared == nil {
+		return k.App.open(&k.chosen)
 	}
-	keeper, err := k.keeps()
-	if err != nil {
-		return nil, err
-	}
-	if keeper == nil {
-		k.alone, err = workspace.ReadAnew(k.Host, k.dir, k.options)
-	} else {
-		k.alone, err = keeper.Read(k.Host, k.dir, k.options)
-	}
-	if err != nil {
-		return nil, err
-	}
-	k.unfollowed(&k.alone.Layout)
-	return k.alone, nil
+	_, err := k.compared.After()
+	return k.compared.disk, err
 }
 
 // mark notes in a state what else the tests are set up by than what git tells of, before they run. Further are

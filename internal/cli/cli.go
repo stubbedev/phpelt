@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -62,6 +63,9 @@ type Machine struct {
 type App struct {
 	Machine
 	out, err ui.Style
+	// after is what to do once the command is done, the last first: what it shows may refer to projects that are then kept and
+	// closed.
+	after []func() error
 }
 
 // gcPercent is how much garbage there may be for what is used. Nearly all of what an analysis holds it holds to
@@ -105,7 +109,7 @@ func New(at Machine) *App { return &App{Machine: at, out: at.Out, err: at.Err} }
 func (a *App) Run(ctx context.Context, args []string) int {
 	root := a.root()
 	root.SetArgs(args)
-	err := root.ExecuteContext(ctx)
+	err := errors.Join(root.ExecuteContext(ctx), a.cleanUp())
 	if ended, is := errors.AsType[ended](err); is {
 		return int(ended)
 	}
@@ -121,6 +125,15 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		a.fail(err)
 		return exitFailure
 	}
+}
+
+func (a *App) cleanUp() error {
+	var failed []error
+	for _, do := range slices.Backward(a.after) {
+		failed = append(failed, do())
+	}
+	a.after = nil
+	return errors.Join(failed...)
 }
 
 func (a *App) fail(err error) {

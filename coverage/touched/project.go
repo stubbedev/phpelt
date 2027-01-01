@@ -40,14 +40,14 @@ func Opened(project *workspace.Opened) Project {
 	}}
 }
 
-// Unopened gives a project of which only the configuration is read.
-func Unopened(layout workspace.Layout) (Project, error) {
+// Unopened gives a project of which only the configuration is read, and the code by open once that is needed.
+func Unopened(layout workspace.Layout, open func() (*workspace.Opened, error)) (Project, error) {
 	templates, err := layout.Languages()
 	if err != nil {
 		return Project{}, err
 	}
 	return Project{Templates: templates, Version: layout.Version, Disk: OnDisk(layout.Root.Host.FS), Tests: func() (Tests, error) {
-		project, err := layout.Open()
+		project, err := open()
 		if err != nil {
 			return nil, err
 		}

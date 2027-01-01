@@ -172,7 +172,6 @@ func TestUsesOfAKeptProject(t *testing.T) {
 			t.Parallel()
 			dir, cache := repository(t, c.project), t.TempDir()
 			args := append([]string{"uses"}, c.args...)
-			const settled = 60 * time.Millisecond
 			ask := func(stays bool) (out string) {
 				t.Helper()
 				time.Sleep(settled)
@@ -206,7 +205,6 @@ func TestUsesOfAKeptProject(t *testing.T) {
 
 // TestAChangeOfAKeptProject compares what is told of a change by what is kept with what is told by reading both sides of it.
 func TestAChangeOfAKeptProject(t *testing.T) {
-	const settled = 60 * time.Millisecond
 	dir, cache := repository(t, "plain"), t.TempDir()
 	base := strings.TrimSpace(git(t, dir, "rev-parse", "HEAD"))
 	compare := func(what string, commands ...[]string) {

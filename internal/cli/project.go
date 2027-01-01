@@ -94,13 +94,25 @@ func (a *App) read(c *chosen) (workspace.Layout, error) {
 	return workspace.Read(a.Host, dir, c.options)
 }
 
-// open reads the project that the flags are about, with its code.
-func (a *App) open(c *chosen) (*workspace.Opened, error) {
-	l, err := a.layout(c)
+// open reads the project that the flags are about, with its code. It goes on from what is kept, and is good until the
+// command is done, as what it gives may refer to that.
+func (a *App) open(c *chosen) (*workspace.Reading, error) {
+	keeper, dir, err := a.keeper(c)
 	if err != nil {
 		return nil, err
 	}
-	return l.Open()
+	var read *workspace.Reading
+	if keeper == nil {
+		read, err = workspace.ReadAnew(a.Host, dir, c.options)
+	} else {
+		read, err = keeper.Read(a.Host, dir, c.options)
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.after = append(a.after, read.Close)
+	a.unfollowed(&read.Layout)
+	return read, nil
 }
 
 // known gives the project that the flags are about to who asks what uses what in it. What of it was
@@ -155,16 +167,7 @@ func (a *App) keeping(ctx context.Context, err error) error {
 	return ctx.Err()
 }
 
-// layout reads the configuration of a project, and tells what of it is not followed.
-func (a *App) layout(c *chosen) (workspace.Layout, error) {
-	l, err := a.read(c)
-	if err != nil {
-		return workspace.Layout{}, err
-	}
-	a.unfollowed(&l)
-	return l, nil
-}
-
+// unfollowed tells what of the configuration of a project is not followed.
 func (a *App) unfollowed(l *workspace.Layout) {
 	for _, part := range l.Unfollowed() {
 		a.warn(part)

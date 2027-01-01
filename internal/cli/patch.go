@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/stubbedev/phpkit/hostfs"
+	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/coverage/touched"
@@ -119,24 +120,30 @@ func (a *App) entries(given []string) (all []string, err error) {
 }
 
 // measured opens the project that a report is of, for the PHP that it ran on.
-func (a *App) measured(in *chosen, of report.Header) (*workspace.Opened, error) {
-	layout, err := a.measuredLayout(in, of)
-	if err != nil {
+func (a *App) measured(in *chosen, of report.Header) (*workspace.Reading, error) {
+	if _, err := a.measuredLayout(in, of); err != nil {
 		return nil, err
 	}
-	return layout.Open()
+	return a.open(in)
 }
 
-// measuredLayout is measured for a command that may not need the code.
+// measuredLayout is measured for a command that may not need the code. It has the flags say what the report does. They do
+// not name the PHP where that is the one of the project, so that the project is the same as that of other commands.
 func (a *App) measuredLayout(in *chosen, of report.Header) (workspace.Layout, error) {
 	root, relative := of.Base.Root()
 	if root = report.Bytes(root); in.dir == "" && relative && hostfs.IsDir(a.Host.FS, root) {
 		in.dir = root
 	}
-	if in.options.PHPVersion == "" {
-		in.options.PHPVersion = of.Generator.PHP
+	layout, err := a.read(in)
+	if err != nil || in.options.PHPVersion != "" {
+		return layout, err
 	}
-	return a.layout(in)
+	version, err := token.ParseVersion(of.Generator.PHP)
+	if err != nil || version == layout.Version {
+		return layout, err
+	}
+	in.options.PHPVersion = of.Generator.PHP
+	return a.read(in)
 }
 
 // ran gives the directory that the tests of a report ran in, which the paths that it was told to measure are relative to.

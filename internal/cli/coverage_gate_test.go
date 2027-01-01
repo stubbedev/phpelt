@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 var digestOf = regexp.MustCompile(`"([^"]+)":\{"sha256":""`)
@@ -119,8 +120,16 @@ func TestCoverageGate(t *testing.T) {
 		{name: "a broken diff", args: "--diff -", stdin: "@@ -1 +1 @@\n-a\n+b\n", exit: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := gated(t, tc.edits, tc.added)
-			exit, out, told := run(dir, tc.stdin, false, append([]string{"coverage", "gate", "--report", "report.json"}, strings.Fields(tc.args)...)...)
+			t.Parallel()
+			dir, cache := gated(t, tc.edits, tc.added), t.TempDir()
+			args := append([]string{"coverage", "gate", "--report", "report.json"}, strings.Fields(tc.args)...)
+			exit, out, told := run(dir, tc.stdin, false, args...)
+			time.Sleep(settled)
+			for _, asked := range []string{"first", "second"} {
+				if again, kept, said := cached(cache, dir, tc.stdin, false, args...); again != exit || kept != out || said != told {
+					t.Errorf("from what is kept for the %s time: exit %d and\n%s%s\nand not %d and\n%s%s", asked, again, kept, said, exit, out, told)
+				}
+			}
 			if exit != tc.exit {
 				t.Errorf("exit %d, want %d", exit, tc.exit)
 			}

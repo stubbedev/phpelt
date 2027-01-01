@@ -84,7 +84,7 @@ func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *
 		if err != nil {
 			return err
 		}
-		all, err := a.findings(ctx, project, wanted(project, in))
+		all, err := a.findings(ctx, project.Opened, wanted(project.Opened, in))
 		if err != nil {
 			return err
 		}

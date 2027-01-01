@@ -224,10 +224,10 @@ func (k *keeping) again(host composer.Host) (*Reading, error) {
 	return k.goOn(host, was, since, known)
 }
 
-// KeepUses keeps the project with what uses what in it, unless it is kept or changed since it was read. It ends the use of
-// the project.
+// KeepUses keeps the project with what uses what in it, unless it is kept, changed since it was read, or is one that nobody
+// keeps. It ends the use of the project.
 func (r *Reading) KeepUses(ctx context.Context) error {
-	if r.same {
+	if r.same || r.keeping == nil {
 		return nil
 	}
 	if err := r.graph.ReadAll(ctx); err != nil {
