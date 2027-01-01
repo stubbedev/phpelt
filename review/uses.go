@@ -175,7 +175,7 @@ func OfChange(ctx context.Context, before, after func() (*workspace.Opened, erro
 	if err != nil {
 		return nil, err
 	}
-	asked, unknown, err := Changed(ctx, now, of)
+	asked, unknown, err := changed(ctx, now, of)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +183,7 @@ func OfChange(ctx context.Context, before, after func() (*workspace.Opened, erro
 	if err != nil {
 		return nil, err
 	}
-	found.Unknown = append(found.Unknown, unknown...)
+	found.Unknown = unknown
 	gone := slices.DeleteFunc(slices.Clone(asked), func(a Asked) bool { return a.How != Removed })
 	if len(gone) == 0 {
 		return found, nil
@@ -200,9 +200,9 @@ func OfChange(ctx context.Context, before, after func() (*workspace.Opened, erro
 	return found, nil
 }
 
-// Changed gives the members that a change is of, as they are after it or were where they are gone,
+// changed gives the members that a change is of, as they are after it or were where they are gone,
 // and the files of which nothing tells what the change does.
-func Changed(ctx context.Context, after *workspace.Opened, of *change.Change) ([]Asked, []Unknown, error) {
+func changed(ctx context.Context, after *workspace.Opened, of *change.Change) ([]Asked, []Unknown, error) {
 	p := looked(after.Known())
 	found, err := changes.Of(of.Files, after.Templates(), after.Version)
 	if err != nil {
@@ -224,17 +224,12 @@ func Changed(ctx context.Context, after *workspace.Opened, of *change.Change) ([
 	for _, e := range effects {
 		asked[e.Of].Takes = append(asked[e.Of].Takes, Taker{p.code(e.Code), e.Taking.String()})
 	}
-	var unknown []Unknown
-	for _, f := range of.Unread {
-		unknown = append(unknown, Unknown{p.shown(f.Path), f.Why})
-	}
 	configured, err := changes.Configured(after.Session, of.Files, after.Templates())
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, c := range configured {
 		if !c.Known {
-			unknown = append(unknown, Unknown{p.shown(c.Path), "it is no PHP, and nothing here reads it"})
 			continue
 		}
 		for _, call := range slices.Concat(c.Added, c.Removed) {
@@ -248,7 +243,21 @@ func Changed(ctx context.Context, after *workspace.Opened, of *change.Change) ([
 			asked = append(asked, Asked{Code: p.code(call.Runs), Lines: at, is: call.Runs})
 		}
 	}
-	return asked, unknown, nil
+	return asked, unknownOf(p, of, configured), nil
+}
+
+// unknownOf gives the files of which nothing tells what a change does, by what was read of the configuration in it.
+func unknownOf(p *project, of *change.Change, configured []changes.Configuration) []Unknown {
+	unknown := []Unknown{}
+	for _, f := range of.Unread {
+		unknown = append(unknown, Unknown{p.shown(f.Path), f.Why})
+	}
+	for _, c := range configured {
+		if !c.Known {
+			unknown = append(unknown, Unknown{p.shown(c.Path), "it is no PHP, and nothing here reads it"})
+		}
+	}
+	return unknown
 }
 
 // lined gives the lines of a member in the version that has it.

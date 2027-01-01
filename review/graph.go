@@ -147,12 +147,13 @@ func draw(ctx context.Context, before, after *workspace.Opened, of *change.Chang
 	if err != nil {
 		return nil, err
 	}
-	_, unknown, err := Changed(ctx, after, of)
+	configured, err := changes.Configured(after.Session, of.Files, after.Templates())
 	if err != nil {
 		return nil, err
 	}
 	was, is := before.Graph(), after.Graph()
-	d := drawing{Graph: &Graph{Risks: Risks{Open: []Open{}}, Base: of.Base, Head: of.Head, Depth: depth, Nodes: []Node{}, Edges: []Edge{}, Unknown: append([]Unknown{}, unknown...)}, before: looked(before.Known()), after: looked(after.Known()), at: map[Code]int{}, edges: map[edgeKey]int{}, changed: map[session.Code]How{}, renamed: map[session.Code]session.Code{}}
+	now := looked(after.Known())
+	d := drawing{Graph: &Graph{Risks: Risks{Open: []Open{}}, Base: of.Base, Head: of.Head, Depth: depth, Nodes: []Node{}, Edges: []Edge{}, Unknown: unknownOf(now, of, configured)}, before: looked(before.Known()), after: now, at: map[Code]int{}, edges: map[edgeKey]int{}, changed: map[session.Code]How{}, renamed: map[session.Code]session.Code{}}
 	var level []int
 	for _, c := range found {
 		if !c.Added() && !c.Removed() {
