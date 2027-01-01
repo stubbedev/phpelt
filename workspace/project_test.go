@@ -55,6 +55,8 @@ func TestFilesThatChangeTogetherAreTakenInAtOnce(t *testing.T) {
 			t.Error(name, src, err)
 		}
 	}
+	w.Change(nil, []string{dir})
+	w.Wait()
 	if heard.changes != 1 {
 		t.Error(heard.changes, "updates")
 	}
