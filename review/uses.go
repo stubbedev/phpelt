@@ -212,10 +212,12 @@ func changed(ctx context.Context, after *workspace.Opened, of *change.Change) ([
 	if err != nil {
 		return nil, nil, err
 	}
-	asked := make([]Asked, len(found))
+	asked, was := make([]Asked, len(found)), formerOf(of)
+	known := make(map[session.Code]struct{}, len(found))
 	for i, c := range found {
 		now := c.Now()
-		at, err := lined(p, of, now, c.Removed())
+		known[now.Code] = struct{}{}
+		at, err := was.lined(p, now, c.Removed())
 		if err != nil {
 			return nil, nil, err
 		}
@@ -233,9 +235,10 @@ func changed(ctx context.Context, after *workspace.Opened, of *change.Change) ([
 			continue
 		}
 		for _, call := range slices.Concat(c.Added, c.Removed) {
-			if i := slices.IndexFunc(asked, func(a Asked) bool { return a.is == call.Runs }); i >= 0 {
+			if _, twice := known[call.Runs]; twice {
 				continue
 			}
+			known[call.Runs] = struct{}{}
 			at, err := p.whole(call.Runs)
 			if err != nil {
 				return nil, nil, err
@@ -260,20 +263,39 @@ func unknownOf(p *project, of *change.Change, configured []changes.Configuration
 	return unknown
 }
 
+// former has the lines of the files as they were before a change, each found once.
+type former struct {
+	files map[string]string
+	lines map[string]ast.Lines
+}
+
+func formerOf(of *change.Change) former {
+	f := former{make(map[string]string, len(of.Files)), map[string]ast.Lines{}}
+	for _, file := range of.Files {
+		if file.Before != nil {
+			f.files[file.Before.Path] = file.Before.Src
+		}
+	}
+	return f
+}
+
 // lined gives the lines of a member in the version that has it.
-func lined(p *project, of *change.Change, m changes.Member, gone bool) (Lines, error) {
+func (f former) lined(p *project, m changes.Member, gone bool) (Lines, error) {
 	if !gone {
 		return p.span(m.Path, m.Span)
 	}
-	for _, f := range of.Files {
-		if f.Before != nil && f.Before.Path == m.Path {
-			lines := ast.NewLines(f.Before.Src)
-			first, _ := lines.Position(m.Span.Start)
-			last, _ := lines.Position(m.Span.End)
-			return Lines{p.shown(m.Path), first + 1, last + 1}, nil
+	lines, known := f.lines[m.Path]
+	if !known {
+		src, changed := f.files[m.Path]
+		if !changed {
+			return Lines{}, fmt.Errorf("%s is of no file that changed", m.Path)
 		}
+		lines = ast.NewLines(src)
+		f.lines[m.Path] = lines
 	}
-	return Lines{}, fmt.Errorf("%s is of no file that changed", m.Path)
+	first, _ := lines.Position(m.Span.Start)
+	last, _ := lines.Position(m.Span.End)
+	return Lines{p.shown(m.Path), first + 1, last + 1}, nil
 }
 
 // Named makes code that is there what the uses are of.

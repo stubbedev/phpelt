@@ -409,11 +409,15 @@ func (d *drawing) broken(ctx context.Context, before, after *session.Graph) erro
 	}); err != nil {
 		return err
 	}
+	lacked := make(map[Outer]struct{}, len(was))
+	for _, o := range was {
+		o.Line = 0
+		lacked[o] = struct{}{}
+	}
 	d.Risks.Broken = slices.DeleteFunc(append([]Outer{}, is...), func(o Outer) bool {
-		return slices.ContainsFunc(was, func(other Outer) bool {
-			other.Line = o.Line
-			return other == o
-		})
+		o.Line = 0
+		_, before := lacked[o]
+		return before
 	})
 	return nil
 }

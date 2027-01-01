@@ -185,8 +185,10 @@ type changed struct {
 // version is the project on one side of the change, with its tests.
 type version struct {
 	*workspace.Opened
-	suite *suite
-	graph *session.Graph
+	// analysed are the files of the project, sorted.
+	analysed []string
+	suite    *suite
+	graph    *session.Graph
 }
 
 func versionOf(open func() (*workspace.Opened, error)) (version, error) {
@@ -195,7 +197,7 @@ func versionOf(open func() (*workspace.Opened, error)) (version, error) {
 		return version{}, err
 	}
 	suite, err := suiteOf(at.Tests)
-	return version{at, suite, at.Graph()}, err
+	return version{at, at.Files(), suite, at.Graph()}, err
 }
 
 const unseen = -1
@@ -310,7 +312,7 @@ func (s *selector) selected() (n int) {
 // decide selects the tests that a file reaches, and gives the reason where it may be any.
 func (s *selector) decide(ctx context.Context, path string, c *changed, f *File) (why string, err error) {
 	known := s.base.files[path]
-	if c.unread == "" && c.after.source == nil && s.analysed(path, c) {
+	if c.unread == "" && c.after.source == nil && s.isAnalysed(path, c) {
 		former, err := s.former()
 		if err != nil {
 			return "", err
@@ -323,7 +325,7 @@ func (s *selector) decide(ctx context.Context, path string, c *changed, f *File)
 	switch {
 	case c.unread != "":
 		return "what changed in it is not known, as " + c.unread, nil
-	case !s.analysed(path, c):
+	case !s.isAnalysed(path, c):
 		return "it is no code of the project, and what depends on it is not known", nil
 	case len(c.all) == 0:
 		return "", nil
@@ -348,10 +350,11 @@ func (s *selector) decide(ctx context.Context, path string, c *changed, f *File)
 	return s.leading(ctx, path, c, f)
 }
 
-// analysed tells whether the project was asked about a file, on a side that has it.
-func (s *selector) analysed(path string, c *changed) bool {
+// isAnalysed tells whether the project was asked about a file, on a side that has it.
+func (s *selector) isAnalysed(path string, c *changed) bool {
 	if c.after.source != nil {
-		return slices.Contains(s.version.Files(), path)
+		_, analysed := slices.BinarySearch(s.analysed, path)
+		return analysed
 	}
 	return filepath.Ext(path) == phpExtension && s.Ours(path)
 }

@@ -28,9 +28,10 @@ func (r *Request) Follow(ctx context.Context, project *workspace.Opened, files [
 	if err != nil {
 		return fmt.Errorf("comparing the versions of the files: %w", err)
 	}
+	asking := r.asking()
 	add := func(code session.Code, of string, certainty session.Certainty) {
 		if code.Path != "" && project.Ours(code.Path) {
-			r.use(User{code, of, certainty}, templates.Of(code.Path) != nil)
+			asking.use(User{code, of, certainty}, templates.Of(code.Path) != nil)
 		}
 	}
 	configured, err := changes.Configured(s, files, templates)
@@ -43,9 +44,11 @@ func (r *Request) Follow(ctx context.Context, project *workspace.Opened, files [
 		}
 	}
 	var roots []session.Code
+	known := map[session.Code]struct{}{{}: {}}
 	for _, c := range changed {
 		for _, code := range [...]session.Code{c.Before.Code, c.After.Code} {
-			if code != (session.Code{}) && !slices.Contains(roots, code) {
+			if _, twice := known[code]; !twice {
+				known[code] = struct{}{}
 				roots = append(roots, code)
 			}
 		}
@@ -79,8 +82,8 @@ func (r *Request) Follow(ctx context.Context, project *workspace.Opened, files [
 			add(callers.Steps[a.From].Code, of, a.Certainty)
 		}
 	}
-	for open := range callers.Open() {
-		unresolved[nameOf(callers.Steps[open.To].Code)]++
+	for step, places := range callers.NumOpen() {
+		unresolved[nameOf(callers.Steps[step].Code)] += places
 	}
 	for _, step := range callers.Steps {
 		of := nameOf(step.Code)
@@ -92,15 +95,35 @@ func (r *Request) Follow(ctx context.Context, project *workspace.Opened, files [
 	return nil
 }
 
-// use asks for the code of a user, in the file that is there already or in another.
-func (r *Request) use(user User, template bool) {
-	i := slices.IndexFunc(r.Files, func(w Wanted) bool { return w.Path == user.Path })
-	if i < 0 {
-		i = len(r.Files)
-		r.Files = append(r.Files, Wanted{Path: user.Path, Was: user.Path, Template: template})
+// asking adds users to a request, each once.
+type asking struct {
+	*Request
+	at    map[string]int
+	known map[User]struct{}
+}
+
+func (r *Request) asking() asking {
+	a := asking{r, make(map[string]int, len(r.Files)), map[User]struct{}{}}
+	for i, file := range r.Files {
+		a.at[file.Path] = i
+		for _, user := range file.Users {
+			a.known[user] = struct{}{}
+		}
 	}
-	if !slices.Contains(r.Files[i].Users, user) {
-		r.Files[i].Users = append(r.Files[i].Users, user)
+	return a
+}
+
+// use asks for the code of a user, in the file that is there already or in another.
+func (a asking) use(user User, template bool) {
+	i, there := a.at[user.Path]
+	if !there {
+		i = len(a.Files)
+		a.at[user.Path] = i
+		a.Files = append(a.Files, Wanted{Path: user.Path, Was: user.Path, Template: template})
+	}
+	if _, twice := a.known[user]; !twice {
+		a.known[user] = struct{}{}
+		a.Files[i].Users = append(a.Files[i].Users, user)
 	}
 }
 

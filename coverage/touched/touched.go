@@ -3,6 +3,7 @@
 package touched
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -150,6 +151,7 @@ func (f *File) hunk(h changes.Hunk) {
 // directory. A path without lines is the whole file.
 func Entries(entries []string, base string) (Set, error) {
 	var set Set
+	places := map[string]int{}
 	for _, entry := range entries {
 		path, lines, given := strings.CutLast(entry, ":")
 		if !given {
@@ -172,23 +174,26 @@ func Entries(entries []string, base string) (Set, error) {
 				one.Lines = append(one.Lines, at)
 			}
 		}
-		set.merge(one)
+		if i, there := places[one.Path]; there {
+			set.Files[i].merge(one)
+			continue
+		}
+		places[one.Path] = len(set.Files)
+		set.Files = append(set.Files, one)
+	}
+	for _, file := range set.Files {
+		slices.SortFunc(file.Lines, func(x, y Lines) int { return cmp.Compare(x.First, y.First) })
 	}
 	return set, nil
 }
 
-// merge adds a file, or its lines where it is there already.
-func (s *Set) merge(one File) {
-	i := slices.IndexFunc(s.Files, func(f File) bool { return f.Path == one.Path })
-	if i < 0 {
-		s.Files = append(s.Files, one)
-		i = len(s.Files) - 1
-	} else if f := &s.Files[i]; f.Extent == Whole || one.Extent == Whole {
+// merge adds the lines that another entry names of the file.
+func (f *File) merge(other File) {
+	if f.Extent == Whole || other.Extent == Whole {
 		f.Extent, f.Lines = Whole, nil
-	} else {
-		f.Lines = append(f.Lines, one.Lines...)
+		return
 	}
-	slices.SortFunc(s.Files[i].Lines, func(x, y Lines) int { return int(int64(x.First) - int64(y.First)) })
+	f.Lines = append(f.Lines, other.Lines...)
 }
 
 func parseLines(text string) (Lines, error) {
