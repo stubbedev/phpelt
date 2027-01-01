@@ -38,7 +38,11 @@ func (a *App) lspCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			on := server.Machine{Host: a.Host}
+			keeper, err := a.keeps()
+			if err != nil {
+				return err
+			}
+			on := server.Machine{Host: a.Host, Keeper: keeper}
 			if a.Cache != "" {
 				on.Cache = filepath.Join(a.Cache, name, "sources")
 			}

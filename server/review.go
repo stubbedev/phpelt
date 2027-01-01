@@ -59,19 +59,13 @@ func (v *view) changed(ctx context.Context, of reviewed) (*change.Change, func()
 	if err != nil {
 		return nil, nil, err
 	}
-	return differs, v.before(differs), nil
+	return differs, v.before(ctx, differs), nil
 }
 
 // before opens the project as it was before a change, once.
-func (v *view) before(differs *change.Change) func() (*workspace.Opened, error) {
+func (v *view) before(ctx context.Context, differs *change.Change) func() (*workspace.Opened, error) {
 	return sync.OnceValues(func() (*workspace.Opened, error) {
-		host := v.host
-		host.FS = differs.Before()
-		l, err := workspace.Read(host, v.Root.Dir, v.Options)
-		if err != nil {
-			return nil, err
-		}
-		return l.Open()
+		return v.openWith(ctx, differs.Before())
 	})
 }
 

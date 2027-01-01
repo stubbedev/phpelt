@@ -34,7 +34,9 @@ var ErrClosed = errors.New("the project is closed")
 type Project struct {
 	Dir  string
 	host composer.Host
-	hear Listener
+	// keeper is nil where nothing is kept.
+	keeper *Keeper
+	hear   Listener
 	// origin is what the project was read from so far.
 	origin origin
 
@@ -98,11 +100,11 @@ type Listener interface {
 	Failed(p *Project, err error)
 }
 
-func newProject(host composer.Host, dir string, options Options, hear Listener) *Project {
+func newProject(host composer.Host, keeper *Keeper, dir string, options Options, hear Listener) *Project {
 	p := &Project{
-		Dir: dir, host: host, hear: hear, options: options, moved: make(chan struct{}), reopen: true, taken: 1,
+		Dir: dir, host: host, keeper: keeper, hear: hear, options: options, moved: make(chan struct{}), reopen: true, taken: 1,
 		set: map[string]string{}, removed: map[string]bool{}, turns: map[string]uint64{},
-		origin: origin{asked: map[string]access{}},
+		origin: origin{asked: map[string]hostfs.Accesses{}},
 	}
 	p.host.FS = p.origin.traced(host.FS)
 	return p
@@ -235,19 +237,20 @@ func (p *Project) apply(w work) {
 	p.lock.Lock()
 	opened, failed := p.opened, p.failed
 	p.lock.Unlock()
+	var read *Reading
 	if w.reopen {
 		p.hear.Opening(p)
 		began := time.Now()
-		var next *Opened
 		err := panics.Caught(func() (err error) {
-			next, err = open(p.host, p.Dir, w.options)
+			read, err = p.read(w.options)
 			return err
 		})
-		p.hear.Opened(p, next, time.Since(began), err)
 		if err == nil {
-			opened, failed = next, nil
+			opened, failed = read.Opened, nil
+			p.hear.Opened(p, opened, time.Since(began), nil)
 		} else {
 			failed = err
+			p.hear.Opened(p, nil, time.Since(began), err)
 		}
 	}
 	var changed []string
@@ -260,6 +263,7 @@ func (p *Project) apply(w work) {
 			p.hear.Failed(p, err)
 		}
 	}
+	asRead := read != nil && !opened.changed
 	p.lock.Lock()
 	p.opened, p.failed, p.applied = opened, failed, w.taken
 	if w.reopen {
@@ -274,18 +278,45 @@ func (p *Project) apply(w work) {
 		changed = opened.Files()
 	}
 	p.hear.Changed(p, changed, w.reopen && opened != nil)
+	if read == nil {
+		return
+	}
+	if err := panics.Caught(func() (err error) {
+		if asRead {
+			err = read.KeepOpened()
+		}
+		return errors.Join(err, read.End())
+	}); err != nil {
+		p.hear.Failed(p, err)
+	}
+}
+
+func (p *Project) read(options Options) (*Reading, error) {
+	if p.keeper == nil {
+		return ReadAnew(p.host, p.Dir, options)
+	}
+	read, err := p.keeper.Lasting(p.host, p.Dir, options)
+	if err != nil {
+		return nil, err
+	}
+	if _, goesOn := read.Changed(); goesOn {
+		for path, how := range read.Asked() {
+			p.origin.add(path, how)
+		}
+	}
+	return read, nil
 }
 
 func (o *Opened) update(w work) ([]string, error) {
-	if len(w.set)+len(w.remove) == 0 {
-		return nil, nil
-	}
 	sources := make([]plugins.Source, 0, len(w.set))
 	for _, path := range slices.Sorted(maps.Keys(w.set)) {
 		physical := o.Autoload.Physical(path)
 		if was, err := o.Source(physical); err != nil || was != w.set[path] {
 			sources = append(sources, plugins.Source{Path: physical, Src: w.set[path]})
 		}
+	}
+	if len(sources)+len(w.remove) == 0 {
+		return nil, nil
 	}
 	for i, path := range w.remove {
 		w.remove[i] = o.Autoload.Physical(path)
@@ -296,14 +327,6 @@ func (o *Opened) update(w work) ([]string, error) {
 	}
 	o.note(change)
 	return change.Files, nil
-}
-
-func open(host composer.Host, dir string, options Options) (*Opened, error) {
-	l, err := Read(host, dir, options)
-	if err != nil {
-		return nil, err
-	}
-	return l.Open()
 }
 
 // Read reads the configuration of the project in a directory, and none of its code.

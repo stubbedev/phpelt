@@ -23,7 +23,7 @@ func initialize(s *Server, p protocol.InitializeParams) (protocol.InitializeResu
 	if p.Trace != "" {
 		s.trace = p.Trace
 	}
-	s.work = workspace.New(s.ctx, s.host, set.Options, s)
+	s.work = workspace.New(s.ctx, s.host, s.keeper, set.Options, s)
 	folders := s.foldersOf(p)
 	if s.mirror.is() {
 		if s.mirror, err = s.mirror.of(folders, set.Options); err != nil {

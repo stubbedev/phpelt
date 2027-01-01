@@ -17,7 +17,9 @@ import (
 type Workspace struct {
 	ctx  context.Context
 	host composer.Host
-	hear Listener
+	// keeper is nil where nothing is kept.
+	keeper *Keeper
+	hear   Listener
 
 	lock     sync.Mutex
 	folders  []string
@@ -28,9 +30,10 @@ type Workspace struct {
 	running sync.WaitGroup
 }
 
-// New gives a workspace whose projects are read until the context is done.
-func New(ctx context.Context, host composer.Host, options Options, hear Listener) *Workspace {
-	return &Workspace{ctx: ctx, host: host, hear: hear, options: options, projects: map[string]*Project{}, roots: map[string]string{}}
+// New gives a workspace whose projects are read until the context is done, and go on from what the keeper has of them, if
+// there is one.
+func New(ctx context.Context, host composer.Host, keeper *Keeper, options Options, hear Listener) *Workspace {
+	return &Workspace{ctx: ctx, host: host, keeper: keeper, hear: hear, options: options, projects: map[string]*Project{}, roots: map[string]string{}}
 }
 
 // Wait waits for the projects to have ended after the context is done.
@@ -66,12 +69,11 @@ func (w *Workspace) open(dir string) *Project {
 	if p, ok := w.projects[dir]; ok {
 		return p
 	}
-	host := w.host
-	at := dir
+	host, keeper, at := w.host, w.keeper, dir
 	if dir == "" {
-		host.FS, at = embed.FS{}, string(filepath.Separator)
+		host.FS, keeper, at = embed.FS{}, nil, string(filepath.Separator)
 	}
-	p := newProject(host, at, w.options, w.hear)
+	p := newProject(host, keeper, at, w.options, w.hear)
 	w.projects[dir] = p
 	w.running.Go(func() { p.run(w.ctx) })
 	return p

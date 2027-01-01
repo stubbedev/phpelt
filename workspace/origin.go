@@ -21,24 +21,21 @@ const (
 // nothing.
 type origin struct {
 	lock  sync.Mutex
-	asked map[string]access
+	asked map[string]hostfs.Accesses
 }
-
-// access is a set of the ways that something was asked for.
-type access uint8
-
-func by(one hostfs.Access) access { return 1 << one }
 
 func (o *origin) traced(fsys fs.FS) fs.FS { return hostfs.Trace(fsys, o.note) }
 
-func (o *origin) note(path string, how hostfs.Access) {
+func (o *origin) note(path string, how hostfs.Access) { o.add(path, how.Alone()) }
+
+func (o *origin) add(path string, how hostfs.Accesses) {
 	if filepath.Ext(path) == phpExtension {
 		return
 	}
 	o.lock.Lock()
 	defer o.lock.Unlock()
-	if was := o.asked[path]; was&by(how) == 0 {
-		o.asked[strings.Clone(path)] = was | by(how)
+	if was := o.asked[path]; was|how != was {
+		o.asked[strings.Clone(path)] = was | how
 	}
 }
 
@@ -50,11 +47,11 @@ func (o *origin) has(path string) bool {
 	if _, ok := o.asked[path]; ok {
 		return true
 	}
-	if o.asked[filepath.Dir(path)]&by(hostfs.List) == 0 || filepath.Ext(path) == "" {
+	if !o.asked[filepath.Dir(path)].Has(hostfs.List) || filepath.Ext(path) == "" {
 		return false
 	}
 	for other, how := range o.asked {
-		if how&by(hostfs.Read) != 0 && filepath.Ext(other) == filepath.Ext(path) {
+		if how.Has(hostfs.Read) && filepath.Ext(other) == filepath.Ext(path) {
 			return true
 		}
 	}
@@ -112,7 +109,7 @@ func (p *Project) Patterns() []string {
 	p.origin.lock.Lock()
 	defer p.origin.lock.Unlock()
 	for path, how := range p.origin.asked {
-		if _, below := hostfs.Within(p.Dir, path); below && how&by(hostfs.Read) != 0 && opened.Ours(path) {
+		if _, below := hostfs.Within(p.Dir, path); below && how.Has(hostfs.Read) && opened.Ours(path) {
 			add(path)
 		}
 	}

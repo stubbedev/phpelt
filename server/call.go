@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"sync"
 
 	"github.com/stubbedev/phpkit/hostfs"
 	"github.com/stubbedev/phpkit/session"
@@ -22,6 +25,11 @@ type call struct {
 	documents document.Open
 	taken     map[*workspace.Project]uint64
 	settings  Settings
+	// versions are of projects that were opened for the request, which are closed once it is answered.
+	versions struct {
+		sync.Mutex
+		opened []io.Closer
+	}
 }
 
 func (s *Server) call() *call {
@@ -62,6 +70,54 @@ func (c *call) view(ctx context.Context, p *workspace.Project) (*view, error) {
 		}
 	}
 	return v, nil
+}
+
+// openWith opens the project with some files in place of those that the client has.
+func (v *view) openWith(ctx context.Context, files fs.FS) (*workspace.Opened, error) {
+	host := v.host
+	host.FS = files
+	if v.keeper == nil {
+		read, err := workspace.ReadAnew(host, v.Root.Dir, v.Options)
+		if err != nil {
+			return nil, err
+		}
+		return read.Opened, nil
+	}
+	versions, err := v.keeper.Versions(ctx, v.host, v.Root.Dir, v.Options)
+	if err != nil {
+		return nil, err
+	}
+	read, err := versions.Read(files)
+	if err := errors.Join(err, versions.Close()); err != nil {
+		return nil, err
+	}
+	v.versions.Lock()
+	defer v.versions.Unlock()
+	v.versions.opened = append(v.versions.opened, read)
+	return read.Opened, nil
+}
+
+// settled is an error that tells its text without what it is about.
+type settled struct {
+	error
+	text string
+}
+
+func (s settled) Error() string { return s.text }
+
+func (s settled) Unwrap() error { return s.error }
+
+// close closes what was opened for the request. Its answer may not refer to that any longer, and the error that it ended
+// with does not.
+func (c *call) close(err error) error {
+	if err != nil {
+		err = settled{err, err.Error()}
+	}
+	failed := []error{err}
+	for _, one := range c.versions.opened {
+		failed = append(failed, one.Close())
+	}
+	return errors.Join(failed...)
 }
 
 // stable gives an error when the project changed since the view of it was made.

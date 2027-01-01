@@ -31,6 +31,8 @@ const (
 	// keptUses and keptFindings are what the names of the files of what is kept end in.
 	keptUses     = ".uses"
 	keptFindings = ".findings"
+	// keptOpened is of a project that was opened, and not asked what uses what or what is found in it.
+	keptOpened = ".opened"
 	// keptFormatted is of what the formatter found, which has no state.
 	keptFormatted = ".formatted"
 	// askedExt is of the file beside, which tells for which version of an edited project somebody asked last.
@@ -224,6 +226,39 @@ func (k *keeping) again(host composer.Host) (*Reading, error) {
 	return k.goOn(host, was, since, known)
 }
 
+// Lasting gives a project to who goes on with it. It goes on from what is kept of it, of any kind that has no findings, and is
+// else read. What it gives is good until the process ends, also when the reading is closed.
+func (k *Keeper) Lasting(host composer.Host, dir string, options Options) (*Reading, error) {
+	var of *keeping
+	for _, kind := range [...]string{keptUses, keptOpened} {
+		var err error
+		if of, err = k.of(dir, options, kind); err != nil {
+			return nil, err
+		}
+		if read, err := of.again(host); err != nil {
+			return nil, err
+		} else if read != nil {
+			read.was.share()
+			return read, nil
+		}
+	}
+	return of.anew(host)
+}
+
+// KeepOpened keeps a project that Lasting gave as it was read, unless it is kept.
+func (r *Reading) KeepOpened() error {
+	if r.record != nil || r.keeping == nil || r.keeping.kind != keptOpened {
+		return nil
+	}
+	return r.keep(func(string) []byte { return nil }, r.Store)
+}
+
+// End ends the reading of a project that goes on to be used.
+func (r *Reading) End() error {
+	r.recording.End()
+	return r.Close()
+}
+
 // KeepUses keeps the project with what uses what in it, unless it is kept, changed since it was read, or is one that nobody
 // keeps. It ends the use of the project.
 func (r *Reading) KeepUses(ctx context.Context) error {
@@ -247,12 +282,16 @@ func (r *Reading) Close() error {
 }
 
 // Asked gives the files that the project was made of, as hostfs.Recording.Asked does.
-func (r *Reading) Asked() iter.Seq2[string, bool] { return r.recording.Asked() }
+func (r *Reading) Asked() iter.Seq2[string, hostfs.Accesses] { return r.recording.Asked() }
 
 // ReadAnew reads all of a project, which nobody keeps.
 func ReadAnew(host composer.Host, dir string, options Options) (*Reading, error) {
 	recording := composer.Record(host)
-	opened, err := open(recording.Host(), dir, options)
+	l, err := Read(recording.Host(), dir, options)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := l.Open()
 	if err != nil {
 		return nil, err
 	}

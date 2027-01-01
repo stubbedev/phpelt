@@ -123,7 +123,7 @@ func (a *App) check(ctx context.Context, c *checking) (err error) {
 	}
 	failed := k.run(ctx)
 	if k.compared != nil {
-		failed = errors.Join(failed, a.keep(ctx, k.compared), k.compared.Close())
+		failed = errors.Join(failed, a.keep(ctx, k.compared))
 	}
 	return errors.Join(failed, k.store.Close())
 }
@@ -247,8 +247,10 @@ func (k *checker) open() (*workspace.Opened, error) {
 		return nil, err
 	}
 	k.touched = map[string]bool{}
-	for path, text := range read.Asked() {
-		k.touched[strings.Clone(path)] = k.touched[path] || text
+	for path, how := range read.Asked() {
+		if how != hostfs.List.Alone() {
+			k.touched[strings.Clone(path)] = k.touched[path] || how.Content()
+		}
 	}
 	return read.Opened, nil
 }
@@ -703,7 +705,7 @@ type unchecked struct {
 }
 
 // listed lists the change with what uses it, as there is no report of it.
-func (k *checker) listed(ctx context.Context, of *check.State) (answer *check.Answer, failed error) {
+func (k *checker) listed(ctx context.Context, of *check.State) (*check.Answer, error) {
 	between, err := change.FromGit(ctx, k.Host.FS, k.dir, change.Revisions{Base: k.parted}, nil)
 	if err != nil {
 		return nil, err
@@ -712,7 +714,6 @@ func (k *checker) listed(ctx context.Context, of *check.State) (answer *check.An
 	if err != nil {
 		return nil, err
 	}
-	defer func() { failed = errors.Join(failed, sides.Close()) }()
 	found, err := impact.WithoutReport(ctx, impact.Question{Change: between, Before: sides.Before, After: k.opened, Project: k.dir, Ignored: k.reachesNone(of), Depth: int(reviewedDepth)})
 	if err != nil {
 		return nil, err

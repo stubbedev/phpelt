@@ -140,10 +140,11 @@ func (a *App) fixes(ctx context.Context, c *chosen, in scope, rules, codes []str
 	if project, err = keeper.Found(a.Host, dir, c.options); err != nil {
 		return found, err
 	}
+	a.after = append(a.after, project.Close)
 	if err = offers(); err == nil {
 		err = a.keeping(ctx, project.KeepAnswer(question, found))
 	}
-	return found, errors.Join(err, project.Close())
+	return found, err
 }
 
 // offers looks for the fixes of some files, but where it is known from before what it would find: a fix rests on what is

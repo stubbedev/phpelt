@@ -45,6 +45,7 @@ const (
 type Server struct {
 	conn     *jsonrpc.Conn
 	host     composer.Host
+	keeper   *workspace.Keeper
 	version  string
 	routes   map[string]route
 	ctx      context.Context
@@ -80,15 +81,16 @@ type Server struct {
 }
 
 // Machine is what the server uses of the machine that it runs on. What PHP itself declares is
-// written into the directory Cache for a client that shows files only.
+// written into the directory Cache for a client that shows files only. Without a Keeper each project is read anew.
 type Machine struct {
-	Host  composer.Host
-	Cache string
+	Host   composer.Host
+	Cache  string
+	Keeper *workspace.Keeper
 }
 
 func New(stream *jsonrpc.Stream, on Machine, version string) *Server {
 	s := &Server{
-		host: on.Host, mirror: mirror{dir: on.Cache}, version: version, routes: table(handled()), trace: protocol.TraceValueOff,
+		host: on.Host, keeper: on.Keeper, mirror: mirror{dir: on.Cache}, version: version, routes: table(handled()), trace: protocol.TraceValueOff,
 		reports: reporter{publish: publishReports}, marks: reporter{publish: publishMarks},
 	}
 	s.conn = jsonrpc.NewConn(stream, func(c *jsonrpc.Conn, id jsonrpc.ID) {

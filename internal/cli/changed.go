@@ -99,7 +99,7 @@ func (a *App) between(ctx context.Context, c *chosen, of *changed, use func(*sid
 	if used == nil || errors.Is(used, errFound) {
 		used = errors.Join(used, a.keep(ctx, s))
 	}
-	return errors.Join(used, s.Close())
+	return used
 }
 
 // keep keeps the project on disk once both sides were used.
@@ -133,7 +133,7 @@ func (s *sides) closeOthers() error {
 	return errors.Join(failed...)
 }
 
-// around gives the project in a directory on both sides of a change.
+// around gives the project in a directory on both sides of a change, until the command is done.
 func (a *App) around(ctx context.Context, dir string, options workspace.Options, between *change.Change) (*sides, error) {
 	keeper, err := a.keeps()
 	if err != nil {
@@ -179,6 +179,7 @@ func (a *App) around(ctx context.Context, dir string, options workspace.Options,
 		a.unfollowed(&reading.Layout)
 		return reading.Opened, nil
 	})
+	a.after = append(a.after, s.Close)
 	return s, nil
 }
 

@@ -109,7 +109,16 @@ func New(at Machine) *App { return &App{Machine: at, out: at.Out, err: at.Err} }
 func (a *App) Run(ctx context.Context, args []string) int {
 	root := a.root()
 	root.SetArgs(args)
-	err := errors.Join(root.ExecuteContext(ctx), a.cleanUp())
+	code := a.told(root.ExecuteContext(ctx))
+	if err := a.cleanUp(); err != nil {
+		a.fail(err)
+		return exitFailure
+	}
+	return code
+}
+
+// told shows an error and gives the exit code for it.
+func (a *App) told(err error) int {
 	if ended, is := errors.AsType[ended](err); is {
 		return int(ended)
 	}

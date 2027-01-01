@@ -57,10 +57,11 @@ func execute(ctx context.Context, c *call, params protocol.ExecuteCommandParams)
 	ctx, done := c.working(ctx, token, cmp.Or(command.title, params.Command))
 	defer done()
 	result, err := command.run(ctx, c, params.Arguments)
-	if err != nil || result == nil {
-		return protocol.LSPAny("null"), err
+	answer := protocol.LSPAny("null")
+	if err == nil && result != nil {
+		answer, err = protocol.Marshal(result)
 	}
-	return protocol.Marshal(result)
+	return answer, c.close(err)
 }
 
 func argument[T any](given []protocol.LSPAny) (T, error) {

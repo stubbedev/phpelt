@@ -146,11 +146,12 @@ func (a *App) known(ctx context.Context, c *chosen, use func(*workspace.Known) e
 	if err != nil {
 		return err
 	}
+	a.after = append(a.after, project.Close)
 	a.unfollowed(&project.Layout)
 	if err := use(project.Known); err != nil {
-		return errors.Join(err, project.Close())
+		return err
 	}
-	return errors.Join(a.keeping(ctx, project.Keep(ctx)), project.Close())
+	return a.keeping(ctx, project.Keep(ctx))
 }
 
 // keeper gives what keeps projects, or nothing where there is no place for them, and the directory of the project that

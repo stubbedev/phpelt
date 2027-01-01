@@ -17,6 +17,7 @@ import (
 	"github.com/stubbedev/phpelt/jsonrpc"
 	"github.com/stubbedev/phpelt/protocol"
 	"github.com/stubbedev/phpelt/server"
+	"github.com/stubbedev/phpelt/workspace"
 )
 
 const (
@@ -32,6 +33,8 @@ type editor struct {
 	dir   string
 	ended chan error
 	init  protocol.InitializeResult
+	can   protocol.ClientCapabilities
+	on    server.Machine
 
 	lock     sync.Mutex
 	heard    map[string][]jsontext.Value
@@ -102,34 +105,61 @@ func editOn(t *testing.T, host composer.Host, can protocol.ClientCapabilities, f
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &editor{t: t, dir: dir, ended: make(chan error, 1), heard: map[string][]jsontext.Value{}, moved: make(chan struct{}), settings: "{}", texts: map[string]document.Text{}, versions: map[string]int32{}}
+	e := &editor{t: t, dir: dir, heard: map[string][]jsontext.Value{}, moved: make(chan struct{}), settings: "{}", texts: map[string]document.Text{}, versions: map[string]int32{}}
 	for name, src := range files {
 		e.write(name, src)
 	}
 	cache := t.TempDir()
+	keeper, err := workspace.NewKeeper(filepath.Join(cache, "projects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.can, e.on = can, server.Machine{Host: host, Cache: cache, Keeper: keeper}
+	e.start()
+	return e
+}
+
+// start starts a server for the folder.
+func (e *editor) start() {
+	e.t.Helper()
 	a, b := net.Pipe()
 	ctx, stop := context.WithCancel(context.Background())
 	e.conn = jsonrpc.NewConn(jsonrpc.NewStream(a), func(c *jsonrpc.Conn, id jsonrpc.ID) {
 		_ = c.Notify(protocol.CancelNotification.Method(), map[string]jsontext.Value{"id": jsontext.Value(id)})
 	})
-	go func() { _ = e.conn.Serve(ctx, e) }()
-	go func() {
-		e.ended <- server.New(jsonrpc.NewStream(b), server.Machine{Host: host, Cache: cache}, "test").Serve(ctx)
-	}()
-	t.Cleanup(func() {
+	conn, ended := e.conn, make(chan error, 1)
+	e.ended = ended
+	go func() { _ = conn.Serve(ctx, e) }()
+	go func() { ended <- server.New(jsonrpc.NewStream(b), e.on, "test").Serve(ctx) }()
+	e.t.Cleanup(func() {
 		stop()
 		select {
-		case <-e.ended:
+		case <-ended:
 		case <-time.After(limit):
-			t.Error("the server does not end")
+			e.t.Error("the server does not end")
 		}
 	})
-	root := document.URI(dir)
+	root := document.URI(e.dir)
 	e.init = request(e, protocol.InitializeRequest, protocol.InitializeParams{
-		Capabilities: can, RootURI: &root, WorkspaceFolders: []protocol.WorkspaceFolder{{URI: protocol.URI(root), Name: "test"}},
+		Capabilities: e.can, RootURI: &root, WorkspaceFolders: []protocol.WorkspaceFolder{{URI: protocol.URI(root), Name: "test"}},
 	})
 	say(e, protocol.InitializedNotification, protocol.InitializedParams{})
-	return e
+}
+
+// restart has the editor end its server and start another one.
+func (e *editor) restart() {
+	e.t.Helper()
+	request(e, protocol.ShutdownRequest, protocol.Null{})
+	say(e, protocol.ExitNotification, protocol.Null{})
+	err := <-e.ended
+	e.ended <- err
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.lock.Lock()
+	clear(e.heard)
+	e.lock.Unlock()
+	e.start()
 }
 
 func (e *editor) configure(settings string) {

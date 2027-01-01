@@ -230,15 +230,11 @@ func runCovering(ctx context.Context, c *call, given []protocol.LSPAny) (any, er
 }
 
 // saved gives the project as it is on disk, which is what tests run.
-func (v *view) saved() (*workspace.Opened, error) {
+func (v *view) saved(ctx context.Context) (*workspace.Opened, error) {
 	for path, open := range v.byPath {
 		src, err := v.readFile(path)
 		if err != nil || src != open[0].Whole.Src {
-			l, err := workspace.Read(v.host, v.Root.Dir, v.Options)
-			if err != nil {
-				return nil, err
-			}
-			return l.Open()
+			return v.openWith(ctx, v.host.FS)
 		}
 	}
 	return v.Opened, nil
@@ -254,7 +250,7 @@ func runImpacted(ctx context.Context, c *call, given []protocol.LSPAny) (any, er
 	if err != nil {
 		return nil, err
 	}
-	now, err := v.saved()
+	now, err := v.saved(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +390,7 @@ func (v *view) reached(ctx context.Context, now *workspace.Opened, differs *chan
 		return nil, err
 	}
 	question := impact.Question{
-		Change: differs, Before: v.before(differs), After: func() (*workspace.Opened, error) { return now, nil }, Project: v.Root.Dir,
+		Change: differs, Before: v.before(ctx, differs), After: func() (*workspace.Opened, error) { return now, nil }, Project: v.Root.Dir,
 		Ignored: change.Below(v.Root.Dir, of.Ignored), WholeFiles: true,
 	}
 	var selected *impact.Selection

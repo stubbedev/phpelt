@@ -104,6 +104,7 @@ func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *
 		a.unfollowed(&l)
 		return show(all, nil)
 	}
+	a.after = append(a.after, project.Close)
 	a.unfollowed(&project.Layout)
 	change, goesOn := project.Changed()
 	if goesOn {
@@ -112,13 +113,13 @@ func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *
 		all, err = a.findings(ctx, project.Opened, wanted(project.Opened, in))
 	}
 	if err != nil {
-		return errors.Join(err, project.Close())
+		return err
 	}
 	shown := show(all, project)
 	if !goesOn && len(in) > 0 || shown != nil && !errors.Is(shown, errFound) {
-		return errors.Join(shown, project.Close())
+		return shown
 	}
-	return errors.Join(shown, a.keeping(ctx, project.KeepFindings(all)), project.Close())
+	return errors.Join(shown, a.keeping(ctx, project.KeepFindings(all)))
 }
 
 // renewed gives the findings of a project as it is now, where only those in the files that changed may be others.
