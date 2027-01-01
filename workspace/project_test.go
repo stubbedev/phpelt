@@ -27,13 +27,26 @@ func (t *told) Changed(_ *workspace.Project, files []string, all bool) {
 
 func (*told) Failed(*workspace.Project, error) {}
 
+// working gives a workspace in a directory. Leave ends it, and is done at the end of the test at the latest, before what it writes
+// to goes.
+func working(t *testing.T, dir string, keeper *workspace.Keeper, heard workspace.Listener) (w *workspace.Workspace, leave func()) {
+	t.Helper()
+	w = workspace.New(t.Context(), composer.OSHost(), keeper, workspace.Options{}, heard)
+	w.Change([]string{dir}, nil)
+	leave = func() {
+		w.Change(nil, []string{dir})
+		w.Wait()
+	}
+	t.Cleanup(leave)
+	return w, leave
+}
+
 // TestFilesThatChangeTogetherAreTakenInAtOnce tells of each of many files on its own.
 func TestFilesThatChangeTogetherAreTakenInAtOnce(t *testing.T) {
 	const files = 40
 	dir, heard := place(t), &told{}
 	write(t, dir, callers(files))
-	w := workspace.New(t.Context(), composer.OSHost(), nil, workspace.Options{}, heard)
-	w.Change([]string{dir}, nil)
+	w, leave := working(t, dir, nil, heard)
 	p := w.Of(filepath.Join(dir, "src", "caller0.php"))
 	if _, _, err := p.At(t.Context(), p.Taken()); err != nil {
 		t.Fatal(err)
@@ -55,8 +68,7 @@ func TestFilesThatChangeTogetherAreTakenInAtOnce(t *testing.T) {
 			t.Error(name, src, err)
 		}
 	}
-	w.Change(nil, []string{dir})
-	w.Wait()
+	leave()
 	if heard.changes != 1 {
 		t.Error(heard.changes, "updates")
 	}
@@ -96,8 +108,7 @@ func TestPluginsLookAgainIntoWhatIsSaved(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := place(t)
 			write(t, dir, shouting())
-			w := workspace.New(t.Context(), composer.OSHost(), keeperIn(t, place(t)), workspace.Options{}, &told{})
-			w.Change([]string{dir}, nil)
+			w, _ := working(t, dir, keeperIn(t, place(t)), &told{})
 			path, p := filepath.Join(dir, providing), w.Of(filepath.Join(dir, providing))
 			unknown := func(what string, want int) {
 				t.Helper()
