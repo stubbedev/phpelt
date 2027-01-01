@@ -67,11 +67,13 @@ func summed(data []byte, identity string, to any) (bool, error) {
 // KeepFindings keeps what was found in all of the project, as JSON has it. It ends the
 // use of the project.
 func (r *Reading) KeepFindings(found any) error {
-	text, err := json.Marshal(found)
-	if err != nil {
-		return err
-	}
-	return r.keep(func(identity string) []byte { return summing(text, identity) }, r.Store)
+	return r.keep(func(identity string) ([]byte, error) {
+		text, err := json.Marshal(found)
+		if err != nil {
+			return nil, err
+		}
+		return summing(text, identity), nil
+	}, r.Store)
 }
 
 // answering is what an answer rests on: a project as it was kept, and the question.

@@ -250,7 +250,7 @@ func (r *Reading) KeepOpened() error {
 	if r.record != nil || r.keeping == nil || r.keeping.kind != keptOpened {
 		return nil
 	}
-	return r.keep(func(string) []byte { return nil }, r.Store)
+	return r.keep(nothingBesides, r.Store)
 }
 
 // End ends the reading of a project that goes on to be used.
@@ -268,7 +268,7 @@ func (r *Reading) KeepUses(ctx context.Context) error {
 	if err := r.graph.ReadAll(ctx); err != nil {
 		return err
 	}
-	return r.keep(func(string) []byte { return nil }, func(to io.Writer, identity string) error { return r.graph.Store(ctx, to, identity) })
+	return r.keep(nothingBesides, func(to io.Writer, identity string) error { return r.graph.Store(ctx, to, identity) })
 }
 
 // Changed gives what may be another than was kept, and tells whether the project goes on from that. Else it was read anew.
@@ -357,7 +357,7 @@ func (k *keeping) edited(host composer.Host, was *kept, since *composer.Since) (
 // keep writes what is known of the project. What changed after it was read is found changed when the project is opened
 // again. After an edit of few files the next one
 // may well follow before anybody asks again, so it waits for a second question about the same.
-func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Writer, identity string) error) error {
+func (r *Reading) keep(besides func(identity string) ([]byte, error), store func(to io.Writer, identity string) error) error {
 	record, err := r.recording.Encode()
 	if err != nil {
 		return err
@@ -370,7 +370,11 @@ func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Wr
 			return err
 		}
 	}
-	if err := k.write(record, besides(identity), func(to io.Writer) error {
+	beside, err := besides(identity)
+	if err != nil {
+		return err
+	}
+	if err := k.write(record, beside, func(to io.Writer) error {
 		if err := store(to, identity); err != nil {
 			return err
 		}
@@ -382,6 +386,8 @@ func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Wr
 	r.record = record
 	return nil
 }
+
+func nothingBesides(string) ([]byte, error) { return nil, nil }
 
 // write writes what is kept: what it was read from, what else is known, and the state that store writes.
 func (k *keeping) write(record, beside []byte, store func(to io.Writer) error) error {
