@@ -162,13 +162,9 @@ func (a *App) gate(ctx context.Context, from *report.Reader, g *gating, set touc
 		if err := request.Follow(ctx, project.Opened, set.Versions, session.Limit{Depth: g.depth}); err != nil {
 			return nil, err
 		}
+		a.after = append(a.after, func() error { return a.keeping(ctx, project.KeepUses(ctx)) })
 	}
-	found, err := gate.Check(from, request, inspected{project.Opened})
-	if err != nil || g.depth == 0 {
-		return found, err
-	}
-	a.after = append(a.after, func() error { return a.keeping(ctx, project.KeepUses(ctx)) })
-	return found, nil
+	return gate.Check(from, request, inspected{project.Opened})
 }
 
 // inspected gives the code of a project with what the analyzer says of it.
