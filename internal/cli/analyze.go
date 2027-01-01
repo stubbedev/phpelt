@@ -73,8 +73,9 @@ func (f *findings) in(scope scope) (found []finding, files int) {
 }
 
 // analyzed gives what is found in a scope, or in more, to who shows it. It is what was kept, if nothing changed since, and
-// what is found in all of a project is kept. The findings are good until show returns.
-func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *findings, dir string) error) error {
+// what is found in all of a project is kept. The findings are good until show returns, as is the project, which there is only
+// if it had to be read.
+func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *findings, project *workspace.Reading) error) error {
 	keeper, dir, err := a.keeper(c)
 	if err != nil {
 		return err
@@ -88,7 +89,7 @@ func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *
 		if err != nil {
 			return err
 		}
-		return show(all, dir)
+		return show(all, project)
 	}
 	all := &findings{}
 	project, err := keeper.Findings(a.Host, dir, c.options, all)
@@ -101,19 +102,19 @@ func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *
 			return err
 		}
 		a.unfollowed(&l)
-		return show(all, dir)
+		return show(all, nil)
 	}
 	a.unfollowed(&project.Layout)
-	changed, goesOn := project.Changed()
+	change, goesOn := project.Changed()
 	if goesOn {
-		all, err = a.renewed(ctx, project.Opened, all, changed)
+		all, err = a.renewed(ctx, project.Opened, all, change.Files)
 	} else {
 		all, err = a.findings(ctx, project.Opened, wanted(project.Opened, in))
 	}
 	if err != nil {
 		return errors.Join(err, project.Close())
 	}
-	shown := show(all, dir)
+	shown := show(all, project)
 	if !goesOn && len(in) > 0 || shown != nil && !errors.Is(shown, errFound) {
 		return errors.Join(shown, project.Close())
 	}
@@ -175,10 +176,10 @@ Level, rules, paths and baselines are those of phpstan.neon or psalm.xml.`,
 			if err != nil {
 				return err
 			}
-			return a.analyzed(cmd.Context(), &of, in, func(all *findings, dir string) error {
+			return a.analyzed(cmd.Context(), &of, in, func(all *findings, _ *workspace.Reading) error {
 				found, files := all.in(in)
 				if files == 0 {
-					return errNoFiles(dir)
+					return a.noFiles(&of)
 				}
 				for i := range found {
 					found[i].Path = a.shown(found[i].Path)
@@ -199,6 +200,15 @@ Level, rules, paths and baselines are those of phpstan.neon or psalm.xml.`,
 	cmd.Flags().StringVarP(&format, flagFormat, "f", format, "how to report: "+strings.Join(reportFormats, ", "))
 	complete(cmd, flagFormat, reportFormats)
 	return cmd
+}
+
+// noFiles is what goes wrong where a command has nothing to look at.
+func (a *App) noFiles(c *chosen) error {
+	dir, err := a.at(c)
+	if err != nil {
+		return err
+	}
+	return errNoFiles(dir)
 }
 
 func errNoFiles(dir string) error { return fmt.Errorf("no PHP files to look at in %s", dir) }

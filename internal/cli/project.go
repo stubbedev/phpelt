@@ -94,9 +94,23 @@ func (a *App) read(c *chosen) (workspace.Layout, error) {
 	return workspace.Read(a.Host, dir, c.options)
 }
 
-// open reads the project that the flags are about, with its code. It goes on from what is kept, and is good until the
-// command is done, as what it gives may refer to that.
+// open reads the project that the flags are about, with its code. It goes on from what is kept for who asks for uses, and
+// is good until the command is done, as what it gives may refer to that.
 func (a *App) open(c *chosen) (*workspace.Reading, error) {
+	read, err := a.goOn(c, (*workspace.Keeper).Read)
+	if err != nil {
+		return nil, err
+	}
+	a.unfollowed(&read.Layout)
+	return read, nil
+}
+
+// openFound is open for who knows what is found in the project, which it goes on from, and told what is not followed.
+func (a *App) openFound(c *chosen) (*workspace.Reading, error) {
+	return a.goOn(c, (*workspace.Keeper).Found)
+}
+
+func (a *App) goOn(c *chosen, kept func(*workspace.Keeper, composer.Host, string, workspace.Options) (*workspace.Reading, error)) (*workspace.Reading, error) {
 	keeper, dir, err := a.keeper(c)
 	if err != nil {
 		return nil, err
@@ -105,13 +119,12 @@ func (a *App) open(c *chosen) (*workspace.Reading, error) {
 	if keeper == nil {
 		read, err = workspace.ReadAnew(a.Host, dir, c.options)
 	} else {
-		read, err = keeper.Read(a.Host, dir, c.options)
+		read, err = kept(keeper, a.Host, dir, c.options)
 	}
 	if err != nil {
 		return nil, err
 	}
 	a.after = append(a.after, read.Close)
-	a.unfollowed(&read.Layout)
 	return read, nil
 }
 

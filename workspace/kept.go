@@ -192,9 +192,9 @@ type Reading struct {
 	keeping   *keeping
 	recording *composer.Recording
 	was       *kept
-	changed   []string
-	// same tells that nothing is another than was kept.
-	same bool
+	change    session.Change
+	// record is that of what is kept where this is the project as it is now, and else nil.
+	record []byte
 }
 
 // Read gives a project with its code. It goes on from what is kept for who asks for uses, where only code changed since,
@@ -227,7 +227,7 @@ func (k *keeping) again(host composer.Host) (*Reading, error) {
 // KeepUses keeps the project with what uses what in it, unless it is kept, changed since it was read, or is one that nobody
 // keeps. It ends the use of the project.
 func (r *Reading) KeepUses(ctx context.Context) error {
-	if r.same || r.keeping == nil {
+	if r.record != nil || r.keeping == nil {
 		return nil
 	}
 	if err := r.graph.ReadAll(ctx); err != nil {
@@ -236,9 +236,8 @@ func (r *Reading) KeepUses(ctx context.Context) error {
 	return r.keep(func(string) []byte { return nil }, func(to io.Writer, identity string) error { return r.graph.Store(ctx, to, identity) })
 }
 
-// Changed gives the files in which something else may be found than was kept, and tells whether the project goes on from
-// that. Else it was read anew.
-func (r *Reading) Changed() (paths []string, goesOn bool) { return r.changed, r.was != nil }
+// Changed gives what may be another than was kept, and tells whether the project goes on from that. Else it was read anew.
+func (r *Reading) Changed() (change session.Change, goesOn bool) { return r.change, r.was != nil }
 
 // Close ends the use of the project.
 func (r *Reading) Close() error {
@@ -310,7 +309,11 @@ func (k *keeping) edited(host composer.Host, was *kept, since *composer.Since) (
 	if err != nil {
 		return nil, err
 	}
-	return &Reading{&Opened{now.Session, l, now.Graph}, k, recording, was, now.Change.Files, len(changed) == 0}, used(k.path())
+	read := &Reading{Opened: &Opened{now.Session, l, now.Graph}, keeping: k, recording: recording, was: was, change: now.Change}
+	if len(changed) == 0 {
+		read.record = bytes.Clone(was.record)
+	}
+	return read, used(k.path())
 }
 
 // keep writes what is known of the project, unless that changed since it was read. After an edit of few files the next one
@@ -325,19 +328,23 @@ func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Wr
 	}
 	k := r.keeping
 	identity := k.identity(record)
-	if r.was != nil && len(r.changed) <= fewChanged {
+	if r.was != nil && len(r.change.Files) <= fewChanged {
 		again, err := k.askedAgain(identity)
 		if err != nil || !again {
 			return err
 		}
 	}
-	return k.write(record, besides(identity), func(to io.Writer) error {
+	if err := k.write(record, besides(identity), func(to io.Writer) error {
 		if err := store(to, identity); err != nil {
 			return err
 		}
 		// Windows lets nothing take the place of a file that is mapped.
 		return r.Close()
-	})
+	}); err != nil {
+		return err
+	}
+	r.record = record
+	return nil
 }
 
 // write writes what is kept: what it was read from, what else is known, and the state that store writes.

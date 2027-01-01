@@ -47,11 +47,15 @@ project or in some of its files and directories.`,
 			if err != nil {
 				return err
 			}
-			found, err := a.fixes(cmd.Context(), &of, in, rules, rulesOr(rules, names), check)
+			found, err := a.fixes(cmd.Context(), &of, in, rules, rulesOr(rules, names))
 			if err != nil {
 				return err
 			}
-			return a.finish(found.Changed, found.Files, check, "fixed", "with fixes")
+			changed, err := a.fixed(cmd.Context(), &of, rules, found.Offered, check)
+			if err != nil {
+				return err
+			}
+			return a.finish(changed, found.Files, check, "fixed", "with fixes")
 		},
 	}
 	of.project(cmd)
@@ -81,14 +85,20 @@ func withRules(found []finding, rules []string) (paths []string) {
 	return paths
 }
 
-// fixable are the files of a scope that have fixes, with them made, and how many files it has.
+// fixable are the files of a scope that have fixes, and how many files it has.
 type fixable struct {
-	Files   int       `json:"files"`
-	Changed []rewrite `json:"changed"`
+	Files   int     `json:"files"`
+	Offered []offer `json:"offered"`
 }
 
-// fixes gives the files of a scope that have fixes. A check is kept for the next one, or for who then makes them.
-func (a *App) fixes(ctx context.Context, c *chosen, in scope, rules, codes []string, check bool) (found fixable, err error) {
+// offer are the edits that fix a file as it is on disk.
+type offer struct {
+	Path  string        `json:"path"`
+	Edits ast.TextEdits `json:"edits"`
+}
+
+// fixes gives the files of a scope that have fixes, which are kept for who asks the same next.
+func (a *App) fixes(ctx context.Context, c *chosen, in scope, rules, codes []string) (found fixable, err error) {
 	keeper, dir, err := a.keeper(c)
 	if err != nil {
 		return found, err
@@ -106,32 +116,91 @@ func (a *App) fixes(ctx context.Context, c *chosen, in scope, rules, codes []str
 		}
 	}
 	var may []string
-	if err := a.analyzed(ctx, c, in, func(all *findings, dir string) error {
+	var project *workspace.Reading
+	offers := func() (err error) {
+		found.Offered, err = a.offers(ctx, project, rules, may, question)
+		return err
+	}
+	if err := a.analyzed(ctx, c, in, func(all *findings, read *workspace.Reading) error {
 		var of []finding
 		if of, found.Files = all.in(in); found.Files == 0 {
-			return errNoFiles(dir)
+			return a.noFiles(c)
 		}
-		may = withRules(of, codes)
-		return nil
-	}); err != nil || len(may) == 0 {
-		return found, err
-	}
-	if keeper == nil {
-		project, err := a.open(c)
-		if err != nil {
-			return found, err
+		may, project = withRules(of, codes), read
+		if read == nil {
+			return nil
 		}
-		found.Changed, err = fixing{project.Opened, rules}.all(ctx, may)
+		return offers()
+	}); err != nil {
 		return found, err
 	}
-	project, err := keeper.Found(a.Host, dir, c.options)
-	if err != nil {
+	if project != nil {
+		return found, a.keeping(ctx, project.KeepAnswer(question, found))
+	}
+	if project, err = keeper.Found(a.Host, dir, c.options); err != nil {
 		return found, err
 	}
-	if found.Changed, err = (fixing{project.Opened, rules}).all(ctx, may); err == nil && check {
+	if err = offers(); err == nil {
 		err = a.keeping(ctx, project.KeepAnswer(question, found))
 	}
 	return found, errors.Join(err, project.Close())
+}
+
+// offers looks for the fixes of some files, but where it is known from before what it would find: a fix rests on what is
+// found in its file and on the declarations of the project.
+func (a *App) offers(ctx context.Context, project *workspace.Reading, rules, may []string, question any) ([]offer, error) {
+	var were fixable
+	change, goesOn := project.Changed()
+	known := false
+	if goesOn && !change.Declares {
+		var err error
+		if known, err = project.Answered(question, &were); err != nil {
+			return nil, err
+		}
+	}
+	found := make(map[string]offer, len(were.Offered))
+	look := may
+	if known {
+		again := setOf(change.Files)
+		look = slices.DeleteFunc(slices.Clone(may), func(path string) bool { return !again[path] })
+		for _, one := range were.Offered {
+			if !again[one.Path] {
+				found[one.Path] = one
+			}
+		}
+	}
+	looked := offersOf(look)
+	if err := (fixing{project.Opened, rules}).look(ctx, looked); err != nil {
+		return nil, err
+	}
+	for _, one := range looked {
+		found[one.path] = offer{one.path, one.edits}
+	}
+	var all []offer
+	for _, path := range may {
+		if one := found[path]; len(one.Edits) > 0 {
+			all = append(all, one)
+		}
+	}
+	return all, nil
+}
+
+// fixed gives the files with fixes as they are with them made, or for a check only which they are.
+func (a *App) fixed(ctx context.Context, c *chosen, rules []string, offers []offer, check bool) (changed []rewrite, err error) {
+	if check {
+		for _, one := range offers {
+			changed = append(changed, rewrite{Path: one.Path})
+		}
+		return changed, nil
+	}
+	if len(offers) == 0 {
+		return nil, nil
+	}
+	project, err := a.openFound(c)
+	if err != nil {
+		return nil, err
+	}
+	return fixing{project.Opened, rules}.all(ctx, offers)
 }
 
 // fixing fixes the files of a project for some rules, or for all if it has none.
@@ -146,19 +215,16 @@ type offered struct {
 	edits             ast.TextEdits
 }
 
-// all gives the files that have fixes, with them made. It looks for them in all files at once and makes them one file after
-// the other. What it found in a file is looked for again where a fix of one before may have changed it. Then it does the
+// all gives the files that have fixes, with them made. It makes them one file after the other. What it found in a file is looked for again where a fix of one before may have changed it. Then it does the
 // same for what the fixes uncover.
-func (f fixing) all(ctx context.Context, paths []string) (changed []rewrite, err error) {
-	all := make([]*offered, len(paths))
-	for i, path := range paths {
-		all[i] = &offered{path: path}
-	}
-	if err := f.look(ctx, all); err != nil {
-		return nil, err
-	}
-	for _, one := range all {
-		one.before = one.src
+func (f fixing) all(ctx context.Context, offers []offer) (changed []rewrite, err error) {
+	all := make([]*offered, len(offers))
+	for i, one := range offers {
+		src, err := f.Source(one.Path)
+		if err != nil {
+			return nil, err
+		}
+		all[i] = &offered{one.Path, src, src, one.Edits}
 	}
 	left := all
 	for range fixRounds {
@@ -178,6 +244,14 @@ func (f fixing) all(ctx context.Context, paths []string) (changed []rewrite, err
 		}
 	}
 	return changed, nil
+}
+
+func offersOf(paths []string) []*offered {
+	all := make([]*offered, len(paths))
+	for i, path := range paths {
+		all[i] = &offered{path: path}
+	}
+	return all
 }
 
 // look finds the edits of some files as the project has them.
@@ -227,6 +301,10 @@ func (f fixing) offer(one *offered) error {
 	one.edits = fixes.All(f.Session, one.path, seen, func(issue analyzer.Issue) bool {
 		return (len(f.rules) == 0 || slices.Contains(f.rules, issue.Code.String())) && len(f.Issues(one.path, []analyzer.Issue{issue})) > 0
 	})
+	// They outlast the project, and may have text of it.
+	for i := range one.edits {
+		one.edits[i].Text = strings.Clone(one.edits[i].Text)
+	}
 	return nil
 }
 

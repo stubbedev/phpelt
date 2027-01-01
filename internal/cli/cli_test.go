@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -193,5 +194,43 @@ func TestAnswersAreKept(t *testing.T) {
 			}
 			ask("all done")
 		})
+	}
+}
+
+// TestFixesRestOnOtherFiles has a class to import, then two of its name, and then one again, and changes code that the fix
+// does not rest on in between.
+func TestFixesRestOnOtherFiles(t *testing.T) {
+	const (
+		money    = "<?php\n\nnamespace Shop\\%s;\n\nfinal class Money\n{\n    public function cents(): int\n    {\n        return %d;\n    }\n}\n"
+		uses     = "<?php\n\nnamespace Shop;\n\nfunction pays(Money $money): int\n{\n    return $money->cents();\n}\n"
+		imported = "<?php\n\nnamespace Shop;\n\nuse Shop\\Base\\Money;\n\nfunction pays(Money $money): int\n{\n    return $money->cents();\n}\n"
+	)
+	dir, cache := project(t, map[string]string{"src/Base/Money.php": fmt.Sprintf(money, "Base", 1), "src/pays.php": uses}), t.TempDir()
+	second := edit{path: "src/Other/Money.php", to: fmt.Sprintf(money, "Other", 1)}
+	for _, step := range []struct {
+		name  string
+		edit  edit
+		fixes int
+	}{
+		{"one class", edit{path: "README.md", to: "a shop\n"}, 1},
+		{"another body", edit{path: "src/Base/Money.php", to: fmt.Sprintf(money, "Base", 2)}, 1},
+		{"two classes", second, 0},
+		{"another body of two", edit{path: "src/Base/Money.php", to: fmt.Sprintf(money, "Base", 3)}, 0},
+		{"one again", edit{path: second.path, gone: true}, 1},
+	} {
+		apply(t, dir, step.edit)
+		time.Sleep(settled)
+		for range 3 {
+			exit, out, told := cached(cache, dir, "", false, "fix", "--check")
+			if got := strings.Count(out, "src/pays.php\n"); got != step.fixes || exit > 1 {
+				t.Errorf("%s: exit %d, %d fixes, want %d: %s", step.name, exit, got, step.fixes, told)
+			}
+		}
+	}
+	if exit, _, told := cached(cache, dir, "", false, "fix"); exit != 0 {
+		t.Errorf("exit %d: %s", exit, told)
+	}
+	if got := read(t, filepath.Join(dir, "src/pays.php")); got != imported {
+		t.Errorf("fixed it is\n%s", got)
 	}
 }

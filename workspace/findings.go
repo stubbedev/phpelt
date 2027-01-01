@@ -91,31 +91,44 @@ func (k *Keeper) Answer(host composer.Host, dir string, options Options, questio
 		return false, err
 	}
 	defer func() { err = errors.Join(err, was.Close()) }()
-	rests, err := of.answering(was.record, question)
-	if err != nil {
-		return false, err
-	}
-	data, err := os.ReadFile(of.path() + answeredExt)
-	if err != nil {
-		return false, unlessGone(err)
-	}
-	since, known := was.since(host)
-	if !known || len(since.Changed()) > 0 {
+	since, same := was.since(host)
+	if !same || len(since.Changed()) > 0 {
 		return false, nil
 	}
-	if known, err = summed(data, rests, answer); known && err == nil {
+	if known, err = of.answered(was.record, question, answer); known && err == nil {
 		err = used(of.path())
 	}
 	return known, err
 }
 
-// KeepAnswer keeps the last answer to a question about a project, as JSON has it, if the project is as it was kept.
+// Answered reads what KeepAnswer kept for a question about the project that this one goes on from, and tells whether there
+// is that.
+func (r *Reading) Answered(question, answer any) (known bool, err error) {
+	if r.was == nil {
+		return false, nil
+	}
+	return r.keeping.answered(r.was.record, question, answer)
+}
+
+func (k *keeping) answered(record []byte, question, answer any) (known bool, err error) {
+	rests, err := k.answering(record, question)
+	if err != nil {
+		return false, err
+	}
+	data, err := os.ReadFile(k.path() + answeredExt)
+	if err != nil {
+		return false, unlessGone(err)
+	}
+	return summed(data, rests, answer)
+}
+
+// KeepAnswer keeps the last answer to a question about a project, as JSON has it, if the project is as it is kept.
 func (r *Reading) KeepAnswer(question, answer any) error {
-	if !r.same {
+	if r.record == nil {
 		return nil
 	}
 	k := r.keeping
-	rests, err := k.answering(r.was.record, question)
+	rests, err := k.answering(r.record, question)
 	if err != nil {
 		return err
 	}
