@@ -58,11 +58,10 @@ A call that may run any of many methods, as one on an interface does, is shown f
 number of the others.
 
 The first answer for a project reads all of it. What it finds is kept in the cache directory of the
-user, so the next one takes a fraction of a second. After an edit it reads only what rests on that, and all again when
-the configuration or what Composer installed changed. `phpelt analyze`, `phpelt graph` and
-`phpelt coverage impact` do the same, also for what changed. Any number of them may run at
-once, in the same project, in other ones and in worktrees. What nobody asked for in 30 days is removed, as is what is of a
-directory that is gone.
+user, so the next one takes a fraction of a second. After an edit only what rests on that is read, and all again when
+the configuration or what Composer installed changed. Every command goes on from what is kept, so none needs a server to
+run. Any number of them may run at once, in the same project, in other ones and in worktrees. What nobody asked for in 30
+days is removed, as is what is of a directory that is gone.
 
 A use may be written, implied by PHP, or made by a framework, as a route that runs its
 action, and is `certain`, `possible` or `by name`. A use of which it is not known what it
