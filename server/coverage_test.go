@@ -248,10 +248,9 @@ func TestReportsThatChange(t *testing.T) {
 	e.replace(cartFile, "return 33;", "return 34;")
 	e.write(cartFile, e.texts[cartFile].Src)
 	e.renew(e.report(of, `"7":[0,1],"8":[1],"10":[0],"15":[]`))
-	e.awaits("a report of a text that was saved", func() string { return strconv.FormatBool(strings.Contains(hints(), "uncovered")) }, "false")
-	if got := e.lensed(cartFile); !strings.Contains(got, "13 changed since the report\n") {
-		t.Error(got)
-	}
+	e.awaits("a report of a text that was saved", func() string {
+		return strconv.FormatBool(strings.Contains(e.lensed(cartFile), "13 changed since the report\n") && !strings.Contains(hints(), "uncovered"))
+	}, "true")
 	e.lock.Lock()
 	said := 0
 	for _, raw := range e.heard[protocol.ShowMessageNotification.Method()] {
