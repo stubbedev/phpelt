@@ -6,7 +6,6 @@ import (
 	"io"
 
 	"github.com/stubbedev/phpkit/composer"
-	"github.com/stubbedev/phpkit/hostfs"
 )
 
 // Formatted is an answer that the formatter gives for a project, with all that it read for it.
@@ -55,15 +54,12 @@ func (f *Formatted) Host() composer.Host { return f.recording.Host() }
 // Changed gives what is another than when the answer was kept, and tells whether there is one.
 func (f *Formatted) Changed() (paths []string, known bool) { return f.changed, f.known }
 
-// Keep keeps the answer, unless it is the one that is kept or something changed since it was read. It ends the use.
+// Keep keeps the answer, unless it is the one that is kept. It ends the use.
 func (f *Formatted) Keep(answer any) error {
 	if f.known && len(f.changed) == 0 {
 		return errors.Join(used(f.keeping.path()), f.Close())
 	}
 	record, err := f.recording.Encode()
-	if errors.Is(err, hostfs.ErrChanging) {
-		return f.Close()
-	}
 	if err != nil {
 		return errors.Join(err, f.Close())
 	}

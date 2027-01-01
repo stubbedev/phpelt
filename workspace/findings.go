@@ -64,7 +64,7 @@ func summed(data []byte, identity string, to any) (bool, error) {
 	return true, json.Unmarshal(data[sha256.Size:], to)
 }
 
-// KeepFindings keeps what was found in all of the project, as JSON has it, unless it changed since it was read. It ends the
+// KeepFindings keeps what was found in all of the project, as JSON has it. It ends the
 // use of the project.
 func (r *Reading) KeepFindings(found any) error {
 	text, err := json.Marshal(found)

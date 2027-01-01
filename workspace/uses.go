@@ -71,7 +71,7 @@ func (k *keeping) restored(host composer.Host, was *kept) (*Known, error) {
 	return &Known{l, stored}, used(k.path())
 }
 
-// Keep keeps the project, unless it is kept or changed since it was read. It ends the use of the project.
+// Keep keeps the project, unless it is kept. It ends the use of the project.
 func (u *Uses) Keep(ctx context.Context) error {
 	if u.reading == nil {
 		return nil

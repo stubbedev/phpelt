@@ -35,10 +35,7 @@ func TestARecordTellsVersionsApart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	record, err := recording.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
+	record := recording.Encode()
 	c, err := change.FromDiff(os.DirFS("/"), "--- a/edited\n+++ b/edited\n@@ -1 +1 @@\n-before\n+after\n--- /dev/null\n+++ b/few/added\n@@ -0,0 +1 @@\n+added\n--- a/many/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n", 1, dir)
 	if err != nil {
 		t.Fatal(err)

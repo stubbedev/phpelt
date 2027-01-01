@@ -144,6 +144,24 @@ func TestKeeperReadsWhatChanged(t *testing.T) {
 	ask("a part of what was kept", workspace.Options{}, anew, wantCallers(2))
 }
 
+// TestKeeperKeepsWhatJustChanged reads a project for the first time right after an edit, and another time. Only the file that
+// may have changed after it was read is read again.
+func TestKeeperKeepsWhatJustChanged(t *testing.T) {
+	dir, cache := place(t), t.TempDir()
+	write(t, dir, callers(2))
+	time.Sleep(settled)
+	write(t, dir, map[string]string{"src/caller2.php": callers(3)["src/caller2.php"]})
+	for _, how := range []string{anew, edited} {
+		names, was, err := asked(t, keeperIn(t, cache), dir, workspace.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if was != how || !slices.Equal(names, wantCallers(3)) {
+			t.Errorf("the project was %s and has %v, want %s and %v", was, names, how, wantCallers(3))
+		}
+	}
+}
+
 // TestKeeperChecksAfterARestart damages what is kept as a system that goes down may.
 func TestKeeperChecksAfterARestart(t *testing.T) {
 	dir, cache := place(t), t.TempDir()

@@ -259,7 +259,7 @@ func (r *Reading) End() error {
 	return r.Close()
 }
 
-// KeepUses keeps the project with what uses what in it, unless it is kept, changed since it was read, or is one that nobody
+// KeepUses keeps the project with what uses what in it, unless it is kept or is one that nobody
 // keeps. It ends the use of the project.
 func (r *Reading) KeepUses(ctx context.Context) error {
 	if r.record != nil || r.keeping == nil {
@@ -354,13 +354,11 @@ func (k *keeping) edited(host composer.Host, was *kept, since *composer.Since) (
 	return read, used(k.path())
 }
 
-// keep writes what is known of the project, unless that changed since it was read. After an edit of few files the next one
+// keep writes what is known of the project. What changed after it was read is found changed when the project is opened
+// again. After an edit of few files the next one
 // may well follow before anybody asks again, so it waits for a second question about the same.
 func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Writer, identity string) error) error {
 	record, err := r.recording.Encode()
-	if errors.Is(err, hostfs.ErrChanging) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
