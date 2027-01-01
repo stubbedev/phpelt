@@ -179,7 +179,7 @@ func OfChange(ctx context.Context, before, after func() (*workspace.Opened, erro
 	if err != nil {
 		return nil, err
 	}
-	found, err := Of(ctx, now.Known(now.Graph()), asked, depth)
+	found, err := Of(ctx, now.Known(), asked, depth)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func OfChange(ctx context.Context, before, after func() (*workspace.Opened, erro
 	if err != nil {
 		return nil, err
 	}
-	former, err := Of(ctx, was.Known(was.Graph()), gone, depth)
+	former, err := Of(ctx, was.Known(), gone, depth)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func OfChange(ctx context.Context, before, after func() (*workspace.Opened, erro
 // Changed gives the members that a change is of, as they are after it or were where they are gone,
 // and the files of which nothing tells what the change does.
 func Changed(ctx context.Context, after *workspace.Opened, of *change.Change) ([]Asked, []Unknown, error) {
-	p := looked(after.Known(after.Graph()))
+	p := looked(after.Known())
 	found, err := changes.Of(of.Files, after.Templates(), after.Version)
 	if err != nil {
 		return nil, nil, err

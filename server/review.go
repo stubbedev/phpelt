@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/stubbedev/phpkit/session"
-
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/impact"
 	"github.com/stubbedev/phpelt/document"
@@ -85,12 +83,23 @@ func findUses(ctx context.Context, c *call, given []protocol.LSPAny) (any, error
 	if err != nil {
 		return nil, err
 	}
-	codes, err := review.Find(v.Known(v.Graph()), v.Root.Dir, of.Names)
+	var found *review.Uses
+	err = v.Ask(ctx, func() error {
+		found, err = v.asked(ctx, of)
+		return err
+	})
+	return found, errors.Join(err, v.stable())
+}
+
+// asked gives what uses the members that are named, the one at a position, or what changed.
+func (v *view) asked(ctx context.Context, of reviewed) (*review.Uses, error) {
+	known := v.Known()
+	codes, err := review.Find(known, v.Root.Dir, of.Names)
 	if err != nil {
 		return nil, err
 	}
 	if of.Position != nil {
-		p, err := c.at(ctx, of.URI)
+		p, err := v.at(ctx, of.URI)
 		if err != nil {
 			return nil, err
 		}
@@ -100,25 +109,13 @@ func findUses(ctx context.Context, c *call, given []protocol.LSPAny) (any, error
 		}
 		codes = append(codes, code)
 	}
-	var found *review.Uses
 	if len(codes) > 0 {
-		found, err = v.usesOf(ctx, codes, int(of.Depth))
-	} else {
-		found, err = v.usesOfChange(ctx, of)
+		asked, err := review.Named(known, codes)
+		if err != nil {
+			return nil, err
+		}
+		return review.Of(ctx, known, asked, int(of.Depth))
 	}
-	return found, errors.Join(err, v.stable())
-}
-
-func (v *view) usesOf(ctx context.Context, codes []session.Code, depth int) (*review.Uses, error) {
-	known := v.Known(v.Graph())
-	asked, err := review.Named(known, codes)
-	if err != nil {
-		return nil, err
-	}
-	return review.Of(ctx, known, asked, depth)
-}
-
-func (v *view) usesOfChange(ctx context.Context, of reviewed) (*review.Uses, error) {
 	differs, before, err := v.changed(ctx, of)
 	if err != nil {
 		return nil, err
@@ -156,7 +153,11 @@ func drawChange(ctx context.Context, c *call, given []protocol.LSPAny) (any, err
 	if err != nil {
 		return nil, err
 	}
-	found, err := review.Draw(ctx, before, v.now, differs, int(of.Depth))
+	var found *review.Graph
+	err = v.Ask(ctx, func() error {
+		found, err = review.Draw(ctx, before, v.now, differs, int(of.Depth))
+		return err
+	})
 	if err := errors.Join(err, v.stable()); err != nil {
 		return nil, err
 	}
@@ -186,15 +187,18 @@ func selectTests(ctx context.Context, c *call, given []protocol.LSPAny) (any, er
 	}
 	question := impact.Question{Change: differs, Before: before, After: v.now, Project: v.Root.Dir, Ignored: change.Below(v.Root.Dir, of.Ignored), Depth: int(of.Depth)}
 	var found *impact.Selection
-	if of.Report == "" {
-		found, err = impact.WithoutReport(ctx, question)
-	} else {
-		read, failed := v.baseline(of.Report, differs)
-		if failed != nil {
-			return nil, failed
+	err = v.Ask(ctx, func() error {
+		if of.Report == "" {
+			found, err = impact.WithoutReport(ctx, question)
+			return err
+		}
+		read, err := v.baseline(of.Report, differs)
+		if err != nil {
+			return err
 		}
 		found, err = impact.Select(ctx, question, read)
-	}
+		return err
+	})
 	if err := errors.Join(err, v.stable()); err != nil {
 		return nil, err
 	}

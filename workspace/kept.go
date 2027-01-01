@@ -256,7 +256,6 @@ func ReadAnew(host composer.Host, dir string, options Options) (*Reading, error)
 	if err != nil {
 		return nil, err
 	}
-	opened.graph = opened.Session.Graph()
 	return &Reading{Opened: opened, recording: recording}, nil
 }
 
@@ -309,7 +308,7 @@ func (k *keeping) edited(host composer.Host, was *kept, since *composer.Since) (
 	if err != nil {
 		return nil, err
 	}
-	read := &Reading{Opened: &Opened{now.Session, l, now.Graph}, keeping: k, recording: recording, was: was, change: now.Change}
+	read := &Reading{Opened: &Opened{graphedBy(now.Session, now.Graph), l}, keeping: k, recording: recording, was: was, change: now.Change}
 	if len(changed) == 0 {
 		read.record = bytes.Clone(was.record)
 	}

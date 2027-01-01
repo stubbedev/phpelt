@@ -397,7 +397,11 @@ func (v *view) reached(ctx context.Context, now *workspace.Opened, differs *chan
 		Change: differs, Before: v.before(differs), After: func() (*workspace.Opened, error) { return now, nil }, Project: v.Root.Dir,
 		Ignored: change.Below(v.Root.Dir, of.Ignored), WholeFiles: true,
 	}
-	selected, err := impact.Select(ctx, question, baseline)
+	var selected *impact.Selection
+	err = now.Ask(ctx, func() error {
+		selected, err = impact.Select(ctx, question, baseline)
+		return err
+	})
 	if err == nil && selected.Every {
 		for _, why := range selected.Reasons() {
 			v.log(protocol.MessageTypeInfo, "Every test is run: "+why)

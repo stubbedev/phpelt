@@ -56,10 +56,8 @@ type Project struct {
 
 // Opened is a project that is analysed.
 type Opened struct {
-	*session.Session
+	*graphed
 	Layout
-	// graph is that of a project that a Keeper gave, which knows already what is kept.
-	graph *session.Graph
 }
 
 // Layout is what a project says of itself: where its code is and how to look at it.
@@ -293,7 +291,11 @@ func (o *Opened) update(w work) ([]string, error) {
 		w.remove[i] = o.Autoload.Physical(path)
 	}
 	change, err := o.Update(sources, w.remove)
-	return change.Files, err
+	if err != nil {
+		return nil, err
+	}
+	o.note(change)
+	return change.Files, nil
 }
 
 func open(host composer.Host, dir string, options Options) (*Opened, error) {
@@ -324,7 +326,7 @@ func (l Layout) Open() (*Opened, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Opened{Session: s, Layout: l}, nil
+	return &Opened{graphedBy(s, s.Graph()), l}, nil
 }
 
 func (l *Layout) plugins() plugins.Set { return append(all.Plugins(), l.Settings.Plugin()) }

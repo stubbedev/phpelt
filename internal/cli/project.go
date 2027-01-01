@@ -140,7 +140,7 @@ func (a *App) known(ctx context.Context, c *chosen, use func(*workspace.Known) e
 		if err != nil {
 			return err
 		}
-		return use(project.Known(project.Graph()))
+		return use(project.Known())
 	}
 	project, err := keeper.Uses(a.Host, dir, c.options)
 	if err != nil {

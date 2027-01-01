@@ -45,7 +45,7 @@ func (k *Keeper) Uses(host composer.Host, dir string, options Options) (*Uses, e
 	if err != nil {
 		return nil, err
 	}
-	return &Uses{Known: read.Known(read.Graph()), reading: read}, nil
+	return &Uses{Known: read.Known(), reading: read}, nil
 }
 
 // restored gives a project in which nothing changed since it was kept, or nil where what was kept is of no use.
