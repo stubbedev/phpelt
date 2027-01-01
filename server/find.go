@@ -210,18 +210,27 @@ func (v *view) references(ctx context.Context, declared bool, of ...session.Symb
 	if err != nil {
 		return nil, err
 	}
-	at, out := v.places(), protocol.Locations{}
+	out, err := v.places().referred(found, declared)
+	if err != nil {
+		return nil, err
+	}
+	return out, v.stable()
+}
+
+// referred gives the places of references, with those that declare something if declared is set.
+func (p places) referred(found []session.Reference, declared bool) (protocol.Locations, error) {
+	out := protocol.Locations{}
 	for _, r := range found {
 		if r.Kind == session.ReferenceMayName || r.Kind == session.ReferenceDeclares && !declared {
 			continue
 		}
-		l, err := at.location(r.Path, r.Span)
+		l, err := p.location(r.Path, r.Span)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, l)
 	}
-	return out, v.stable()
+	return out, nil
 }
 
 func highlightUses(ctx context.Context, c *call, params protocol.DocumentHighlightParams) ([]protocol.DocumentHighlight, error) {

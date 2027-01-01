@@ -49,13 +49,18 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 	if ran.Older {
 		found = append(found, protocol.CodeLens{Command: &protocol.Command{Title: "the report of the tests is of another version of this file"}})
 	}
+	var referred []session.Symbol
 	add := func(of session.Symbol, span ast.Span, kind lensKind) {
 		if !p.Has(span) {
 			return
 		}
 		raw, err := protocol.Marshal(lens{asTarget(of, p.path), kind, params.TextDocument.URI})
-		if err == nil {
-			found = append(found, protocol.CodeLens{Range: p.Range(span), Data: raw})
+		if err != nil {
+			return
+		}
+		found = append(found, protocol.CodeLens{Range: p.Range(span), Data: raw})
+		if kind == lensReferences {
+			referred = append(referred, of)
 		}
 	}
 	by := func(at ast.Span, name string) {
@@ -101,6 +106,7 @@ func lenses(ctx context.Context, c *call, params protocol.CodeLensParams) ([]pro
 			}
 		}
 	})
+	c.lensed.show(params.TextDocument.URI, p.project, p.applied, referred)
 	return found, nil
 }
 
@@ -125,8 +131,11 @@ func resolveLens(ctx context.Context, c *call, l protocol.CodeLens) (protocol.Co
 		if found, err = v.places().declared(by); err != nil {
 			return l, err
 		}
-	} else if found, err = v.references(ctx, false, data.symbol()); err != nil {
-		return l, err
+	} else {
+		of := data.symbol()
+		if found, err = c.lensed.with(of, data.URI, v.project, v.applied).at(ctx, of, v.usesOfEach); err != nil {
+			return l, err
+		}
 	}
 	l.Command = &protocol.Command{Title: counted(len(found), word), Command: commandShow, Arguments: arguments(shown{data.URI, l.Range.Start, found})}
 	return l, nil

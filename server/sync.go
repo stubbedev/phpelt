@@ -95,6 +95,7 @@ func closed(s *Server, p protocol.DidCloseTextDocumentParams) error {
 	s.open = s.open.Without(d.URI)
 	s.lock.Unlock()
 	s.painted.drop(d.URI)
+	s.lensed.drop(d.URI)
 	if d.Read() && !document.Virtual(d.Path) {
 		s.covers.forget(s.work.Of(d.Path), d.Path)
 		s.work.Of(d.Path).Read(d.Path)

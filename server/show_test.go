@@ -132,15 +132,22 @@ func TestInlayHints(t *testing.T) {
 func TestLenses(t *testing.T) {
 	e := edit(t, everything(), shopFiles())
 	e.open("shop.php", shop)
-	var out []string
-	for _, l := range request(e, protocol.CodeLensRequest, protocol.CodeLensParams{TextDocument: e.id("shop.php")}) {
-		l = request(e, protocol.CodeLensResolveRequest, l)
-		text := e.texts["shop.php"]
-		out = append(out, text.Span(l.Range).Text(text.Src)+" "+l.Command.Title)
+	titles := func() string {
+		var out []string
+		for _, l := range request(e, protocol.CodeLensRequest, protocol.CodeLensParams{TextDocument: e.id("shop.php")}) {
+			l = request(e, protocol.CodeLensResolveRequest, l)
+			text := e.texts["shop.php"]
+			out = append(out, text.Span(l.Range).Text(text.Src)+" "+l.Command.Title)
+		}
+		return strings.Join(out, ", ")
 	}
 	want := "Priced 3 references, Priced 2 implementations, price 4 references, price 2 implementations, Item 1 reference, Item 1 implementation"
-	if got := strings.Join(out, ", "); !strings.HasPrefix(got, "Priced ") || !strings.Contains(got, "Item 1 reference, Item 1 implementation") {
+	if got := titles(); !strings.HasPrefix(got, "Priced ") || !strings.Contains(got, "Item 1 reference, Item 1 implementation") {
 		t.Errorf("%s, want %s", got, want)
+	}
+	e.open("src/more.php", "<?php\nfunction more(\\Shop\\Item $i): \\Shop\\Item { return $i; }\n")
+	if got := titles(); !strings.Contains(got, "Item 3 references") {
+		t.Error(got)
 	}
 }
 

@@ -28,6 +28,7 @@ func (s *Server) takeNotebook(was, book document.Notebook) {
 	for _, d := range before {
 		if !kept[d.URI] {
 			s.painted.drop(d.URI)
+			s.lensed.drop(d.URI)
 			s.reports.clear(s, d.URI)
 		}
 	}
@@ -81,6 +82,7 @@ func closedNotebook(s *Server, p protocol.DidCloseNotebookDocumentParams) error 
 	s.lock.Unlock()
 	for _, d := range cells {
 		s.painted.drop(d.URI)
+		s.lensed.drop(d.URI)
 		s.reports.clear(s, d.URI)
 	}
 	s.work.Of(was.Path).Remove(was.Path)

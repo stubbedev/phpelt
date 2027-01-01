@@ -57,6 +57,7 @@ type Server struct {
 	running  running
 	tokens   progressTokens
 	painted  painted
+	lensed   lensed
 	style    offeredStyle
 	watching watching
 	// mirror and homeless are settled by initialize, the latter for a client that names no folder.
