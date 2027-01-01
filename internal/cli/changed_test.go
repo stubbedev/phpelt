@@ -21,6 +21,9 @@ type edit struct {
 	gone     bool
 }
 
+// settled is how long after a change a project can be kept.
+const settled = 60 * time.Millisecond
+
 // repository copies a project of testdata into a repository of git with one commit.
 func repository(t *testing.T, name string) string {
 	t.Helper()
@@ -130,7 +133,6 @@ func TestUses(t *testing.T) {
 
 // TestAnalyzeKeeps compares what is found again with what an analysis from nothing finds, before and after an edit.
 func TestAnalyzeKeeps(t *testing.T) {
-	const settled = 60 * time.Millisecond
 	dir, cache := repository(t, "plain"), t.TempDir()
 	apply(t, dir, edit{path: "src/Wrong.php", to: wrong}, edit{path: "tests/Wrong.php", to: wrong})
 	same := func(what string) {

@@ -32,6 +32,8 @@ const (
 	keptFindings = ".findings"
 	// askedExt is of the file beside, which tells for which version of an edited project somebody asked last.
 	askedExt = ".asked"
+	// answeredExt is of the file beside, which has the last answer that rests on all that is kept.
+	answeredExt = ".answer"
 	// fewChanged is in how many files something may be found anew after an edit without that being worth to keep.
 	fewChanged = 200
 	// keptFor is how long a project is kept that nobody asks for, and keptMost how many bytes all may take.
@@ -195,7 +197,11 @@ type Reading struct {
 // Read gives a project with its code. It goes on from what is kept for who asks for uses, where only code changed since,
 // and is else read.
 func (k *Keeper) Read(host composer.Host, dir string, options Options) (*Reading, error) {
-	of, err := k.of(dir, options, keptUses)
+	return k.read(host, dir, options, keptUses)
+}
+
+func (k *Keeper) read(host composer.Host, dir string, options Options, kind string) (*Reading, error) {
+	of, err := k.of(dir, options, kind)
 	if err != nil {
 		return nil, err
 	}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stubbedev/phpkit/composer"
 
@@ -130,4 +131,39 @@ func TestCommands(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestFixesAreKept asks for the fixes of a project again and again while it changes. Each answer is that of who keeps none.
+func TestFixesAreKept(t *testing.T) {
+	dir, cache := project(t, map[string]string{"src/Cart.php": cart, "src/Shop.php": clean}), t.TempDir()
+	ask := func(what string, args ...string) {
+		t.Helper()
+		time.Sleep(settled)
+		wantExit, wantOut, wantErr := run(dir, "", false, append(args, "--check")...)
+		for range 3 {
+			if exit, out, err := cached(cache, dir, "", false, append(args, "--check")...); exit != wantExit || out != wantOut || err != wantErr {
+				t.Errorf("%s: %d\n%s%s\nwant %d\n%s%s", what, exit, out, err, wantExit, wantOut, wantErr)
+			}
+		}
+	}
+	set := func(name, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask("at first", "fix", "--strict")
+	ask("another rule", "fix", "--strict", "--rule", "unused-label")
+	ask("a file without", "fix", "--strict", "src/Shop.php")
+	set("src/Shop.php", strings.Replace(cart, "Cart", "Shop", 1))
+	ask("one more", "fix", "--strict")
+	set("src/Cart.php", fixed)
+	ask("one fixed by hand", "fix", "--strict")
+	if exit, out, err := cached(cache, dir, "", false, "fix", "--strict"); exit != 0 || out != "src/Shop.php\n" {
+		t.Errorf("fixing gives %d\n%s%s", exit, out, err)
+	}
+	if src, err := os.ReadFile(filepath.Join(dir, "src/Shop.php")); err != nil || string(src) != strings.Replace(fixed, "Cart", "Shop", 1) {
+		t.Errorf("the file is %v\n%s", err, src)
+	}
+	ask("all fixed", "fix", "--strict")
 }

@@ -4,8 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
+	"io"
+	"os"
 
 	"github.com/stubbedev/phpkit/composer"
+
+	"github.com/stubbedev/phpelt/internal/files"
 )
 
 // Findings reads what Reading.KeepFindings kept of a project. It gives a reading where that is not all as the project is:
@@ -35,12 +39,23 @@ func (k *Keeper) Findings(host composer.Host, dir string, options Options, found
 	return of.anew(host)
 }
 
+// Found gives a project with its code for who knows its findings. It goes on from what Reading.KeepFindings kept, where
+// only code changed since, and is else read.
+func (k *Keeper) Found(host composer.Host, dir string, options Options) (*Reading, error) {
+	return k.read(host, dir, options, keptFindings)
+}
+
 // found reads findings, and tells whether they are what was kept.
 func (k *kept) found(identity string, found any) (bool, error) {
-	if len(k.beside) < sha256.Size || sumOf(k.beside[sha256.Size:], identity) != [sha256.Size]byte(k.beside) {
+	return summed(k.beside, identity, found)
+}
+
+// summed reads what summing gave, and tells whether it is whole and rests on the identity.
+func summed(data []byte, identity string, to any) (bool, error) {
+	if len(data) < sha256.Size || sumOf(data[sha256.Size:], identity) != [sha256.Size]byte(data) {
 		return false, nil
 	}
-	return true, json.Unmarshal(k.beside[sha256.Size:], found)
+	return true, json.Unmarshal(data[sha256.Size:], to)
 }
 
 // KeepFindings keeps what was found in all of the project, as JSON has it, unless it changed since it was read. It ends the
@@ -54,6 +69,62 @@ func (r *Reading) KeepFindings(found any) error {
 		sum := sumOf(text, identity)
 		return append(sum[:], text...)
 	}, r.Store)
+}
+
+// answering is what an answer rests on: a project as it was kept, and the question.
+func (k *keeping) answering(record []byte, question any) (string, error) {
+	asked, err := json.Marshal(question)
+	return k.identity(record) + string(asked), err
+}
+
+// Answer reads what Reading.KeepAnswer kept for a question, and tells whether the project is still the same.
+func (k *Keeper) Answer(host composer.Host, dir string, options Options, question, answer any) (known bool, err error) {
+	of, err := k.of(dir, options, keptFindings)
+	if err != nil {
+		return false, err
+	}
+	was, err := openKept(of.path())
+	if was == nil || err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, was.Close()) }()
+	rests, err := of.answering(was.record, question)
+	if err != nil {
+		return false, err
+	}
+	data, err := os.ReadFile(of.path() + answeredExt)
+	if err != nil {
+		return false, unlessGone(err)
+	}
+	since, known := was.since(host)
+	if !known || len(since.Changed()) > 0 {
+		return false, nil
+	}
+	if known, err = summed(data, rests, answer); known && err == nil {
+		err = used(of.path())
+	}
+	return known, err
+}
+
+// KeepAnswer keeps the last answer to a question about a project, as JSON has it, if the project is as it was kept.
+func (r *Reading) KeepAnswer(question, answer any) error {
+	if !r.same {
+		return nil
+	}
+	k := r.keeping
+	rests, err := k.answering(r.was.record, question)
+	if err != nil {
+		return err
+	}
+	text, err := json.Marshal(answer)
+	if err != nil {
+		return err
+	}
+	return files.WriteAs(k.path()+answeredExt, 0o600, func(to io.Writer) error {
+		sum := sumOf(text, rests)
+		_, err := to.Write(append(sum[:], text...))
+		return err
+	})
 }
 
 // sumOf is of what is kept and what it rests on.

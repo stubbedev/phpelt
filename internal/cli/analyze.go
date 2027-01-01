@@ -73,7 +73,7 @@ func (f *findings) in(scope scope) (found []finding, files int) {
 }
 
 // analyzed gives what is found in a scope, or in more, to who shows it. It is what was kept, if nothing changed since, and
-// what is found in all of a project is kept.
+// what is found in all of a project is kept. The findings are good until show returns.
 func (a *App) analyzed(ctx context.Context, c *chosen, in scope, show func(all *findings, dir string) error) error {
 	keeper, dir, err := a.keeper(c)
 	if err != nil {
