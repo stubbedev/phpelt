@@ -30,6 +30,8 @@ const (
 	// keptUses and keptFindings are what the names of the files of what is kept end in.
 	keptUses     = ".uses"
 	keptFindings = ".findings"
+	// keptFormatted is of what the formatter found, which has no state.
+	keptFormatted = ".formatted"
 	// askedExt is of the file beside, which tells for which version of an edited project somebody asked last.
 	askedExt = ".asked"
 	// answeredExt is of the file beside, which has the last answer that rests on all that is kept.
@@ -315,7 +317,17 @@ func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Wr
 			return err
 		}
 	}
-	beside := besides(identity)
+	return k.write(record, besides(identity), func(to io.Writer) error {
+		if err := store(to, identity); err != nil {
+			return err
+		}
+		// Windows lets nothing take the place of a file that is mapped.
+		return r.Close()
+	})
+}
+
+// write writes what is kept: what it was read from, what else is known, and the state that store writes.
+func (k *keeping) write(record, beside []byte, store func(to io.Writer) error) error {
 	if err := os.MkdirAll(k.Keeper.dir, 0o700); err != nil {
 		return err
 	}
@@ -335,11 +347,7 @@ func (r *Reading) keep(besides func(identity string) []byte, store func(to io.Wr
 				return err
 			}
 		}
-		if err := store(to, identity); err != nil {
-			return err
-		}
-		// Windows lets nothing take the place of a file that is mapped.
-		return r.Close()
+		return store(to)
 	})
 }
 

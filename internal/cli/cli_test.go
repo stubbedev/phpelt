@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,37 +134,64 @@ func TestCommands(t *testing.T) {
 	}
 }
 
-// TestFixesAreKept asks for the fixes of a project again and again while it changes. Each answer is that of who keeps none.
-func TestFixesAreKept(t *testing.T) {
-	dir, cache := project(t, map[string]string{"src/Cart.php": cart, "src/Shop.php": clean}), t.TempDir()
-	ask := func(what string, args ...string) {
-		t.Helper()
-		time.Sleep(settled)
-		wantExit, wantOut, wantErr := run(dir, "", false, append(args, "--check")...)
-		for range 3 {
-			if exit, out, err := cached(cache, dir, "", false, append(args, "--check")...); exit != wantExit || out != wantOut || err != wantErr {
-				t.Errorf("%s: %d\n%s%s\nwant %d\n%s%s", what, exit, out, err, wantExit, wantOut, wantErr)
+// TestAnswersAreKept asks for the fixes of a project, and for what is not formatted in it, again and again while it changes.
+// Each answer is that of who keeps none.
+func TestAnswersAreKept(t *testing.T) {
+	shop := func(src string) string { return strings.Replace(src, "Cart", "Shop", 1) }
+	for _, tc := range []struct {
+		name, args string
+		// before has something to do, and after has not.
+		before, after string
+	}{
+		{"fix", "fix --strict", cart, fixed},
+		{"fix of a rule", "fix --strict --rule useless-cast", cart, fixed},
+		{"fix in a directory", "fix --strict src", cart, fixed},
+		{"fmt", "fmt", cart, pretty},
+		{"fmt in a directory", "fmt src", cart, pretty},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, cache := project(t, map[string]string{"src/Cart.php": tc.before, "src/Shop.php": clean, "other/Other.php": tc.before}), t.TempDir()
+			args := strings.Fields(tc.args)
+			check := append(slices.Clone(args), "--check")
+			ask := func(what string) {
+				t.Helper()
+				time.Sleep(settled)
+				wantExit, wantOut, wantErr := run(dir, "", false, check...)
+				for range 3 {
+					if exit, out, err := cached(cache, dir, "", false, check...); exit != wantExit || out != wantOut || err != wantErr {
+						t.Errorf("%s: %d\n%s%s\nwant %d\n%s%s", what, exit, out, err, wantExit, wantOut, wantErr)
+					}
+				}
 			}
-		}
+			set := func(name, src string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o640); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ask("at first")
+			set("src/Shop.php", shop(tc.before))
+			ask("one more")
+			set("src/Cart.php", tc.after)
+			ask("one done by hand")
+			set("src/New.php", strings.Replace(tc.before, "Cart", "New", 1))
+			ask("a new file")
+			if err := os.Remove(filepath.Join(dir, "src/New.php")); err != nil {
+				t.Fatal(err)
+			}
+			ask("a file less")
+			set("src/Cart.php", broken)
+			ask("one that does not parse")
+			set("src/Cart.php", tc.after)
+			ask("and does again")
+			if exit, out, err := cached(cache, dir, "", false, args...); exit != 0 || !strings.Contains(out, "src/Shop.php\n") || strings.Contains(out, "Cart.php") {
+				t.Errorf("doing it gives %d\n%s%s", exit, out, err)
+			}
+			if src, err := os.ReadFile(filepath.Join(dir, "src/Shop.php")); err != nil || string(src) != shop(tc.after) {
+				t.Errorf("the file is %v\n%s", err, src)
+			}
+			ask("all done")
+		})
 	}
-	set := func(name, src string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o640); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ask("at first", "fix", "--strict")
-	ask("another rule", "fix", "--strict", "--rule", "unused-label")
-	ask("a file without", "fix", "--strict", "src/Shop.php")
-	set("src/Shop.php", strings.Replace(cart, "Cart", "Shop", 1))
-	ask("one more", "fix", "--strict")
-	set("src/Cart.php", fixed)
-	ask("one fixed by hand", "fix", "--strict")
-	if exit, out, err := cached(cache, dir, "", false, "fix", "--strict"); exit != 0 || out != "src/Shop.php\n" {
-		t.Errorf("fixing gives %d\n%s%s", exit, out, err)
-	}
-	if src, err := os.ReadFile(filepath.Join(dir, "src/Shop.php")); err != nil || string(src) != strings.Replace(fixed, "Cart", "Shop", 1) {
-		t.Errorf("the file is %v\n%s", err, src)
-	}
-	ask("all fixed", "fix", "--strict")
 }

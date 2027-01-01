@@ -50,6 +50,12 @@ func (k *kept) found(identity string, found any) (bool, error) {
 	return summed(k.beside, identity, found)
 }
 
+// summing gives a text after the sum of it and of the identity that it rests on.
+func summing(text []byte, identity string) []byte {
+	sum := sumOf(text, identity)
+	return append(sum[:], text...)
+}
+
 // summed reads what summing gave, and tells whether it is whole and rests on the identity.
 func summed(data []byte, identity string, to any) (bool, error) {
 	if len(data) < sha256.Size || sumOf(data[sha256.Size:], identity) != [sha256.Size]byte(data) {
@@ -65,10 +71,7 @@ func (r *Reading) KeepFindings(found any) error {
 	if err != nil {
 		return err
 	}
-	return r.keep(func(identity string) []byte {
-		sum := sumOf(text, identity)
-		return append(sum[:], text...)
-	}, r.Store)
+	return r.keep(func(identity string) []byte { return summing(text, identity) }, r.Store)
 }
 
 // answering is what an answer rests on: a project as it was kept, and the question.
@@ -121,8 +124,7 @@ func (r *Reading) KeepAnswer(question, answer any) error {
 		return err
 	}
 	return files.WriteAs(k.path()+answeredExt, 0o600, func(to io.Writer) error {
-		sum := sumOf(text, rests)
-		_, err := to.Write(append(sum[:], text...))
+		_, err := to.Write(summing(text, rests))
 		return err
 	})
 }
