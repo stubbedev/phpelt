@@ -11,6 +11,7 @@ import (
 	"hash/fnv"
 	"io"
 	"io/fs"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -246,15 +247,28 @@ func (r *Reading) Close() error {
 	return was.Close()
 }
 
-// anew reads all of a project.
-func (k *keeping) anew(host composer.Host) (*Reading, error) {
+// Asked gives the files that the project was made of, as hostfs.Recording.Asked does.
+func (r *Reading) Asked() iter.Seq2[string, bool] { return r.recording.Asked() }
+
+// ReadAnew reads all of a project, which nobody keeps.
+func ReadAnew(host composer.Host, dir string, options Options) (*Reading, error) {
 	recording := composer.Record(host)
-	opened, err := open(recording.Host(), k.dir, k.options)
+	opened, err := open(recording.Host(), dir, options)
 	if err != nil {
 		return nil, err
 	}
 	opened.graph = opened.Session.Graph()
-	return &Reading{Opened: opened, keeping: k, recording: recording}, nil
+	return &Reading{Opened: opened, recording: recording}, nil
+}
+
+// anew is ReadAnew for a project that is to be kept.
+func (k *keeping) anew(host composer.Host) (*Reading, error) {
+	read, err := ReadAnew(host, k.dir, k.options)
+	if err != nil {
+		return nil, err
+	}
+	read.keeping = k
+	return read, nil
 }
 
 // goOn reads the files that changed of a project, or gives nil where it is not known that nothing else did. It closes what

@@ -123,7 +123,10 @@ func (a *App) check(ctx context.Context, c *checking) (err error) {
 	}
 	failed := k.run(ctx)
 	if k.compared != nil {
-		failed = errors.Join(failed, k.compared.Close())
+		failed = errors.Join(failed, a.keep(ctx, k.compared), k.compared.Close())
+	}
+	if k.alone != nil {
+		failed = errors.Join(failed, k.alone.Close())
 	}
 	return errors.Join(failed, k.store.Close())
 }
@@ -152,6 +155,8 @@ type checker struct {
 	last    *check.State
 	// compared are the last checked version of the project and this one, to which what is selected may refer.
 	compared *sides
+	// alone is the project where it was read without a change.
+	alone *workspace.Reading
 	// touched are the files that opening the project asked for, with whether that was for their text.
 	touched map[string]bool
 	means   run.Means
@@ -188,7 +193,7 @@ func (k *checker) run(ctx context.Context) (err error) {
 	if k.means, err = common.Means(); err != nil {
 		return err
 	}
-	k.opened = sync.OnceValues(k.tracedOpen)
+	k.opened = sync.OnceValues(k.open)
 	last, err := k.store.Load()
 	k.last = last
 	why := k.anew(last, err)
@@ -236,34 +241,43 @@ func (k *checker) run(ctx context.Context) (err error) {
 	return k.runEvery(ctx, next)
 }
 
-// tracedOpen opens the project and keeps what that asked of the disk.
-func (k *checker) tracedOpen() (*workspace.Opened, error) {
-	var lock sync.Mutex
-	k.touched = map[string]bool{}
-	traced := *k.App
-	done := false
-	traced.Host.FS = hostfs.Trace(k.Host.FS, func(path string, by hostfs.Access) {
-		lock.Lock()
-		defer lock.Unlock()
-		if done || by == hostfs.List {
-			return
-		}
-		if read, known := k.touched[path]; !known {
-			k.touched[strings.Clone(path)] = by == hostfs.Read
-		} else if by == hostfs.Read && !read {
-			k.touched[path] = true
-		}
-	})
-	project, err := traced.open(&k.chosen)
+// open gives the project on disk and notes what that asked of the disk.
+func (k *checker) open() (*workspace.Opened, error) {
+	read, err := k.read()
 	if err != nil {
 		return nil, err
 	}
 	// The settings of the runners are only read when they are asked for.
-	_, err = impact.Caches(project)
-	lock.Lock()
-	defer lock.Unlock()
-	done = true
-	return project, err
+	if _, err := impact.Caches(read.Opened); err != nil {
+		return nil, err
+	}
+	k.touched = map[string]bool{}
+	for path, text := range read.Asked() {
+		k.touched[strings.Clone(path)] = k.touched[path] || text
+	}
+	return read.Opened, nil
+}
+
+// read gives the project on disk, which is that after the change where one is looked at.
+func (k *checker) read() (*workspace.Reading, error) {
+	if k.compared != nil {
+		_, err := k.compared.After()
+		return k.compared.disk, err
+	}
+	keeper, err := k.keeps()
+	if err != nil {
+		return nil, err
+	}
+	if keeper == nil {
+		k.alone, err = workspace.ReadAnew(k.Host, k.dir, k.options)
+	} else {
+		k.alone, err = keeper.Read(k.Host, k.dir, k.options)
+	}
+	if err != nil {
+		return nil, err
+	}
+	k.unfollowed(&k.alone.Layout)
+	return k.alone, nil
 }
 
 // mark notes in a state what else the tests are set up by than what git tells of, before they run. Further are

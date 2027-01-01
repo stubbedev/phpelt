@@ -89,10 +89,18 @@ func (a *App) between(ctx context.Context, c *chosen, of *changed, use func(*sid
 		return err
 	}
 	used := use(s)
-	if s.versions != nil && (used == nil || errors.Is(used, errFound)) {
-		used = errors.Join(used, s.closeOthers(), a.keeping(ctx, s.versions.Keep(ctx, s.disk)))
+	if used == nil || errors.Is(used, errFound) {
+		used = errors.Join(used, a.keep(ctx, s))
 	}
 	return errors.Join(used, s.Close())
+}
+
+// keep keeps the project on disk once both sides were used.
+func (a *App) keep(ctx context.Context, s *sides) error {
+	if s.versions == nil {
+		return nil
+	}
+	return errors.Join(s.closeOthers(), a.keeping(ctx, s.versions.Keep(ctx, s.disk)))
 }
 
 // Close ends the use of both sides.
@@ -125,50 +133,46 @@ func (a *App) around(ctx context.Context, dir string, options workspace.Options,
 		return nil, err
 	}
 	s := &sides{Change: between, dir: dir}
-	read := func(files fs.FS) (*workspace.Opened, *workspace.Reading, error) {
+	version := func(files fs.FS) (*workspace.Reading, error) {
 		host := a.Host
 		host.FS = files
-		l, err := workspace.Read(host, dir, options)
-		if err != nil {
-			return nil, nil, err
-		}
-		opened, err := l.Open()
-		return opened, nil, err
+		return workspace.ReadAnew(host, dir, options)
 	}
 	if keeper != nil {
 		if s.versions, err = keeper.Versions(ctx, a.Host, dir, options); err != nil {
 			return nil, err
 		}
-		read = s.version
+		version = s.versions.Read
+	}
+	read := func(files fs.FS) (*workspace.Reading, error) {
+		reading, err := version(files)
+		if err != nil {
+			return nil, err
+		}
+		s.lock.Lock()
+		defer s.lock.Unlock()
+		s.read = append(s.read, reading)
+		return reading, nil
 	}
 	s.Before = sync.OnceValues(func() (*workspace.Opened, error) {
-		opened, _, err := read(between.Before())
-		return opened, err
+		reading, err := read(between.Before())
+		if err != nil {
+			return nil, err
+		}
+		return reading.Opened, nil
 	})
 	s.After = sync.OnceValues(func() (*workspace.Opened, error) {
-		opened, reading, err := read(between.After())
+		reading, err := read(between.After())
 		if err != nil {
 			return nil, err
 		}
 		if between.OnDisk() {
 			s.disk = reading
 		}
-		a.unfollowed(&opened.Layout)
-		return opened, nil
+		a.unfollowed(&reading.Layout)
+		return reading.Opened, nil
 	})
 	return s, nil
-}
-
-// version reads one from what is kept.
-func (s *sides) version(files fs.FS) (*workspace.Opened, *workspace.Reading, error) {
-	reading, err := s.versions.Read(files)
-	if err != nil {
-		return nil, nil, err
-	}
-	s.lock.Lock()
-	defer s.lock.Unlock()
-	s.read = append(s.read, reading)
-	return reading.Opened, reading, nil
 }
 
 func (a *App) patched(by *patch) (*change.Change, error) {
