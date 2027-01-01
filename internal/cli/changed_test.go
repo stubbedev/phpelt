@@ -144,8 +144,12 @@ func TestAnalyzeKeeps(t *testing.T) {
 				t.Errorf("%s, %v: exit %d and\n%s%s\nand not %d and\n%s%s", what, args, got, out, told, wantExit, want, wantTold)
 			}
 		}
-		if kept := keptProjects(t, cache); len(kept) != 2 {
-			t.Errorf("%s: %d are kept, want one for each level", what, len(kept))
+		kinds := map[string]int{}
+		for path := range keptProjects(t, cache) {
+			kinds[filepath.Ext(path)]++
+		}
+		if !maps.Equal(kinds, map[string]int{".state": 2, ".findings": 2}) {
+			t.Errorf("%s: kept are %v, want a state and the findings for each level", what, kinds)
 		}
 	}
 	time.Sleep(settled)

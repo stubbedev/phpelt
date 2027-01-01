@@ -381,7 +381,7 @@ func (p *Project) read(options Options) (*Reading, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, goesOn := read.Changed(); goesOn {
+	if read.was != nil {
 		for path, how := range read.Asked() {
 			p.origin.add(path, how)
 		}

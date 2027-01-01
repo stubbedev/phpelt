@@ -21,11 +21,11 @@ type Formatted struct {
 // Formatted reads what Formatted.Keep kept for a question, if that is the last that was asked. The answer that it gives is
 // to be found with its Host.
 func (k *Keeper) Formatted(host composer.Host, dir string, options Options, question, answer any) (*Formatted, error) {
-	of, err := k.of(dir, options, keptFormatted)
+	of, err := k.of(dir, options)
 	if err != nil {
 		return nil, err
 	}
-	was, err := openKept(of.path())
+	was, err := openKept(of.path(keptFormatted))
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (f *Formatted) Changed() (paths []string, known bool) { return f.changed, f
 // Keep keeps the answer, unless it is the one that is kept. It ends the use.
 func (f *Formatted) Keep(answer any) error {
 	if f.known && len(f.changed) == 0 {
-		return errors.Join(used(f.keeping.path()), f.Close())
+		return errors.Join(f.keeping.used(keptFormatted), f.Close())
 	}
 	record, err := f.recording.Encode()
 	if err != nil {
@@ -71,7 +71,7 @@ func (f *Formatted) Keep(answer any) error {
 	if err != nil {
 		return errors.Join(err, f.Close())
 	}
-	return f.keeping.write(record, summing(text, rests), func(io.Writer) error { return f.Close() })
+	return f.keeping.write(keptFormatted, record, about{}, summing(text, rests), func(io.Writer) error { return f.Close() })
 }
 
 // Close ends the use of what was kept.

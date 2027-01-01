@@ -51,7 +51,7 @@ func TestRestartedServer(t *testing.T) {
 	}
 	before := found("src/User.php")
 	e.restart()
-	if !kept(".opened") {
+	if !kept(".state") {
 		t.Fatal("nothing is kept of the project")
 	}
 	if got := found("src/User.php"); got != before || before == "" {
@@ -65,7 +65,7 @@ func TestRestartedServer(t *testing.T) {
 	if got := found("src/Page.php"); got == "" {
 		t.Error("the call of a method that is gone is not reported")
 	}
-	if _, ok := eventually(func() string { return strconv.FormatBool(kept(".opened.asked")) }, "true"); !ok {
+	if _, ok := eventually(func() string { return strconv.FormatBool(kept(".state.asked")) }, "true"); !ok {
 		t.Error("the server read all again after an edit")
 	}
 	if got := uses(`App\Cart::sum`); !strings.Contains(got, `App\\User::pay`) {

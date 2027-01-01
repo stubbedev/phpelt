@@ -14,7 +14,7 @@ import (
 type Versions struct {
 	keeping *keeping
 	host    composer.Host
-	// disk reads the version on disk and keeps it, unless something is kept that this one goes on from.
+	// disk reads the version on disk and keeps it, unless what is kept knows what uses what and this one goes on from it.
 	disk func() error
 
 	lock sync.Mutex
@@ -26,7 +26,7 @@ type Versions struct {
 
 // Versions gives those of the project in a directory.
 func (k *Keeper) Versions(ctx context.Context, host composer.Host, dir string, options Options) (*Versions, error) {
-	of, err := k.of(dir, options, keptUses)
+	of, err := k.of(dir, options)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +35,7 @@ func (k *Keeper) Versions(ctx context.Context, host composer.Host, dir string, o
 		if err != nil {
 			return err
 		}
-		if _, goesOn := read.Changed(); goesOn {
+		if read.knows == knowsUses {
 			return read.Close()
 		}
 		return errors.Join(read.KeepUses(ctx), read.Close())
@@ -61,11 +61,15 @@ func (v *Versions) Read(files fs.FS) (*Reading, error) {
 	return v.keeping.anew(host)
 }
 
-// again goes on from what is kept, which all versions share, or gives nil where that is not possible.
+// again goes on from what is kept, which all versions share, or gives nil where that is not possible or does not know what
+// uses what, which each would find out by itself.
 func (v *Versions) again(host composer.Host) (*Reading, error) {
 	was, err := v.shared()
 	if err != nil {
 		return nil, err
+	}
+	if was == nil || was.about.Knows < knowsUses {
+		return nil, was.Close()
 	}
 	since, known := was.since(host)
 	return v.keeping.goOn(host, was, since, known)
@@ -75,7 +79,7 @@ func (v *Versions) shared() (*kept, error) {
 	v.lock.Lock()
 	defer v.lock.Unlock()
 	if !v.opened {
-		was, err := openKept(v.keeping.path())
+		was, err := v.keeping.open(keptState)
 		if err != nil {
 			return nil, err
 		}

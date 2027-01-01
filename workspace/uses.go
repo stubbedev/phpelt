@@ -16,19 +16,19 @@ type Uses struct {
 	reading *Reading
 }
 
-// Uses gives a project to who asks what uses what in it. It is as it was kept where nothing changed since, goes on from that
-// where only code did, and is else read.
+// Uses gives a project to who asks what uses what in it. It is as it was kept where nothing changed since and that
+// was known, goes on from that where only code did, and is else read.
 func (k *Keeper) Uses(host composer.Host, dir string, options Options) (*Uses, error) {
-	of, err := k.of(dir, options, keptUses)
+	of, err := k.of(dir, options)
 	if err != nil {
 		return nil, err
 	}
-	was, err := openKept(of.path())
+	was, err := of.open(keptState)
 	if err != nil {
 		return nil, err
 	}
 	since, known := was.since(host)
-	if known && len(since.Changed()) == 0 {
+	if known && len(since.Changed()) == 0 && was.about.Knows == knowsUses {
 		restored, err := of.restored(host, was)
 		if err != nil {
 			return nil, errors.Join(err, was.Close())
@@ -68,7 +68,7 @@ func (k *keeping) restored(host composer.Host, was *kept) (*Known, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Known{l, stored}, used(k.path())
+	return &Known{l, stored}, k.used(keptState)
 }
 
 // Keep keeps the project, unless it is kept. It ends the use of the project.

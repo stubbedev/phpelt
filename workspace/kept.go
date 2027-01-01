@@ -28,19 +28,23 @@ import (
 )
 
 const (
-	// keptUses and keptFindings are what the names of the files of what is kept end in.
-	keptUses     = ".uses"
+	// keptState and keptFindings are what the names of the files of what is kept end in: the state of a project, which all go
+	// on from, and what was found in it.
+	keptState    = ".state"
 	keptFindings = ".findings"
-	// keptOpened is of a project that was opened, and not asked what uses what or what is found in it.
-	keptOpened = ".opened"
+	// keptAhead is of a state that is newer than the other one and knows less, which is there until that one is as new.
+	keptAhead = ".ahead"
 	// keptFormatted is of what the formatter found, which has no state.
 	keptFormatted = ".formatted"
 	// askedExt is of the file beside, which tells for which version of an edited project somebody asked last.
 	askedExt = ".asked"
 	// answeredExt is of the file beside, which has the last answer that rests on all that is kept.
 	answeredExt = ".answer"
-	// fewChanged is in how many files something may be found anew after an edit without that being worth to keep.
-	fewChanged = 200
+	// writtenWhile is how many bytes of a state are written in the time that it takes to analyse one of the source.
+	writtenWhile = 1 << 10
+	// askedOnce is how many times as much as it costs to write a state it has to cost to do without, for it to be written
+	// before anybody asked a second time.
+	askedOnce = 8
 	// keptFor is how long a project is kept that nobody asks for, and keptMost how many bytes all may take.
 	keptFor  = 30 * 24 * time.Hour
 	keptMost = 4 << 30
@@ -49,14 +53,15 @@ const (
 	// writtenFor is how long a file may take to be written. An older one was left by a process that was killed.
 	writtenFor = time.Hour
 	// keptFormat begins each file, and is another one whenever the front is.
-	keptFormat uint64 = 0x02_74_6c_65_70_68_70
+	keptFormat uint64 = 0x03_74_6c_65_70_68_70
 	// wordSize is what the parts of a kept project begin at a multiple of.
 	wordSize = 8
 )
 
 // Keeper keeps what is known of projects in a directory, so that it need not be found out again for what did not change.
-// Of each project it keeps the last of each kind, by what it was looked at with. Any number of processes may use the same
-// directory: a file takes the place of another one at once, and who has that open goes on with it.
+// Of each project it keeps one state, by what it was looked at with, and beside that what was found, which tells what state
+// it goes with. Any number of processes may use the same directory: a file takes the place of another one at once, and who has
+// that open goes on with it.
 type Keeper struct {
 	dir string
 	// build tells this program from all others, and boot this run of the system, or is empty where that is not known.
@@ -81,25 +86,25 @@ func NewKeeper(dir string) (*Keeper, error) {
 	return &Keeper{dir, string(build), boot}, err
 }
 
-// keeping is a kind of what is kept of a project, by how that is looked at.
+// keeping is what is kept of a project, by how that is looked at.
 type keeping struct {
 	*Keeper
 	dir     string
 	options Options
-	kind    string
-	// looked is what all of that kind rests on beside the files: this program, the project, and the options.
+	// looked is what all of that rests on beside the files: this program, the project, and the options.
 	looked string
 }
 
-func (k *Keeper) of(dir string, options Options, kind string) (*keeping, error) {
+func (k *Keeper) of(dir string, options Options) (*keeping, error) {
 	looked, err := json.Marshal([]any{k.build, dir, options})
-	return &keeping{k, dir, options, kind, string(looked)}, err
+	return &keeping{k, dir, options, string(looked)}, err
 }
 
-func (k *keeping) path() string {
+// path gives the file of a kind of what is kept.
+func (k *keeping) path(kind string) string {
 	of := fnv.New128a()
 	_, _ = io.WriteString(of, k.looked)
-	return filepath.Join(k.Keeper.dir, hex.EncodeToString(of.Sum(nil))+k.kind)
+	return filepath.Join(k.Keeper.dir, hex.EncodeToString(of.Sum(nil))+kind)
 }
 
 // recordSum tells the record of what a project was read from from all others. It is empty where there is none.
@@ -107,19 +112,23 @@ type recordSum string
 
 func sumOfRecord(record []byte) recordSum {
 	sum := sha256.Sum256(record)
-	return recordSum(sum[:])
+	return recordSum(hex.EncodeToString(sum[:]))
 }
 
 // identity is what is known of a project rests on, with what it was read from.
 func (k *keeping) identity(record recordSum) string { return k.looked + string(record) }
 
 // keptFront begins the file of a kept project. After it come the directory of that, the run of the system that wrote it,
-// the record of what it was read from, what else is kept, and its state, each from the next multiple of wordSize on.
-type keptFront struct{ format, dir, boot, record, beside uint64 }
+// the record of what it was read from, what the file is about, what else is kept, and its state, each from the next multiple of
+// wordSize on.
+type keptFront struct{ format, dir, boot, record, about, beside uint64 }
 
 type kept struct {
-	file                             *memory.ConstFile
-	dir, boot, record, beside, state []byte
+	kind                                   string
+	file                                   *memory.ConstFile
+	dir, boot, record, told, beside, state []byte
+	// about is what told has, for who opened it as one of a project.
+	about about
 	// recorded gives the sum of the record, and damaged checks the state, each once for all that share it.
 	recorded func() recordSum
 	damaged  func() error
@@ -148,7 +157,7 @@ func openKept(path string) (*kept, error) {
 	for _, part := range []struct {
 		to   *[]byte
 		size uint64
-	}{{&of.dir, front.dir}, {&of.boot, front.boot}, {&of.record, front.record}, {&of.beside, front.beside}} {
+	}{{&of.dir, front.dir}, {&of.boot, front.boot}, {&of.record, front.record}, {&of.told, front.about}, {&of.beside, front.beside}} {
 		if part.size > uint64(len(rest)) || filled(part.size) > uint64(len(rest)) {
 			return nil, file.Close()
 		}
@@ -197,26 +206,41 @@ func (k *kept) since(host composer.Host) (since *composer.Since, known bool) {
 	return composer.Compare(host, k.record)
 }
 
+// open opens what is kept of a kind, or gives nil where there is nothing or that is damaged.
+func (k *keeping) open(kind string) (*kept, error) {
+	was, err := openKept(k.path(kind))
+	if was == nil || err != nil {
+		return nil, err
+	}
+	was.kind = kind
+	if whole, err := summed(was.told, k.looked, &was.about); err != nil || !whole {
+		return nil, errors.Join(err, was.Close())
+	}
+	return was, nil
+}
+
 // Reading is a project that is read, with what has to be known to keep it. What it gives may refer to the file that it goes
 // on from, and is good until it is closed.
 type Reading struct {
 	*Opened
 	keeping   *keeping
+	host      composer.Host
 	recording *composer.Recording
 	was       *kept
-	change    session.Change
-	// record is that of what is kept where this is the project as it is now.
+	// change is what may be another than in the state that it goes on from, and knows what that has.
+	change session.Change
+	knows  knowing
+	// record is that of the state that is kept where this is the project as it is now.
 	record recordSum
+	// renews is the version that the kept findings are of, with what may be another now, or nil where that is not known.
+	renews *version
+	// found is the version that the kept findings are of where they are those of the project as it is now.
+	found recordSum
 }
 
-// Read gives a project with its code. It goes on from what is kept for who asks for uses, where only code changed since,
-// and is else read.
+// Read gives a project with its code. It goes on from what is kept, where only code changed since, and is else read.
 func (k *Keeper) Read(host composer.Host, dir string, options Options) (*Reading, error) {
-	return k.read(host, dir, options, keptUses)
-}
-
-func (k *Keeper) read(host composer.Host, dir string, options Options, kind string) (*Reading, error) {
-	of, err := k.of(dir, options, kind)
+	of, err := k.of(dir, options)
 	if err != nil {
 		return nil, err
 	}
@@ -228,39 +252,46 @@ func (k *Keeper) read(host composer.Host, dir string, options Options, kind stri
 
 // again goes on from what is kept, or gives nil where that is not possible.
 func (k *keeping) again(host composer.Host) (*Reading, error) {
-	was, err := openKept(k.path())
+	for _, kind := range [...]string{keptState, keptAhead} {
+		was, err := k.open(kind)
+		if err != nil {
+			return nil, err
+		}
+		since, known := was.since(host)
+		if read, err := k.goOn(host, was, since, known); read != nil || err != nil {
+			return read, err
+		}
+	}
+	return nil, nil
+}
+
+// Lasting is Read for who goes on with the project. What it gives is good until the process ends, also when the reading is
+// closed.
+func (k *Keeper) Lasting(host composer.Host, dir string, options Options) (*Reading, error) {
+	read, err := k.Read(host, dir, options)
 	if err != nil {
 		return nil, err
 	}
-	since, known := was.since(host)
-	return k.goOn(host, was, since, known)
+	read.was.share()
+	return read, nil
 }
 
-// Lasting gives a project to who goes on with it. It goes on from what is kept of it, of any kind that has no findings, and is
-// else read. What it gives is good until the process ends, also when the reading is closed.
-func (k *Keeper) Lasting(host composer.Host, dir string, options Options) (*Reading, error) {
-	var of *keeping
-	for _, kind := range [...]string{keptUses, keptOpened} {
-		var err error
-		if of, err = k.of(dir, options, kind); err != nil {
-			return nil, err
-		}
-		if read, err := of.again(host); err != nil {
-			return nil, err
-		} else if read != nil {
-			read.was.share()
-			return read, nil
-		}
-	}
-	return of.anew(host)
-}
-
-// KeepOpened keeps a project that Lasting gave as it was read, unless it is kept.
+// KeepOpened keeps a project that Lasting gave as it was read, unless it is kept or goes on from a state that knows more.
 func (r *Reading) KeepOpened() error {
-	if r.record != "" || r.keeping == nil || r.keeping.kind != keptOpened {
+	if r.record != "" || r.keeping == nil || r.knows > knowsDeclared {
 		return nil
 	}
-	return r.keep(nothingBesides, r.Store)
+	record, sum, err := r.recorded()
+	if err != nil {
+		return err
+	}
+	if r.was != nil {
+		if wanted, err := r.wanted(keptState, sum, r.change.Files); err != nil || !wanted {
+			return err
+		}
+	}
+	_, err = r.keepLess(record, sum, knowsDeclared)
+	return err
 }
 
 // End ends the reading of a project that goes on to be used.
@@ -272,17 +303,39 @@ func (r *Reading) End() error {
 // KeepUses keeps the project with what uses what in it, unless it is kept or is one that nobody
 // keeps. It ends the use of the project.
 func (r *Reading) KeepUses(ctx context.Context) error {
-	if r.record != "" || r.keeping == nil {
+	if r.record != "" && r.knows == knowsUses || r.keeping == nil {
 		return nil
 	}
 	if err := r.graph.ReadAll(ctx); err != nil {
 		return err
 	}
-	return r.keep(nothingBesides, func(to io.Writer, identity string) error { return r.graph.Store(ctx, to, identity) })
+	record, sum, err := r.recorded()
+	if err != nil {
+		return err
+	}
+	if r.was != nil && r.knows == knowsUses {
+		if wanted, err := r.wanted(keptState, sum, r.change.Files); err != nil || !wanted {
+			return err
+		}
+	}
+	versions, ahead, err := r.versions(record, sum)
+	if err != nil {
+		return err
+	}
+	if err := r.keep(keptState, record, sum, about{knowsUses, versions}, func(to io.Writer, identity string) error { return r.graph.Store(ctx, to, identity) }); err != nil || ahead {
+		return err
+	}
+	return r.keeping.remove(keptAhead)
 }
 
-// Changed gives what may be another than was kept, and tells whether the project goes on from that. Else it was read anew.
-func (r *Reading) Changed() (change session.Change, goesOn bool) { return r.change, r.was != nil }
+// Changed gives what may be another than in the findings that are kept, and tells whether there are any that the project goes
+// on from.
+func (r *Reading) Changed() (change session.Change, known bool) {
+	if r.renews == nil {
+		return change, false
+	}
+	return r.renews.change(), true
+}
 
 // Close ends the use of the project.
 func (r *Reading) Close() error {
@@ -314,7 +367,7 @@ func (k *keeping) anew(host composer.Host) (*Reading, error) {
 	if err != nil {
 		return nil, err
 	}
-	read.keeping = k
+	read.keeping, read.host = k, host
 	return read, nil
 }
 
@@ -357,36 +410,80 @@ func (k *keeping) edited(host composer.Host, was *kept, since *composer.Since) (
 	if err != nil {
 		return nil, err
 	}
-	read := &Reading{Opened: &Opened{graphedBy(now.Session, now.Graph), l}, keeping: k, recording: recording, was: was, change: now.Change}
+	read := &Reading{Opened: &Opened{graphedBy(now.Session, now.Graph), l}, keeping: k, host: host, recording: recording, was: was, change: now.Change, knows: was.about.Knows}
 	if len(changed) == 0 {
 		read.record = was.recorded()
 	}
-	return read, used(k.path())
+	return read, k.used(was.kind)
 }
 
-// keep writes what is known of the project. What changed after it was read is found changed when the project is opened
-// again. After an edit of few files the next one
-// may well follow before anybody asks again, so it waits for a second question about the same.
-func (r *Reading) keep(besides func(identity string) ([]byte, error), store func(to io.Writer, identity string) error) error {
+// recorded gives the record of what the project was read from. What changed after it was read is found changed when the
+// project is opened again.
+func (r *Reading) recorded() ([]byte, recordSum, error) {
 	record, err := r.recording.Encode()
-	if err != nil {
-		return err
+	return record, sumOfRecord(record), err
+}
+
+// wanted tells whether a version is to be kept in place of one that has the same but for what is found in some files. After an
+// edit the next one may well follow before anybody asks again, so it waits for a second question about the same, unless these
+// files are dear.
+func (r *Reading) wanted(kind string, sum recordSum, changed []string) (bool, error) {
+	if dear, err := r.dear(changed, askedOnce); dear || err != nil {
+		return dear, err
 	}
-	k := r.keeping
-	sum := sumOfRecord(record)
-	identity := k.identity(sum)
-	if r.was != nil && len(r.change.Files) <= fewChanged {
-		again, err := k.askedAgain(identity)
-		if err != nil || !again {
-			return err
+	return r.keeping.askedAgain(kind, r.keeping.identity(sum))
+}
+
+// dear tells whether it costs more to analyse some files again than to write so many states as the one that the project goes on
+// from.
+func (r *Reading) dear(files []string, states int) (bool, error) {
+	left := len(r.was.state) * states / writtenWhile
+	for _, path := range files {
+		src, err := r.Source(path)
+		if errors.Is(err, session.ErrNotAnalysed) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if left -= len(src); left < 0 {
+			return true, nil
 		}
 	}
-	beside, err := besides(identity)
+	return false, nil
+}
+
+// standing tells whether nothing is another than when something was recorded.
+func standing(host composer.Host, record []byte) bool {
+	since, known := composer.Compare(host, record)
+	return known && len(since.Changed()) == 0
+}
+
+// keepLess writes a state without what uses what, and tells which kind that is. It is kept beside one that knows more, which
+// others go on from.
+func (r *Reading) keepLess(record []byte, sum recordSum, knows knowing) (kind string, err error) {
+	there, err := r.keeping.open(keptState)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := k.write(record, beside, func(to io.Writer) error {
-		if err := store(to, identity); err != nil {
+	kind = keptState
+	if there != nil && there.about.Knows > knows {
+		kind = keptAhead
+	}
+	if err := there.Close(); err != nil {
+		return kind, err
+	}
+	return kind, r.keep(kind, record, sum, about{knows, []version{{Record: sum}}}, r.Store)
+}
+
+// remove removes a kind of what is kept, if it is there.
+func (k *keeping) remove(kind string) error { return unlessGone(os.Remove(k.path(kind))) }
+
+// keep writes a state of the project, which ends the use of that.
+func (r *Reading) keep(kind string, record []byte, sum recordSum, what about, store func(to io.Writer, identity string) error) error {
+	k := r.keeping
+	if err := k.write(kind, record, what, nil, func(to io.Writer) error {
+		if err := store(to, k.identity(sum)); err != nil {
 			return err
 		}
 		// Windows lets nothing take the place of a file that is mapped.
@@ -394,26 +491,30 @@ func (r *Reading) keep(besides func(identity string) ([]byte, error), store func
 	}); err != nil {
 		return err
 	}
-	r.record = sum
+	r.record, r.knows = sum, what.Knows
 	return nil
 }
 
-func nothingBesides(string) ([]byte, error) { return nil, nil }
-
-// write writes what is kept: what it was read from, what else is known, and the state that store writes.
-func (k *keeping) write(record, beside []byte, store func(to io.Writer) error) error {
+// write writes what is kept of a kind: what it was read from, what it is about, what else is known, and the state that store
+// writes.
+func (k *keeping) write(kind string, record []byte, what about, beside []byte, store func(to io.Writer) error) error {
+	text, err := json.Marshal(what)
+	if err != nil {
+		return err
+	}
+	told := summing(text, k.looked)
 	if err := os.MkdirAll(k.Keeper.dir, 0o700); err != nil {
 		return err
 	}
 	if err := k.forget(); err != nil {
 		return err
 	}
-	return files.WriteAs(k.path(), 0o600, func(to io.Writer) error {
-		front := keptFront{keptFormat, uint64(len(k.dir)), uint64(len(k.boot)), uint64(len(record)), uint64(len(beside))}
+	return files.WriteAs(k.path(kind), 0o600, func(to io.Writer) error {
+		front := keptFront{keptFormat, uint64(len(k.dir)), uint64(len(k.boot)), uint64(len(record)), uint64(len(told)), uint64(len(beside))}
 		if _, err := to.Write(memory.BorrowValueBytes(&front)); err != nil {
 			return err
 		}
-		for _, part := range [][]byte{[]byte(k.dir), []byte(k.boot), record, beside} {
+		for _, part := range [][]byte{[]byte(k.dir), []byte(k.boot), record, told, beside} {
 			if _, err := to.Write(part); err != nil {
 				return err
 			}
@@ -425,9 +526,9 @@ func (k *keeping) write(record, beside []byte, store func(to io.Writer) error) e
 	})
 }
 
-// askedAgain tells whether somebody asked for the same version of the project before, and notes which one it is.
-func (k *keeping) askedAgain(identity string) (bool, error) {
-	path, sum := k.path()+askedExt, sha256.Sum256([]byte(identity))
+// askedAgain tells whether somebody asked for the same version of a kind before, and notes which one it is.
+func (k *keeping) askedAgain(kind, identity string) (bool, error) {
+	path, sum := k.path(kind)+askedExt, sha256.Sum256([]byte(identity))
 	before, err := os.ReadFile(path) //nolint:gosec // The keeper names it itself.
 	if unlessGone(err) != nil {
 		return false, err
@@ -441,14 +542,20 @@ func (k *keeping) askedAgain(identity string) (bool, error) {
 	})
 }
 
-// used notes that somebody asked for a kept project, which another process may have removed since.
-func used(path string) error {
-	is, err := os.Stat(path)
-	if err == nil && time.Since(is.ModTime()) >= usedAgain {
-		now := time.Now()
-		err = os.Chtimes(path, now, now)
+// used notes that somebody asked for some kinds of what is kept, which another process may have removed since.
+func (k *keeping) used(kinds ...string) error {
+	for _, kind := range kinds {
+		path := k.path(kind)
+		is, err := os.Stat(path)
+		if err == nil && time.Since(is.ModTime()) >= usedAgain {
+			now := time.Now()
+			err = os.Chtimes(path, now, now)
+		}
+		if unlessGone(err) != nil {
+			return err
+		}
 	}
-	return unlessGone(err)
+	return nil
 }
 
 func unlessGone(err error) error {
