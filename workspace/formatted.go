@@ -34,7 +34,7 @@ func (k *Keeper) Formatted(host composer.Host, dir string, options Options, ques
 	if !known {
 		return f, nil
 	}
-	rests, err := of.answering(was.record, question)
+	rests, err := of.answering(was.recorded(), question)
 	if err == nil {
 		f.known, err = summed(was.beside, rests, answer)
 	}
@@ -63,7 +63,7 @@ func (f *Formatted) Keep(answer any) error {
 	if err != nil {
 		return errors.Join(err, f.Close())
 	}
-	rests, err := f.keeping.answering(record, f.question)
+	rests, err := f.keeping.answering(sumOfRecord(record), f.question)
 	if err != nil {
 		return errors.Join(err, f.Close())
 	}

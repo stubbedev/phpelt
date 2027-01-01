@@ -61,7 +61,7 @@ func (k *keeping) restored(host composer.Host, was *kept) (*Known, error) {
 	if err != nil {
 		return nil, err
 	}
-	stored, err := session.OpenStored(state, k.identity(was.record), host.FS, l.Autoload, l.Version)
+	stored, err := session.OpenStored(state, k.identity(was.recorded()), host.FS, l.Autoload, l.Version)
 	if errors.Is(err, session.ErrNotStored) {
 		return nil, nil
 	}

@@ -102,8 +102,16 @@ func (k *keeping) path() string {
 	return filepath.Join(k.Keeper.dir, hex.EncodeToString(of.Sum(nil))+k.kind)
 }
 
+// recordSum tells the record of what a project was read from from all others. It is empty where there is none.
+type recordSum string
+
+func sumOfRecord(record []byte) recordSum {
+	sum := sha256.Sum256(record)
+	return recordSum(sum[:])
+}
+
 // identity is what is known of a project rests on, with what it was read from.
-func (k *keeping) identity(record []byte) string { return k.looked + string(record) }
+func (k *keeping) identity(record recordSum) string { return k.looked + string(record) }
 
 // keptFront begins the file of a kept project. After it come the directory of that, the run of the system that wrote it,
 // the record of what it was read from, what else is kept, and its state, each from the next multiple of wordSize on.
@@ -112,8 +120,9 @@ type keptFront struct{ format, dir, boot, record, beside uint64 }
 type kept struct {
 	file                             *memory.ConstFile
 	dir, boot, record, beside, state []byte
-	// damaged checks the state once for all that share it.
-	damaged func() error
+	// recorded gives the sum of the record, and damaged checks the state, each once for all that share it.
+	recorded func() recordSum
+	damaged  func() error
 	// users are how many have yet to close it.
 	users atomic.Int32
 }
@@ -146,6 +155,7 @@ func openKept(path string) (*kept, error) {
 		*part.to, rest = rest[:part.size], rest[filled(part.size):]
 	}
 	of.state = rest
+	of.recorded = sync.OnceValue(func() recordSum { return sumOfRecord(of.record) })
 	of.damaged = sync.OnceValue(func() error { return session.CheckStored(of.state) })
 	return of, nil
 }
@@ -195,8 +205,8 @@ type Reading struct {
 	recording *composer.Recording
 	was       *kept
 	change    session.Change
-	// record is that of what is kept where this is the project as it is now, and else nil.
-	record []byte
+	// record is that of what is kept where this is the project as it is now.
+	record recordSum
 }
 
 // Read gives a project with its code. It goes on from what is kept for who asks for uses, where only code changed since,
@@ -247,7 +257,7 @@ func (k *Keeper) Lasting(host composer.Host, dir string, options Options) (*Read
 
 // KeepOpened keeps a project that Lasting gave as it was read, unless it is kept.
 func (r *Reading) KeepOpened() error {
-	if r.record != nil || r.keeping == nil || r.keeping.kind != keptOpened {
+	if r.record != "" || r.keeping == nil || r.keeping.kind != keptOpened {
 		return nil
 	}
 	return r.keep(nothingBesides, r.Store)
@@ -262,7 +272,7 @@ func (r *Reading) End() error {
 // KeepUses keeps the project with what uses what in it, unless it is kept or is one that nobody
 // keeps. It ends the use of the project.
 func (r *Reading) KeepUses(ctx context.Context) error {
-	if r.record != nil || r.keeping == nil {
+	if r.record != "" || r.keeping == nil {
 		return nil
 	}
 	if err := r.graph.ReadAll(ctx); err != nil {
@@ -340,7 +350,7 @@ func (k *keeping) edited(host composer.Host, was *kept, since *composer.Since) (
 	if err != nil {
 		return nil, err
 	}
-	now, err := session.Reopen(state, k.identity(was.record), changed, l.Root, l.Options.config(&l.Settings), l.plugins()...)
+	now, err := session.Reopen(state, k.identity(was.recorded()), changed, l.Root, l.Options.config(&l.Settings), l.plugins()...)
 	if errors.Is(err, session.ErrNotStored) || errors.Is(err, session.ErrOutdated) {
 		return nil, nil
 	}
@@ -349,7 +359,7 @@ func (k *keeping) edited(host composer.Host, was *kept, since *composer.Since) (
 	}
 	read := &Reading{Opened: &Opened{graphedBy(now.Session, now.Graph), l}, keeping: k, recording: recording, was: was, change: now.Change}
 	if len(changed) == 0 {
-		read.record = bytes.Clone(was.record)
+		read.record = was.recorded()
 	}
 	return read, used(k.path())
 }
@@ -363,7 +373,8 @@ func (r *Reading) keep(besides func(identity string) ([]byte, error), store func
 		return err
 	}
 	k := r.keeping
-	identity := k.identity(record)
+	sum := sumOfRecord(record)
+	identity := k.identity(sum)
 	if r.was != nil && len(r.change.Files) <= fewChanged {
 		again, err := k.askedAgain(identity)
 		if err != nil || !again {
@@ -383,7 +394,7 @@ func (r *Reading) keep(besides func(identity string) ([]byte, error), store func
 	}); err != nil {
 		return err
 	}
-	r.record = record
+	r.record = sum
 	return nil
 }
 

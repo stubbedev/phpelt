@@ -25,7 +25,7 @@ func (k *Keeper) Findings(host composer.Host, dir string, options Options, found
 	}
 	since, known := was.since(host)
 	if known {
-		if known, err = was.found(of.identity(was.record), found); err != nil {
+		if known, err = was.found(of.identity(was.recorded()), found); err != nil {
 			return nil, errors.Join(err, was.Close())
 		}
 	}
@@ -77,7 +77,7 @@ func (r *Reading) KeepFindings(found any) error {
 }
 
 // answering is what an answer rests on: a project as it was kept, and the question.
-func (k *keeping) answering(record []byte, question any) (string, error) {
+func (k *keeping) answering(record recordSum, question any) (string, error) {
 	asked, err := json.Marshal(question)
 	return k.identity(record) + string(asked), err
 }
@@ -97,7 +97,7 @@ func (k *Keeper) Answer(host composer.Host, dir string, options Options, questio
 	if !same || len(since.Changed()) > 0 {
 		return false, nil
 	}
-	if known, err = of.answered(was.record, question, answer); known && err == nil {
+	if known, err = of.answered(was.recorded(), question, answer); known && err == nil {
 		err = used(of.path())
 	}
 	return known, err
@@ -109,10 +109,10 @@ func (r *Reading) Answered(question, answer any) (known bool, err error) {
 	if r.was == nil {
 		return false, nil
 	}
-	return r.keeping.answered(r.was.record, question, answer)
+	return r.keeping.answered(r.was.recorded(), question, answer)
 }
 
-func (k *keeping) answered(record []byte, question, answer any) (known bool, err error) {
+func (k *keeping) answered(record recordSum, question, answer any) (known bool, err error) {
 	rests, err := k.answering(record, question)
 	if err != nil {
 		return false, err
@@ -126,7 +126,7 @@ func (k *keeping) answered(record []byte, question, answer any) (known bool, err
 
 // KeepAnswer keeps the last answer to a question about a project, as JSON has it, if the project is as it is kept.
 func (r *Reading) KeepAnswer(question, answer any) error {
-	if r.record == nil {
+	if r.record == "" {
 		return nil
 	}
 	k := r.keeping
