@@ -77,10 +77,15 @@ func saved(s *Server, p protocol.DidSaveTextDocumentParams) error {
 	if err != nil {
 		return err
 	}
+	told := of(s.client.workspace.DidChangeWatchedFiles).DynamicRegistration
 	if d.Read() && !document.Virtual(d.Path) {
-		s.covers.keep(s.work.Of(d.Path), d.Path, d.Whole.Src)
+		project := s.work.Of(d.Path)
+		s.covers.keep(project, d.Path, d.Whole.Src)
+		if !told {
+			project.Saved(d.Path)
+		}
 	}
-	if !of(s.client.workspace.DidChangeWatchedFiles).DynamicRegistration {
+	if !told {
 		s.readReports()
 	}
 	return nil
@@ -125,7 +130,9 @@ func changedOnDisk(s *Server, p protocol.DidChangeWatchedFilesParams) error {
 		case workspace.Origin:
 			again[project] = true
 		case workspace.Code:
-			if !paths[path] {
+			if paths[path] {
+				project.Saved(path)
+			} else {
 				project.Read(path)
 			}
 		}

@@ -47,7 +47,9 @@ type Project struct {
 	moved chan struct{}
 	edits map[string]edit
 	// open are the files that are worked in, as they are where that is, and not as on disk.
-	open map[string]bool
+	open map[string]string
+	// saved are the files that are others on the disk, which plugins read there.
+	saved map[string]bool
 	// began and last are when the first and the last of the edits on disk were told that are not applied.
 	began, last time.Time
 	reopen      bool
@@ -130,7 +132,7 @@ type Listener interface {
 func newProject(host composer.Host, keeper *Keeper, dir string, options Options, hear Listener) *Project {
 	p := &Project{
 		Dir: dir, host: host, keeper: keeper, hear: hear, options: options, moved: make(chan struct{}), reopen: true, taken: 1,
-		disk: host.FS, edits: map[string]edit{}, open: map[string]bool{}, turns: map[string]uint64{},
+		disk: host.FS, edits: map[string]edit{}, open: map[string]string{}, saved: map[string]bool{}, turns: map[string]uint64{},
 		origin: origin{asked: map[string]hostfs.Accesses{}},
 	}
 	p.host.FS = p.origin.traced(host.FS)
@@ -158,7 +160,7 @@ func (p *Project) Set(path, src string) {
 
 func (p *Project) write(path, src string) {
 	p.edits[path] = edit{src: src, kind: written}
-	p.open[path] = true
+	p.open[path] = src
 }
 
 func (p *Project) Remove(path string) {
@@ -173,10 +175,20 @@ func (p *Project) Read(path string) {
 	p.change(func() {
 		p.edits[path] = edit{kind: onDisk}
 		delete(p.open, path)
-		if p.last = time.Now(); p.began.IsZero() {
-			p.began = p.last
-		}
+		p.save(path)
 	})
+}
+
+// Saved tells that a file that is worked in is another on the disk.
+func (p *Project) Saved(path string) {
+	p.change(func() { p.save(path) })
+}
+
+func (p *Project) save(path string) {
+	p.saved[path] = true
+	if p.last = time.Now(); p.began.IsZero() {
+		p.began = p.last
+	}
 }
 
 // Reopen reads the project again, with other options. It answers as it was until that is done.
@@ -236,8 +248,10 @@ func (p *Project) Turn(path string) uint64 {
 
 type work struct {
 	edits map[string]edit
-	// open are the files that are worked in, sorted.
-	open    []string
+	// open are the files that are worked in.
+	open map[string]string
+	// saved are the files that are others on the disk, sorted.
+	saved   []string
 	reopen  bool
 	options Options
 	taken   uint64
@@ -267,8 +281,8 @@ func (p *Project) next(ctx context.Context) (work, bool) {
 		if p.applied < p.taken {
 			waits := p.waits()
 			if waits <= 0 {
-				w := work{p.edits, slices.Sorted(maps.Keys(p.open)), p.reopen, p.options, p.taken}
-				p.edits, p.reopen, p.began = map[string]edit{}, false, time.Time{}
+				w := work{p.edits, maps.Clone(p.open), slices.Sorted(maps.Keys(p.saved)), p.reopen, p.options, p.taken}
+				p.edits, p.saved, p.reopen, p.began = map[string]edit{}, map[string]bool{}, false, time.Time{}
 				p.lock.Unlock()
 				return w, true
 			}
@@ -300,6 +314,11 @@ func (p *Project) apply(w work) {
 	p.lock.Lock()
 	opened, failed := p.opened, p.failed
 	p.lock.Unlock()
+	if !w.reopen && opened != nil && len(w.saved) > 0 {
+		if err := panics.Caught(func() error { return opened.outdate(&w) }); err != nil {
+			p.hear.Failed(p, err)
+		}
+	}
 	var read *Reading
 	if w.reopen {
 		p.hear.Opening(p)
@@ -370,6 +389,20 @@ func (p *Project) read(options Options) (*Reading, error) {
 	return read, nil
 }
 
+// outdate has the project be read again where the plugins make something else of the files that are others on the disk, with what is
+// written where files are worked in.
+func (o *Opened) outdate(w *work) error {
+	outdated, err := o.Outdated(w.saved)
+	if err != nil || !outdated {
+		return err
+	}
+	w.reopen = true
+	for path, src := range w.open {
+		w.edits[path] = edit{src: src, kind: written}
+	}
+	return nil
+}
+
 // update takes in the edits. What could not be read is left as it was, and told.
 func (o *Opened) update(disk fs.FS, w work) ([]string, error) {
 	var sources []plugins.Source
@@ -399,9 +432,9 @@ func (o *Opened) update(disk fs.FS, w work) ([]string, error) {
 			sources = append(sources, plugins.Source{Path: physical, Src: e.src})
 		}
 	}
-	open := make([]string, len(w.open))
-	for i, path := range w.open {
-		open[i] = o.Autoload.Physical(path)
+	open := make([]string, 0, len(w.open))
+	for _, path := range slices.Sorted(maps.Keys(w.open)) {
+		open = append(open, o.Autoload.Physical(path))
 	}
 	o.Attend(open...)
 	if len(sources)+len(remove) == 0 {
