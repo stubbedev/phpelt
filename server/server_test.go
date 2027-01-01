@@ -113,6 +113,25 @@ func TestWorkspaceReports(t *testing.T) {
 	}
 }
 
+// TestWorkspaceReportsOfOpenFiles has the same said of an open file in the reports of the workspace and in its own.
+func TestWorkspaceReportsOfOpenFiles(t *testing.T) {
+	all := files()
+	all["src/bad.php"] = "<?php\necho 1;\n"
+	e := edit(t, everything(), all)
+	e.open("src/bad.php", "<?php\necho $missing;\n")
+	alone, _ := diagnosticsOf(e, "src/bad.php", "")
+	among := ""
+	for _, item := range request(e, protocol.WorkspaceDiagnosticRequest, protocol.WorkspaceDiagnosticParams{}).Items {
+		r := item.(*protocol.WorkspaceFullDocumentDiagnosticReport)
+		if r.URI == e.uri("src/bad.php") && r.Version != nil {
+			among = codes(r.Items)
+		}
+	}
+	if alone != "undefined-variable" || among != alone {
+		t.Errorf("%q alone, and %q in the workspace", alone, among)
+	}
+}
+
 func TestSettings(t *testing.T) {
 	e := edit(t, everything(), files())
 	e.open("src/x.php", "<?php\nfunction f($a) { return $a; }\n")

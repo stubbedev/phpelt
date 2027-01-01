@@ -185,13 +185,17 @@ func diagnoseWorkspace(ctx context.Context, c *call, params protocol.WorkspaceDi
 			turns[path], again = id, append(again, path)
 		}
 		open := map[string]*protocol.WorkspaceFullDocumentDiagnosticReport{}
-		err = v.CheckFiles(ctx, again, func(path, src string, issues []analyzer.Issue) {
+		err = session.CheckFiles(ctx, v.Session, again, func(path, src string, issues []analyzer.Issue) *protocol.WorkspaceFullDocumentDiagnosticReport {
 			_, tree, err := v.Tree(path)
 			if err != nil {
-				return
+				return nil
 			}
 			items := reported(document.NewText(src, c.client.encoding), tree, v.Issues(path, issues))
-			one := &protocol.WorkspaceFullDocumentDiagnosticReport{URI: v.uri(path), Version: v.version(path), ResultID: turns[path], Items: items}
+			return &protocol.WorkspaceFullDocumentDiagnosticReport{URI: v.uri(path), Version: v.version(path), ResultID: turns[path], Items: items}
+		}, func(path string, one *protocol.WorkspaceFullDocumentDiagnosticReport) {
+			if one == nil {
+				return
+			}
 			if len(v.byPath[path]) > 0 {
 				open[path] = one
 				return
