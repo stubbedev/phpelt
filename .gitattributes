@@ -1,1 +1,9 @@
 * -text
+
+# The archive that Composer installs has only the launcher.
+/* export-ignore
+/composer.json -export-ignore
+/LICENSE -export-ignore
+/README.md -export-ignore
+/composer -export-ignore
+/composer/*.go export-ignore
