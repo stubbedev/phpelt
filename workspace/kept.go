@@ -304,9 +304,10 @@ func (r *Reading) End() error {
 }
 
 // KeepUses keeps the project with what uses what in it, unless it is kept or is one that nobody
-// keeps. It ends the use of the project.
+// keeps. It ends the use of the project. One that is kept without its tests is kept again once somebody asked for these.
 func (r *Reading) KeepUses(ctx context.Context) error {
-	if r.record != "" && r.knows == knowsUses || r.keeping == nil {
+	tests := r.FoundTests()
+	if r.record != "" && r.knows == knowsUses && !tests || r.keeping == nil {
 		return nil
 	}
 	if err := r.graph.ReadAll(ctx); err != nil {
@@ -316,7 +317,7 @@ func (r *Reading) KeepUses(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if r.was != nil && r.knows == knowsUses {
+	if r.was != nil && r.knows == knowsUses && !tests {
 		if wanted, err := r.wanted(keptState, sum, r.change.Files); err != nil || !wanted {
 			return err
 		}

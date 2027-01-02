@@ -14,6 +14,7 @@ import (
 
 	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/session"
+	"github.com/stubbedev/phpkit/tests"
 
 	"github.com/stubbedev/phpelt/workspace"
 )
@@ -321,5 +322,43 @@ func TestKeeperForgets(t *testing.T) {
 	want := []string{filepath.Join(cache, ".writing"), filepath.Join(cache, "used.uses")}
 	if left := slices.Sorted(maps.Keys(keptIn(t, cache))); !slices.Equal(left, want) {
 		t.Errorf("left are %v, want %v", left, want)
+	}
+}
+
+// TestKeeperTakesInTests keeps a project before anybody asks for its tests, and has them in what is kept once somebody did.
+func TestKeeperTakesInTests(t *testing.T) {
+	dir, cache := place(t), t.TempDir()
+	write(t, dir, callers(1))
+	write(t, dir, map[string]string{
+		"src/CalledTest.php":             "<?php\nclass CalledTest extends PHPUnit\\Framework\\TestCase { public function testCalled(): void { called(); } }\n",
+		"src/TestCase.php":               "<?php\nnamespace PHPUnit\\Framework;\nabstract class TestCase {}\n",
+		"vendor/composer/installed.json": `{"packages": [{"name": "phpunit/phpunit", "version": "12.0.0", "install-path": "../phpunit/phpunit"}]}`,
+	})
+	time.Sleep(settled)
+	if _, _, err := asked(t, keeperIn(t, cache), dir, workspace.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, unknown := range []bool{true, false} {
+		read, err := keeperIn(t, cache).Read(composer.OSHost(), dir, workspace.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		if err := read.Tests(func(_ tests.Runner, found tests.Table) {
+			for _, test := range found.Tests {
+				names = append(names, test.Member())
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(names, []string{"CalledTest::testCalled"}) {
+			t.Errorf("the project has the tests %v", names)
+		}
+		if read.FoundTests() != unknown {
+			t.Errorf("the tests were looked for: %t, want %t", !unknown, unknown)
+		}
+		if err := errors.Join(read.KeepUses(t.Context()), read.Close()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
