@@ -22,9 +22,7 @@ func (e *editor) acted(at protocol.TextDocumentPositionParams, title string) map
 }
 
 func TestQuickFixes(t *testing.T) {
-	later := changing()
-	later.TextDocument.CodeAction = &protocol.CodeActionClientCapabilities{DataSupport: true, ResolveSupport: &protocol.ClientCodeActionResolveOptions{Properties: []string{"edit"}}}
-	for _, can := range []protocol.ClientCapabilities{changing(), later} {
+	for _, can := range []protocol.ClientCapabilities{changing(), resolving()} {
 		e := edit(t, can, shopFiles())
 		at := e.spot("src/here.php", "<?php\nnamespace App;\nnew Bo|ok(1);\n")
 		if got := e.acted(at, "Import Shop\\Book")["src/here.php"]; !strings.Contains(got, "use Shop\\Book;\n") {

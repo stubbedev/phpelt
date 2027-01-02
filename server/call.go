@@ -221,12 +221,18 @@ func (c *call) projectOf(path string) *workspace.Project {
 
 // inspect gives what the analyzer finds in the file.
 func (p *place) inspect() (session.Inspection, error) {
-	seen, err := p.Inspect(p.path)
+	return p.sameText(p.Inspect(p.path))
+}
+
+func (p *place) sameText(seen session.Inspection, err error) (session.Inspection, error) {
 	if err == nil && seen.Src != p.Src {
 		return seen, fmt.Errorf("%s: %w", p.uri, errModified)
 	}
 	return seen, err
 }
+
+// inspectUses is inspect with all that is known of the code.
+func (p *place) inspectUses() (session.Inspection, error) { return p.sameText(p.InspectUses(p.path)) }
 
 // readFile gives a file as it is on disk.
 func (s *Server) readFile(path string) (string, error) { return hostfs.ReadString(s.host.FS, path) }

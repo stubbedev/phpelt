@@ -11,6 +11,7 @@ import (
 
 	"github.com/stubbedev/phpkit/analyzer"
 	"github.com/stubbedev/phpkit/ast"
+	"github.com/stubbedev/phpkit/refactor"
 	"github.com/stubbedev/phpkit/session"
 
 	"github.com/stubbedev/phpelt/document"
@@ -76,14 +77,24 @@ func (p *place) diagnostics() ([]protocol.Diagnostic, error) {
 	return found, nil
 }
 
-// findings gives all that is reported of the file: what is wrong in it, and what no test did.
+// findings gives all that is reported of the file: what is wrong in it, and the hints.
 func (p *place) findings() ([]protocol.Diagnostic, error) {
 	found, err := p.diagnostics()
 	if err != nil {
 		return nil, err
 	}
+	hints, err := p.shownHints()
+	return append(found, hints...), err
+}
+
+// shownHints gives what the settings have shown of an open file: what no test did, and what could be simpler.
+func (p *place) shownHints() ([]protocol.Diagnostic, error) {
 	untested, err := p.untested()
-	return append(found, untested...), err
+	if err != nil {
+		return nil, err
+	}
+	suggested, err := p.suggested()
+	return append(untested, suggested...), err
 }
 
 // related gives the places of what an issue is about.
@@ -126,12 +137,15 @@ func syntaxError(text document.Text, e ast.Error, severity protocol.DiagnosticSe
 
 func resultID(turn uint64) string { return strconv.FormatUint(turn, 10) }
 
-// resultID numbers what is told of a file. That of an open one changes with the report of the tests as well.
+// resultID numbers what is told of a file. That of an open one changes with the report of the tests and the hints on simpler code as well.
 func (v *view) resultID(path string) string {
 	id := resultID(v.project.Turn(path))
 	if len(v.byPath[path]) > 0 {
 		_, turn := v.covers.last(v.project)
 		id += "-" + resultID(turn)
+		if v.settings.Simplify.Diagnostics {
+			id += "-" + refactor.Simplify.String()
+		}
 	}
 	return id
 }
@@ -211,11 +225,11 @@ func diagnoseWorkspace(ctx context.Context, c *call, params protocol.WorkspaceDi
 			if err != nil {
 				return report, err
 			}
-			untested, err := p.untested()
+			hints, err := p.shownHints()
 			if err != nil {
 				return report, err
 			}
-			open[path].Items = append(open[path].Items, untested...)
+			open[path].Items = append(open[path].Items, hints...)
 			report.Items = append(report.Items, open[path])
 		}
 	}

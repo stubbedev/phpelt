@@ -24,6 +24,7 @@ type Settings struct {
 	Hints     Hints    `json:"hints"`
 	OnSave    OnSave   `json:"onSave"`
 	Coverage  Coverage `json:"coverage"`
+	Simplify  Simplify `json:"simplify"`
 }
 
 // defaults are the settings of a client that has none.
@@ -51,11 +52,14 @@ func (s *Server) configure(set Settings) {
 	s.lock.Lock()
 	again := !reflect.DeepEqual(s.settings.Options, set.Options)
 	covers := s.settings.Coverage != set.Coverage
+	simplifies := s.settings.Simplify != set.Simplify
 	s.settings = set
 	open := s.open
 	s.lock.Unlock()
 	if covers {
 		s.coverAgain()
+	} else if simplifies {
+		s.showAgain()
 	}
 	if !again {
 		return
@@ -70,10 +74,15 @@ func (s *Server) configure(set Settings) {
 func (s *Server) coverAgain() {
 	s.covers.turned()
 	s.readReports()
+	s.showAgain()
+	s.aside(s.watch)
+}
+
+// showAgain has the open documents of all projects shown again.
+func (s *Server) showAgain() {
 	for _, p := range s.work.Projects() {
 		s.aside(func(ctx context.Context) { s.covers.refreshed(ctx, s, p) })
 	}
-	s.aside(s.watch)
 }
 
 // fetchSettings asks the client for the settings, if it can be asked.

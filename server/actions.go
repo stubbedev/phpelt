@@ -26,10 +26,10 @@ const (
 type action struct {
 	kind  protocol.CodeActionKind
 	title string
-	// issue is what goes away by it, if it is for one.
-	issue     *analyzer.Issue
-	preferred bool
-	todo      changes
+	// diagnostic is what goes away by it, if it is for one.
+	diagnostic *protocol.Diagnostic
+	preferred  bool
+	todo       changes
 }
 
 // offeredAction is what a client keeps of an action until somebody chooses it.
@@ -38,6 +38,8 @@ type offeredAction struct {
 	Range protocol.Range          `json:"range"`
 	Kind  protocol.CodeActionKind `json:"kind"`
 	Title string                  `json:"title"`
+	// Nth counts those before it that have the same kind and title.
+	Nth int `json:"nth,omitempty"`
 }
 
 // wants tells whether a client asks for a kind, which it does for all below one that it names.
@@ -59,7 +61,8 @@ func refactors(kind protocol.CodeActionKind) bool {
 	return wants([]protocol.CodeActionKind{protocol.CodeActionKindRefactor}, kind)
 }
 
-// actions gives what can be done at a place.
+// actions gives what can be done at a place. Writing the whole file simpler is only offered to who asks for actions of
+// its kind, as it looks at all of the file.
 func (p *place) actions(span ast.Span, only []protocol.CodeActionKind) (found []action, err error) {
 	if !p.Ours(p.path) {
 		return nil, nil
@@ -73,6 +76,11 @@ func (p *place) actions(span ast.Span, only []protocol.CodeActionKind) (found []
 			return nil, err
 		}
 	}
+	hints, hinted, err := p.hintFixes(span, only)
+	if err != nil {
+		return nil, err
+	}
+	found = append(found, hints...)
 	if kind := p.wholeKind(protocol.CodeActionKindSourceOrganizeImports); wants(only, kind) {
 		edits, err := p.organized()
 		if err != nil {
@@ -84,15 +92,31 @@ func (p *place) actions(span ast.Span, only []protocol.CodeActionKind) (found []
 		known := func(issue analyzer.Issue) bool { return len(p.Issues(p.path, []analyzer.Issue{issue})) > 0 }
 		found = p.whole(found, kind, "Fix all that has one safe fix", fixes.All(p.Session, p.path, seen, known))
 	}
+	if kind := p.wholeKind(kindSimplify); len(only) > 0 && wants(only, kind) {
+		edits, err := p.wholeSimpler()
+		if err != nil {
+			return nil, err
+		}
+		found = p.whole(found, kind, titleSimplify, edits)
+	}
 	if !wants(only, protocol.CodeActionKindRefactor) && !slices.ContainsFunc(only, refactors) {
 		return found, nil
 	}
 	for _, r := range refactor.At(p.Session, p.path, seen, span) {
-		if kind := refactorings[r.Kind]; wants(only, kind) {
+		if kind := refactorings[r.Kind]; wants(only, kind) && !hinted[refactored{r.Rule, r.Span}] {
 			found = append(found, action{kind: kind, title: r.Title, todo: changes{edits: r.Edits, files: r.Files}})
 		}
 	}
-	return found, nil
+	if span.Start == span.End || !wants(only, protocol.CodeActionKindRefactorRewrite) {
+		return found, nil
+	}
+	simpler, err := p.simpler(span)
+	for _, r := range simpler {
+		if !hinted[refactored{r.Rule, r.Span}] {
+			found = append(found, action{kind: protocol.CodeActionKindRefactorRewrite, title: p.titled(r, span), todo: changes{edits: r.Edits}})
+		}
+	}
+	return found, err
 }
 
 // wholeKind gives the kind of an action for the whole file, which in a cell is all of the notebook.
@@ -126,20 +150,21 @@ func (p *place) quickFixes(seen session.Inspection, span ast.Span) (found []acti
 		if at := issue.Focus(); at.End < span.Start || span.End < at.Start {
 			continue
 		}
+		wrong := diagnosticOf(p.Text, issue)
 		fixed := fixes.For(p.Session, p.path, seen, issue)
 		for _, fix := range fixed {
 			found = append(found, action{
-				kind: protocol.CodeActionKindQuickFix, title: fix.Title, issue: &issue, preferred: len(fixed) == 1 && !fix.Unfinished,
+				kind: protocol.CodeActionKindQuickFix, title: fix.Title, diagnostic: &wrong, preferred: len(fixed) == 1 && !fix.Unfinished,
 				todo: changes{edits: map[string]ast.TextEdits{fix.Path: fix.Edits}},
 			})
 		}
 		if fix, ok := fixes.Suppress(seen, issue); ok {
 			found = append(found, action{
-				kind: protocol.CodeActionKindQuickFix, title: fix.Title, issue: &issue,
+				kind: protocol.CodeActionKindQuickFix, title: fix.Title, diagnostic: &wrong,
 				todo: changes{edits: map[string]ast.TextEdits{p.path: fix.Edits}},
 			})
 		}
-		known, err := p.accept(issue)
+		known, err := p.accept(issue, &wrong)
 		if err != nil {
 			return nil, err
 		}
@@ -150,7 +175,7 @@ func (p *place) quickFixes(seen session.Inspection, span ast.Span) (found []acti
 
 // accept offers to put an issue in the baseline of the project, under each name that it may have
 // there. The baseline is read from its file, so one that is being edited is left alone.
-func (p *place) accept(issue analyzer.Issue) (found []action, err error) {
+func (p *place) accept(issue analyzer.Issue, wrong *protocol.Diagnostic) (found []action, err error) {
 	file, known, err := p.Settings.Accept(p.host.FS, p.path, issue.Code)
 	if err != nil || len(known) == 0 {
 		return nil, err
@@ -166,7 +191,7 @@ func (p *place) accept(issue analyzer.Issue) (found []action, err error) {
 			title += titleAs + one.Name
 		}
 		found = append(found, action{
-			kind: protocol.CodeActionKindQuickFix, title: title, issue: &issue,
+			kind: protocol.CodeActionKindQuickFix, title: title, diagnostic: wrong,
 			todo: changes{edits: map[string]ast.TextEdits{file: {one.Edit}}},
 		})
 	}
@@ -185,13 +210,18 @@ func codeActions(ctx context.Context, c *call, params protocol.CodeActionParams)
 	can := of(c.client.textDocument.CodeAction)
 	later := can.DataSupport && slices.Contains(of(can.ResolveSupport).Properties, propertyEdit)
 	out := make([]protocol.CodeActionResultItem, 0, len(found))
+	before := map[offeredAction]int{}
 	for _, a := range found {
+		offered := offeredAction{URI: p.uri, Range: params.Range, Kind: a.kind, Title: a.title}
+		nth := before[offered]
+		before[offered]++
+		offered.Nth = nth
 		item := &protocol.CodeAction{Title: a.title, Kind: a.kind, IsPreferred: a.preferred}
-		if a.issue != nil {
-			item.Diagnostics = []protocol.Diagnostic{diagnosticOf(p.Text, *a.issue)}
+		if a.diagnostic != nil {
+			item.Diagnostics = []protocol.Diagnostic{*a.diagnostic}
 		}
 		if later {
-			if item.Data, err = protocol.Marshal(offeredAction{p.uri, params.Range, a.kind, a.title}); err != nil {
+			if item.Data, err = protocol.Marshal(offered); err != nil {
 				return nil, err
 			}
 		} else {
@@ -229,11 +259,11 @@ func resolveAction(ctx context.Context, c *call, item protocol.CodeAction) (prot
 	if err != nil {
 		return item, err
 	}
-	at := slices.IndexFunc(found, func(a action) bool { return a.kind == offered.Kind && a.title == offered.Title })
-	if at < 0 {
+	found = slices.DeleteFunc(found, func(a action) bool { return a.kind != offered.Kind || a.title != offered.Title })
+	if offered.Nth >= len(found) {
 		return item, errModified
 	}
-	item.Edit, _, err = p.edit(found[at].todo)
+	item.Edit, _, err = p.edit(found[offered.Nth].todo)
 	return item, err
 }
 

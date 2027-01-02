@@ -291,7 +291,14 @@ The client gives them as the section `phpelt`, or as `initializationOptions`.
 | `hints.variableTypes` | `false` | the types of variables as well |
 | `coverage.report` | `"coverage.json"` | the report to show, below the project, or empty for none |
 | `coverage.diagnostics` | `true` | hints on what no test reached |
+| `simplify.diagnostics` | `false` | hints on code that could be simpler, whose quick fix writes it so |
 | `telemetry` | `false` | tell the client how long opening a project took |
+
+### Simpler code in the editor
+
+What `phpelt fix --simplify` does is offered as a refactoring at the cursor and in the selection, and for the whole file
+as the source action `source.simplify`, which an editor may also run when it saves. With `simplify.diagnostics` such
+code has a hint too.
 
 ### Coverage in the editor
 

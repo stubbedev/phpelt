@@ -37,12 +37,9 @@ func hints(ctx context.Context, c *call, params protocol.InlayHintParams) ([]pro
 	if err != nil {
 		return nil, err
 	}
-	seen, err := p.InspectUses(p.path)
+	seen, err := p.inspectUses()
 	if err != nil {
 		return nil, err
-	}
-	if seen.Src != p.Src {
-		return nil, errModified
 	}
 	var found []hintsof.Hint
 	p.Read(func(in session.Declarations) {

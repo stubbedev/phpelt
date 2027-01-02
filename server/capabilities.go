@@ -8,7 +8,7 @@ import (
 	"github.com/stubbedev/phpelt/protocol"
 )
 
-var actionKinds = []protocol.CodeActionKind{protocol.CodeActionKindQuickFix, protocol.CodeActionKindRefactor, protocol.CodeActionKindSourceOrganizeImports, protocol.CodeActionKindSourceFixAll, protocol.CodeActionKindNotebook}
+var actionKinds = []protocol.CodeActionKind{protocol.CodeActionKindQuickFix, protocol.CodeActionKindRefactor, protocol.CodeActionKindSourceOrganizeImports, protocol.CodeActionKindSourceFixAll, kindSimplify, protocol.CodeActionKindNotebook}
 
 // styleTriggers end what is formatted while it is typed.
 var styleTriggers = []string{"}", ";"}

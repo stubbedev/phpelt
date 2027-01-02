@@ -200,13 +200,21 @@ func TestLimitsOfAKeystroke(t *testing.T) {
 	if raced {
 		t.Skip("the race detector allocates as well")
 	}
+	for name, settings := range map[string]string{"as it comes": "{}", "with hints on simpler code": hintsOnSimpler} {
+		t.Run(name, func(t *testing.T) { limitKeystroke(t, settings) })
+	}
+}
+
+func limitKeystroke(t *testing.T, settings string) {
 	files := shopFiles()
 	for i := range filesHeld {
 		files[fmt.Sprintf("src/Basket%d.php", i)] = strings.ReplaceAll(played, "Basket", fmt.Sprintf("Basket%d", i))
 	}
 	e := edit(t, changing(), files)
 	const name = "src/Basket1.php"
-	e.open(name, files[name])
+	src := files[name] + "<?php\n$twice = function (int $n): int { return $n * 2; };\n"
+	e.open(name, src)
+	e.hinting(e.id(name), settings)
 	ask := func() (sent int) {
 		id := e.id(name)
 		for _, one := range []struct {
