@@ -57,11 +57,11 @@ func (t *Tests) parse(args []string) (command, error) {
 		c.missing = fmt.Errorf("%s is not installed: %w", args[0], err)
 		return c, nil
 	}
+	c.args = append([]string{path}, args[1:]...)
 	if err != nil || !is {
 		return c, err
 	}
 	c.script, c.options = path, args[1:]
-	c.args = append([]string{path}, args[1:]...)
 	c.byName = true
 	return c, nil
 }
