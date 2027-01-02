@@ -145,11 +145,11 @@ func TestCommands(t *testing.T) {
 		{name: "complete the rules of fix", args: "__complete fix --rule arrow", files: map[string]string{"src/a.php": clean}, out: "arrow-function\n"},
 		{name: "a rule that is a matter of choice", args: "fix --rule extract-method", exit: 2, err: `no rule "extract-method" has fixes`},
 		{name: "a rule without fixes", args: "fix --rule nope", exit: 2, err: `no rule "nope" has fixes`},
-		{name: "format", args: "fmt", files: map[string]string{"src/Cart.php": cart, "vendor/a/a.php": cart, "node_modules/a/a.php": cart}, out: "src/Cart.php\n", err: "1 of 1 file formatted\n", is: map[string]string{"src/Cart.php": pretty, "vendor/a/a.php": cart, "node_modules/a/a.php": cart}},
-		{name: "files to format", args: "fmt --check", files: map[string]string{"src/Cart.php": cart}, exit: 1, out: "src/Cart.php\n", err: "1 of 1 file not formatted\n", is: map[string]string{"src/Cart.php": cart}},
-		{name: "format around broken code", args: "fmt", files: map[string]string{"src/Cart.php": cart, "src/Shop.php": broken}, exit: 2, err: "Shop.php:3:1: ", is: map[string]string{"src/Cart.php": pretty, "src/Shop.php": broken}},
-		{name: "format standard input", args: "fmt - --as src/Cart.php", stdin: cart, out: pretty},
-		{name: "a path for nothing", args: "fmt --as src/Cart.php", exit: 2, err: "--as is for code from standard input"},
+		{name: "format", args: "format", files: map[string]string{"src/Cart.php": cart, "vendor/a/a.php": cart, "node_modules/a/a.php": cart}, out: "src/Cart.php\n", err: "1 of 1 file formatted\n", is: map[string]string{"src/Cart.php": pretty, "vendor/a/a.php": cart, "node_modules/a/a.php": cart}},
+		{name: "files to format", args: "format --check", files: map[string]string{"src/Cart.php": cart}, exit: 1, out: "src/Cart.php\n", err: "1 of 1 file not formatted\n", is: map[string]string{"src/Cart.php": cart}},
+		{name: "format around broken code", args: "format", files: map[string]string{"src/Cart.php": cart, "src/Shop.php": broken}, exit: 2, err: "Shop.php:3:1: ", is: map[string]string{"src/Cart.php": pretty, "src/Shop.php": broken}},
+		{name: "format standard input", args: "format - --as src/Cart.php", stdin: cart, out: pretty},
+		{name: "a path for nothing", args: "format --as src/Cart.php", exit: 2, err: "--as is for code from standard input"},
 		{name: "no such command below another", args: "coverage nope", exit: 2, err: `error: no such command: "coverage nope"` + "\n"},
 		{name: "two connections", args: "lsp --socket 1 --pipe a", exit: 2, err: "socket"},
 	} {
@@ -197,8 +197,8 @@ func TestAnswersAreKept(t *testing.T) {
 		{"fix in a directory", "fix --strict src", cart, fixed},
 		{"simplify", "fix --simplify", doubler, doubles},
 		{"simplify by a rule", "fix --rule arrow-function", doubler, doubles},
-		{"fmt", "fmt", cart, pretty},
-		{"fmt in a directory", "fmt src", cart, pretty},
+		{"format", "format", cart, pretty},
+		{"format in a directory", "format src", cart, pretty},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

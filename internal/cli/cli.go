@@ -182,7 +182,7 @@ check, also where the tests pass and PHP cannot measure.`,
 	root.SetOut(a.Stdout)
 	root.SetErr(a.Stderr)
 	root.AddGroup(&cobra.Group{ID: groupCode, Title: "Code:"}, &cobra.Group{ID: groupCoverage, Title: "Coverage:"}, &cobra.Group{ID: groupEditor, Title: "Editor:"})
-	root.AddCommand(a.analyzeCmd(), a.fixCmd(), a.fmtCmd(), a.usesCmd(), a.graphCmd(), a.coverageCmd(), a.lspCmd())
+	root.AddCommand(a.analyzeCmd(), a.fixCmd(), a.formatCmd(), a.usesCmd(), a.graphCmd(), a.coverageCmd(), a.lspCmd())
 	return root
 }
 

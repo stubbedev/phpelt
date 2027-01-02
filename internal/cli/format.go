@@ -22,21 +22,20 @@ const (
 	phpExtension = ".php"
 )
 
-func (a *App) fmtCmd() *cobra.Command {
+func (a *App) formatCmd() *cobra.Command {
 	var of chosen
 	var tool, as string
 	check := false
 	tools := []string{style.Pint.String(), style.Mago.String()}
 	cmd := &cobra.Command{
-		Use:   "fmt [path]...",
+		Use:   "format [path]...",
 		Short: "Format the code as Pint or mago does",
 		Long: `Format the code of a project, or some of its files and directories, as the tool
 does that it has a configuration for: pint.json or mago.toml. A project without
 one is formatted as Pint does, by PER unless it requires Pint.
 
 With - as the path the code comes from standard input and goes to standard output.`,
-		Example: "  phpelt fmt\n  phpelt fmt --check src\n  phpelt fmt - --as src/Cart.php < src/Cart.php",
-		Aliases: []string{"format"},
+		Example: "  phpelt format\n  phpelt format --check src\n  phpelt format - --as src/Cart.php < src/Cart.php",
 		GroupID: groupCode,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var by style.Formatter

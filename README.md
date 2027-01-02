@@ -48,7 +48,7 @@ Binaries of older versions stay in the directory, `phpelt/bin` in the cache dire
 |---|---|
 | `phpelt analyze [path]...` | report what is wrong, as `text`, `json` or `github` annotations |
 | `phpelt fix [path]...` | fix the issues that have one safe fix, or only those of a `--rule`, and with `--simplify` write code simpler |
-| `phpelt fmt [path]...` | format as Pint or mago does; `-` is standard input |
+| `phpelt format [path]...` | format as Pint or mago does; `-` is standard input |
 | `phpelt uses [member \| file[:line]]...` | find what uses some code, or what changed, as `text`, `json`, `markdown` or `files` |
 | `phpelt graph` | draw what a change reaches, before and after it, as `markdown` for a review or `json` |
 | `phpelt coverage check` | run the tests that what changed since the last check reaches, and gate the change |
@@ -63,7 +63,7 @@ Binaries of older versions stay in the directory, `phpelt/bin` in the cache dire
 | `phpelt completion <shell>` | write the completions for a shell |
 
 Without a path a command takes the whole project, which begins at the closest
-`composer.json` above. `fix` and `fmt` change nothing with `--check`.
+`composer.json` above. `fix` and `format` change nothing with `--check`.
 
 `fix --simplify` also writes code simpler that is right as it is, as a closure that only returns something into an
 arrow function, where that does not change what it does. `analyze` does not report such code.
