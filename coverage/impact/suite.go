@@ -52,6 +52,7 @@ func suiteOf(each func(use func(tests.Runner, tests.Table)) error) (*suite, erro
 		for _, hook := range found.Hooks {
 			hooks[hook.Class] = append(hooks[hook.Class], hook.File)
 		}
+		all.tests, all.by = slices.Grow(all.tests, len(found.Tests)), slices.Grow(all.by, len(found.Tests))
 		for _, test := range found.Tests {
 			i, twice := all.at[test.Whole()]
 			if !twice {

@@ -392,16 +392,19 @@ func (k *checker) reached(ctx context.Context, last *check.State) (*some, every,
 		return nil, "", err
 	}
 	k.compared = sides
-	baseline, err := k.baseline(k.store.Path(last.Measured.Report), sides)
-	if stale, is := errors.AsType[*impact.Stale](err); is {
-		return nil, every("the last report is not of the code that was checked: " + stale.Files[0]), nil
-	}
-	if err != nil {
-		return nil, every("the last report cannot be read: " + err.Error()), nil
-	}
+	var unread error
 	selection, err := impact.Select(ctx, impact.Question{
 		Change: since, Before: sides.Before, After: k.opened, Project: k.dir, Ignored: k.ignores, WholeFiles: true,
-	}, baseline)
+	}, func() (baseline *impact.Baseline, err error) {
+		baseline, unread = k.baseline(k.store.Path(last.Measured.Report), sides)
+		return baseline, unread
+	})
+	if stale, is := errors.AsType[*impact.Stale](unread); is {
+		return nil, every("the last report is not of the code that was checked: " + stale.Files[0]), nil
+	}
+	if unread != nil {
+		return nil, every("the last report cannot be read: " + unread.Error()), nil
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -679,7 +682,11 @@ func (k *checker) gated(ctx context.Context, of *check.State) (*check.Answer, er
 	g := gating{chosen: k.chosen, depth: k.depth}
 	var found *gate.Report
 	err = k.reading(k.store.Path(of.Measured.Report), func(from *report.Reader) error {
-		found, err = k.gate(ctx, from, &g, set, nil)
+		project, err := k.measured(&g.chosen, from.Header())
+		if err != nil {
+			return err
+		}
+		found, err = k.gate(ctx, from, project, &g, set, nil)
 		return err
 	})
 	if err != nil {

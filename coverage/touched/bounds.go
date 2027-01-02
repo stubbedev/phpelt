@@ -73,7 +73,7 @@ func (s *Set) Within(project Project, run Run, ignored func(path string) bool) (
 	for _, v := range s.Versions {
 		if v.Before != nil {
 			before[v.Before.Path] = v.Before.Src
-			b.was[v.Before.Path] = report.DigestOf([]byte(v.Before.Src))
+			b.was[v.Before.Path] = report.DigestOfText(v.Before.Src)
 		}
 	}
 	for i := range s.Files {

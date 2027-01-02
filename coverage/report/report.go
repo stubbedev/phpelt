@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	memory "github.com/stubbedev/memory-go"
 	"github.com/stubbedev/phpkit/hostfs"
 )
 
@@ -203,6 +204,9 @@ type Digest [sha256.Size]byte
 
 // DigestOf gives the digest of a source.
 func DigestOf(src []byte) Digest { return sha256.Sum256(src) }
+
+// DigestOfText is DigestOf for a source that is text, which it does not copy.
+func DigestOfText(src string) Digest { return DigestOf(memory.BorrowStringBytes(src)) }
 
 func (d Digest) String() string { return hex.EncodeToString(d[:]) }
 

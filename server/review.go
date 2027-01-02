@@ -186,11 +186,7 @@ func selectTests(ctx context.Context, c *call, given []protocol.LSPAny) (any, er
 			found, err = impact.WithoutReport(ctx, question)
 			return err
 		}
-		read, err := v.baseline(of.Report, differs)
-		if err != nil {
-			return err
-		}
-		found, err = impact.Select(ctx, question, read)
+		found, err = impact.Select(ctx, question, func() (*impact.Baseline, error) { return v.baseline(of.Report, differs) })
 		return err
 	})
 	if err := errors.Join(err, v.stable()); err != nil {

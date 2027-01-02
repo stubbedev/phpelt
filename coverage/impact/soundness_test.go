@@ -253,7 +253,7 @@ func selected(t *testing.T, dir, text, report string) *impact.Selection {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := impact.Select(context.Background(), impact.Question{Change: of, Before: open(true), After: open(false), Project: dir, Ignored: func(string) bool { return false }}, baseline)
+	s, err := impact.Select(context.Background(), impact.Question{Change: of, Before: open(true), After: open(false), Project: dir, Ignored: func(string) bool { return false }}, func() (*impact.Baseline, error) { return baseline, nil })
 	if err != nil {
 		t.Fatal(err)
 	}

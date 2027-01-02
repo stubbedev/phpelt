@@ -215,7 +215,7 @@ func (r *Report) Of(path, now string, project Project) (*File, error) {
 
 // text looks for the text that the report is of.
 func (r *Report) text(path, now string, k *known, project Project) (src string, found bool, err error) {
-	is := func(src string) bool { return report.DigestOf([]byte(src)) == k.ran.Digest() }
+	is := func(src string) bool { return report.DigestOfText(src) == k.ran.Digest() }
 	if is(now) {
 		return now, true, nil
 	}
@@ -279,7 +279,7 @@ func (r *Report) Since(of *change.Change) error {
 		if err != nil {
 			return err
 		}
-		is := func(src string) bool { return report.DigestOf([]byte(src)) == ran.Digest() }
+		is := func(src string) bool { return report.DigestOfText(src) == ran.Digest() }
 		if ran == nil || f.Before != nil && is(f.Before.Src) {
 			continue
 		}

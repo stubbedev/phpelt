@@ -26,7 +26,7 @@ type evaluation struct {
 
 // evaluating begins an evaluation of the code that ran.
 func evaluating(path string, code *Code, ran *report.File, tests report.Tests, rule *PathRule) (*evaluation, error) {
-	if report.DigestOf([]byte(code.Text)) != ran.Digest() {
+	if report.DigestOfText(code.Text) != ran.Digest() {
 		return nil, fmt.Errorf("%s changed since the report was written", path)
 	}
 	e := &evaluation{Code: code, ran: ran, tests: tests, rule: rule, path: path}

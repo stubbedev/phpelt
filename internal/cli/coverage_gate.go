@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 	"github.com/stubbedev/phpkit/session"
@@ -69,16 +71,22 @@ was found but the report cannot tell of all that changed, as of a template.`,
 			if err != nil {
 				return err
 			}
-			set, err := a.change(cmd.Context(), &g, args)
-			if err != nil {
-				return err
-			}
+			var set touched.Set
+			var unknown error
+			var comparing sync.WaitGroup
+			comparing.Go(func() { set, unknown = a.change(cmd.Context(), &g, args) })
 			var found *gate.Report
 			err = a.reading(g.report, func(from *report.Reader) error {
-				found, err = a.gate(cmd.Context(), from, &g, set, rule)
+				project, err := a.measured(&g.chosen, from.Header())
+				comparing.Wait()
+				if err := cmp.Or(unknown, err); err != nil {
+					return err
+				}
+				found, err = a.gate(cmd.Context(), from, project, &g, set, rule)
 				return err
 			})
-			if err != nil {
+			comparing.Wait()
+			if err := cmp.Or(unknown, err); err != nil {
 				return err
 			}
 			if err := a.write("", func(out io.Writer) error { return found.Write(out, format, a.shown) }); err != nil {
@@ -148,11 +156,7 @@ func (a *App) change(ctx context.Context, g *gating, revisions []string) (touche
 	return touched.Entries(entries, a.from(g.root))
 }
 
-func (a *App) gate(ctx context.Context, from *report.Reader, g *gating, set touched.Set, rule *gate.PathRule) (*gate.Report, error) {
-	project, err := a.measured(&g.chosen, from.Header())
-	if err != nil {
-		return nil, err
-	}
+func (a *App) gate(ctx context.Context, from *report.Reader, project *workspace.Reading, g *gating, set touched.Set, rule *gate.PathRule) (*gate.Report, error) {
 	request := gate.Request{Paths: rule, Selection: report.SelectionBelow(a.ran(&g.patch, from.Header()))}
 	templates := project.Templates()
 	for _, f := range set.Files {

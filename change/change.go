@@ -169,9 +169,11 @@ func FromGit(ctx context.Context, disk fs.FS, dir string, of Revisions, unsaved 
 	if err != nil {
 		return nil, err
 	}
-	base, err := r.Commit(ctx, cmp.Or(of.Base, here))
-	if err != nil {
-		return nil, err
+	base := head
+	if cmp.Or(of.Base, here) != cmp.Or(of.Head, here) {
+		if base, err = r.Commit(ctx, of.Base); err != nil {
+			return nil, err
+		}
 	}
 	if c.Base, err = r.Parting(ctx, base, head); err != nil {
 		return nil, err

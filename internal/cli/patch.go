@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 	"github.com/stubbedev/phpkit/hostfs"
@@ -76,15 +78,18 @@ func since(ctx context.Context, dir string, revisions []string) (touched.Set, er
 	if err != nil {
 		return touched.Set{}, err
 	}
+	var unknown []string
+	var failed error
+	var listing sync.WaitGroup
+	if len(revisions) == 1 {
+		listing.Go(func() { unknown, failed = r.Unknown(ctx) })
+	}
 	diff, err := r.Patch(ctx, revisions...)
-	if err != nil {
+	listing.Wait()
+	if err := cmp.Or(err, failed); err != nil {
 		return touched.Set{}, err
 	}
 	set, err := touched.Diff(diff, 1, r.Dir, readText)
-	if err != nil || len(revisions) > 1 {
-		return set, err
-	}
-	unknown, err := r.Unknown(ctx)
 	if err != nil {
 		return set, err
 	}

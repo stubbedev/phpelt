@@ -68,7 +68,13 @@ type sides struct {
 	versions *workspace.Versions
 	// disk is the side after the change if it is the project on disk.
 	disk *workspace.Reading
-	lock sync.Mutex
+	// onDisk gives the project on disk, which is read while it is not yet known what changed.
+	onDisk  func() (*workspace.Reading, error)
+	version func(files fs.FS) (*workspace.Reading, error)
+	// unfollowed tells what of the configuration of the side after the change is not followed.
+	unfollowed func(*workspace.Layout)
+	reading    sync.WaitGroup
+	lock       sync.Mutex
 	// read are the sides that were asked for.
 	read []*workspace.Reading
 }
@@ -82,6 +88,13 @@ func (a *App) between(ctx context.Context, c *chosen, of *changed, use func(*sid
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return err
 	}
+	s, err := a.sides(ctx, dir, c.options)
+	if err != nil {
+		return err
+	}
+	if of.of.Head == "" {
+		s.ahead()
+	}
 	var between *change.Change
 	if of.diff == "" {
 		between, err = change.FromGit(ctx, a.Host.FS, dir, of.of, nil)
@@ -91,10 +104,7 @@ func (a *App) between(ctx context.Context, c *chosen, of *changed, use func(*sid
 	if err != nil {
 		return err
 	}
-	s, err := a.around(ctx, dir, c.options, between)
-	if err != nil {
-		return err
-	}
+	s.around(between)
 	used := use(s)
 	if used == nil || errors.Is(used, errFound) {
 		used = errors.Join(used, a.keep(ctx, s))
@@ -112,6 +122,7 @@ func (a *App) keep(ctx context.Context, s *sides) error {
 
 // Close ends the use of both sides.
 func (s *sides) Close() error {
+	s.reading.Wait()
 	failed := s.closeOthers()
 	if s.disk != nil {
 		failed = errors.Join(failed, s.disk.Close())
@@ -135,11 +146,21 @@ func (s *sides) closeOthers() error {
 
 // around gives the project in a directory on both sides of a change, until the command is done.
 func (a *App) around(ctx context.Context, dir string, options workspace.Options, between *change.Change) (*sides, error) {
+	s, err := a.sides(ctx, dir, options)
+	if err != nil {
+		return nil, err
+	}
+	s.around(between)
+	return s, nil
+}
+
+// sides gives the project in a directory for a change that is not known yet, until the command is done.
+func (a *App) sides(ctx context.Context, dir string, options workspace.Options) (*sides, error) {
 	keeper, err := a.keeps()
 	if err != nil {
 		return nil, err
 	}
-	s := &sides{Change: between, dir: dir}
+	s := &sides{dir: dir}
 	version := func(files fs.FS) (*workspace.Reading, error) {
 		host := a.Host
 		host.FS = files
@@ -151,7 +172,7 @@ func (a *App) around(ctx context.Context, dir string, options workspace.Options,
 		}
 		version = s.versions.Read
 	}
-	read := func(files fs.FS) (*workspace.Reading, error) {
+	s.version = func(files fs.FS) (*workspace.Reading, error) {
 		reading, err := version(files)
 		if err != nil {
 			return nil, err
@@ -161,26 +182,44 @@ func (a *App) around(ctx context.Context, dir string, options workspace.Options,
 		s.read = append(s.read, reading)
 		return reading, nil
 	}
+	s.onDisk = sync.OnceValues(func() (*workspace.Reading, error) { return s.version(a.Host.FS) })
+	s.unfollowed = a.unfollowed
+	a.after = append(a.after, s.Close)
+	return s, nil
+}
+
+// ahead begins to read the project on disk.
+func (s *sides) ahead() {
+	s.reading.Go(func() { _, _ = s.onDisk() })
+}
+
+// around tells the change, after which both sides may be asked for.
+func (s *sides) around(between *change.Change) {
+	s.Change = between
 	s.Before = sync.OnceValues(func() (*workspace.Opened, error) {
-		reading, err := read(between.Before())
+		reading, err := s.version(between.Before())
 		if err != nil {
 			return nil, err
 		}
 		return reading.Opened, nil
 	})
 	s.After = sync.OnceValues(func() (*workspace.Opened, error) {
-		reading, err := read(between.After())
+		if !between.OnDisk() {
+			reading, err := s.version(between.After())
+			if err != nil {
+				return nil, err
+			}
+			s.unfollowed(&reading.Layout)
+			return reading.Opened, nil
+		}
+		reading, err := s.onDisk()
 		if err != nil {
 			return nil, err
 		}
-		if between.OnDisk() {
-			s.disk = reading
-		}
-		a.unfollowed(&reading.Layout)
+		s.disk = reading
+		s.unfollowed(&reading.Layout)
 		return reading.Opened, nil
 	})
-	a.after = append(a.after, s.Close)
-	return s, nil
 }
 
 func (a *App) patched(by *patch) (*change.Change, error) {

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stubbedev/phpkit/hostfs"
@@ -126,6 +127,9 @@ func named(ref string) string {
 
 // Parting gives the commit that two others have in common, where the one went apart from the other.
 func (r Repository) Parting(ctx context.Context, one, other string) (string, error) {
+	if one == other {
+		return one, nil
+	}
 	out, err := r.run(ctx, nil, "merge-base", one, other)
 	if exit, is := errors.AsType[*exec.ExitError](err); is && exit.ExitCode() == 1 {
 		return "", fmt.Errorf("%s and %s have no commit in common, which a clone that is not whole does not have either", one, other)
@@ -162,8 +166,15 @@ func (r Repository) Changed(ctx context.Context, from, to string) ([]Difference,
 	if to != "" {
 		args = []string{"diff-tree", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", from, to, "--"}
 	}
+	var unknown []string
+	var failed error
+	var listing sync.WaitGroup
+	if to == "" {
+		listing.Go(func() { unknown, failed = r.unknown(ctx) })
+	}
 	out, err := r.run(ctx, nil, args...)
-	if err != nil {
+	listing.Wait()
+	if err := cmp.Or(err, failed); err != nil {
 		return nil, err
 	}
 	var all []Difference
@@ -174,13 +185,6 @@ func (r Repository) Changed(ctx context.Context, from, to string) ([]Difference,
 			return nil, fmt.Errorf("git tells %q of a file that differs", fields[i])
 		}
 		all = append(all, Difference{r.path(fields[i+1]), side(is[0], is[2]), side(is[1], is[3])})
-	}
-	if to != "" {
-		return all, nil
-	}
-	unknown, err := r.unknown(ctx)
-	if err != nil {
-		return nil, err
 	}
 	for _, name := range unknown {
 		path := r.path(name)

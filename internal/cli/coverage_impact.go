@@ -160,11 +160,7 @@ func (a *App) impact(ctx context.Context, s *sides, by selecting) (*impact.Selec
 	if by.report == "" {
 		return impact.WithoutReport(ctx, question)
 	}
-	baseline, err := a.baseline(by.report, s)
-	if err != nil {
-		return nil, err
-	}
-	return impact.Select(ctx, question, baseline)
+	return impact.Select(ctx, question, func() (*impact.Baseline, error) { return a.baseline(by.report, s) })
 }
 
 // baseline reads a report of the code before a change.

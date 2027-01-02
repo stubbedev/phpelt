@@ -111,10 +111,15 @@ type Question struct {
 	Depth int
 }
 
-// Select gives the tests that a change can reach by a report.
-func Select(ctx context.Context, q Question, b *Baseline) (*Selection, error) {
-	now, err := versionOf(q.After)
-	if err != nil {
+// Select gives the tests that a change can reach by a report, which is read while the tests of the code are found.
+func Select(ctx context.Context, q Question, baseline func() (*Baseline, error)) (*Selection, error) {
+	var now version
+	var failed error
+	var finding sync.WaitGroup
+	finding.Go(func() { now, failed = versionOf(q.After) })
+	b, err := baseline()
+	finding.Wait()
+	if err := cmp.Or(err, failed); err != nil {
 		return nil, err
 	}
 	suite := now.suite

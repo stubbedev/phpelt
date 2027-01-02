@@ -71,13 +71,16 @@ func read(from io.Reader, project string, of *change.Change, asked map[string]bo
 			before[f.After.Path] = nil
 		}
 	}
+	earlier := of.Before()
 	type entry struct {
 		path string
 		ran  ran
 		eval bool
+		// differs tells how the file is not what it was before the change.
+		differs string
 	}
 	var stale Stale
-	err = report.Each(r, func(f *report.File, into *entry) error {
+	err = report.Each(r, func(f *report.File, into *entry) (err error) {
 		path := f.Path()
 		host, eval := report.EvalHost(path)
 		if eval {
@@ -90,7 +93,10 @@ func read(from io.Reader, project string, of *change.Change, asked map[string]bo
 		if _, changed := before[into.path]; (changed || asked[into.path]) && !eval {
 			into.ran.keep(f)
 		}
-		return nil
+		if !eval {
+			into.differs, err = differs(earlier, before, into.path, f.Digest())
+		}
+		return err
 	}, func(f *entry) error {
 		if f.eval {
 			b.evaluated(f.path, f.ran.by)
@@ -101,11 +107,10 @@ func read(from io.Reader, project string, of *change.Change, asked map[string]bo
 			ran.by = united(ran.by, known.by)
 		}
 		b.files[f.path] = &ran
-		why, err := differs(of, before, f.path, ran.digest)
-		if why != "" {
-			stale.Files = append(stale.Files, f.path+" "+why)
+		if f.differs != "" {
+			stale.Files = append(stale.Files, f.path+" "+f.differs)
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -153,10 +158,10 @@ func united(all, more report.Hits) report.Hits {
 }
 
 // differs tells how a file of the report is not what it was before the change.
-func differs(of *change.Change, before map[string]*string, path string, digest report.Digest) (string, error) {
+func differs(earlier fs.FS, before map[string]*string, path string, digest report.Digest) (string, error) {
 	src, changed := before[path]
 	if !changed {
-		read, err := hostfs.ReadString(of.Before(), path)
+		read, err := hostfs.ReadString(earlier, path)
 		if errors.Is(err, fs.ErrNotExist) {
 			return "is not there", nil
 		}
@@ -168,7 +173,7 @@ func differs(of *change.Change, before map[string]*string, path string, digest r
 	if src == nil {
 		return "is new since", nil
 	}
-	if report.DigestOf([]byte(*src)) != digest {
+	if report.DigestOfText(*src) != digest {
 		return "has another text", nil
 	}
 	return "", nil

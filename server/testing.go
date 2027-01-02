@@ -395,7 +395,7 @@ func (v *view) reached(ctx context.Context, now *workspace.Opened, differs *chan
 	}
 	var selected *impact.Selection
 	err = now.Ask(ctx, func() error {
-		selected, err = impact.Select(ctx, question, baseline)
+		selected, err = impact.Select(ctx, question, func() (*impact.Baseline, error) { return baseline, nil })
 		return err
 	})
 	if err == nil && selected.Every {
