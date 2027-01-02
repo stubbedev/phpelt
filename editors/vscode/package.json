@@ -5,6 +5,7 @@
   "version": "0.0.0",
   "publisher": "stubbedev",
   "license": "MIT",
+  "icon": "icon.png",
   "private": true,
   "type": "module",
   "homepage": "https://github.com/stubbedev/phpelt/tree/main/editors/vscode",
