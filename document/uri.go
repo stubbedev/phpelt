@@ -12,12 +12,10 @@ import (
 )
 
 const (
-	fileScheme  = "file"
-	schemeEnd   = "://"
-	slash       = "/"
-	unfiled     = slash + ":"
-	windows     = "windows"
-	driveLength = 2
+	fileScheme = "file"
+	schemeEnd  = "://"
+	slash      = "/"
+	windows    = "windows"
 )
 
 // URI gives how a client names a path. What no file declares has a path that is one already.
@@ -26,10 +24,14 @@ func URI(path string) protocol.DocumentURI {
 		return protocol.DocumentURI(path)
 	}
 	path = filepath.ToSlash(path)
+	host := ""
+	if share, remote := strings.CutPrefix(path, slash+slash); remote {
+		host, path, _ = strings.Cut(share, slash)
+	}
 	if !strings.HasPrefix(path, slash) {
 		path = slash + path
 	}
-	return protocol.DocumentURI((&url.URL{Scheme: fileScheme, Path: path}).String())
+	return protocol.DocumentURI((&url.URL{Scheme: fileScheme, Host: host, Path: path}).String())
 }
 
 // Schemes are of what PHP and the plugins of phpkit declare, which no file does.
@@ -56,12 +58,12 @@ func Path(uri protocol.DocumentURI) string {
 	}
 	path := u.Path
 	if runtime.GOOS == windows {
-		path = strings.TrimPrefix(path, slash)
-		if len(path) >= driveLength {
-			path = strings.ToUpper(path[:1]) + path[1:]
-		}
 		if u.Host != "" {
-			path = slash + slash + u.Host + slash + path
+			path = slash + slash + u.Host + path
+		} else {
+			path = strings.TrimPrefix(path, slash)
+			drive := len(filepath.VolumeName(path))
+			path = strings.ToUpper(path[:drive]) + path[drive:]
 		}
 	}
 	return filepath.Clean(filepath.FromSlash(path))

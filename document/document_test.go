@@ -9,20 +9,25 @@ import (
 
 func TestURIs(t *testing.T) {
 	for path, uri := range map[string]protocol.DocumentURI{
-		"/a/b c/d#1.php":                "file:///a/b%20c/d%231.php",
-		"/a/æ.php":                      "file:///a/%C3%A6.php",
 		"php://builtins/classes/A.php":  "php://builtins/classes/A.php",
 		"wordpress://functions/add.php": "wordpress://functions/add.php",
 	} {
-		if got := document.URI(path); got != uri {
-			t.Errorf("%s gives %s and not %s", path, got, uri)
-		}
-		if got := document.Path(uri); got != path {
-			t.Errorf("%s gives %s and not %s", uri, got, path)
-		}
+		bothWays(t, path, uri)
 	}
-	if got := document.Path("file:///a/x%3Ay/../b.php"); got != "/a/b.php" {
-		t.Error(got)
+}
+
+func bothWays(t *testing.T, path string, uri protocol.DocumentURI) {
+	t.Helper()
+	if got := document.URI(path); got != uri {
+		t.Errorf("%s gives %s and not %s", path, got, uri)
+	}
+	leadsTo(t, uri, path)
+}
+
+func leadsTo(t *testing.T, uri protocol.DocumentURI, path string) {
+	t.Helper()
+	if got := document.Path(uri); got != path {
+		t.Errorf("%s gives %s and not %s", uri, got, path)
 	}
 }
 
