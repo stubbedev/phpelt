@@ -15,6 +15,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/stubbedev/phpkit/hostfs"
+
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/gate"
 	"github.com/stubbedev/phpelt/coverage/report"
@@ -82,7 +84,7 @@ func (r *Report) Header() report.Header { return r.index.Header() }
 
 // Same tells whether a file is the one that the report was read from, as it was then.
 func (r *Report) Same(now fs.FileInfo) bool {
-	return os.SameFile(r.info, now) && r.info.Size() == now.Size() && r.info.ModTime().Equal(now.ModTime())
+	return hostfs.SameFile(r.info, now) && r.info.Size() == now.Size() && r.info.ModTime().Equal(now.ModTime())
 }
 
 // Close waits for those that read, after which files that were not asked for before are not known.
