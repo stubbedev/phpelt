@@ -15,6 +15,11 @@ final class PHPUnit implements Runner
         return 'PHPUnit\Event\Facade';
     }
 
+    public function replaced(): array
+    {
+        return ['OpCov\PHPUnit\Extension' => __DIR__ . '/extension.php'];
+    }
+
     public function listen(Process $process): bool
     {
         try {

@@ -25,6 +25,13 @@ namespace Phpelt\Coverage {
 
         /** Listens to the tests, and tells whether that is all there is to do. It is asked again with the next class. */
         public function listen(Process $process): bool;
+
+        /**
+         * The files that have a class which is loaded instead of that of the project, by its name.
+         *
+         * @return array<string, string>
+         */
+        public function replaced(): array;
     }
 
     /**
@@ -36,6 +43,9 @@ namespace Phpelt\Coverage {
         /** @var array<string, \Closure(): bool> what listens to a runner, by its sign */
         private static array $awaited = [];
 
+        /** @var array<string, string> the files of the classes that are not to come from the project */
+        private static array $replaced = [];
+
         private static bool $busy = false;
 
         public static function await(Process $process): void
@@ -43,6 +53,7 @@ namespace Phpelt\Coverage {
             require __DIR__ . '/phpunit.php';
             foreach ([new PHPUnit()] as $runner) {
                 self::$awaited[$runner->sign()] = static fn(): bool => $runner->listen($process);
+                self::$replaced += $runner->replaced();
             }
             self::lead();
         }
@@ -50,13 +61,16 @@ namespace Phpelt\Coverage {
         /** The loaders are not taken away again, as PHP may be going through them. */
         public static function lead(): void
         {
-            if (self::$awaited !== []) {
-                \spl_autoload_register(static fn(string $class) => self::asked($class), prepend: true);
-            }
+            \spl_autoload_register(static fn(string $class) => self::asked($class), prepend: true);
         }
 
         private static function asked(string $class): void
         {
+            if (isset(self::$replaced[$class])) {
+                require self::$replaced[$class];
+
+                return;
+            }
             if (self::$busy || self::$awaited === []) {
                 return;
             }
