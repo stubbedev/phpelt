@@ -448,6 +448,7 @@ func TestCoverageStitch(t *testing.T) {
 			}
 			args := append([]string{"coverage", "stitch", "--baseline", "baseline.json", "--partial", "partial.json", "-o", "out.json"}, strings.Fields(tc.args)...)
 			exit, _, told := run(dir, tc.diff, false, args...)
+			told = unplaced(told, dir, "DIR")
 			if exit != tc.exit {
 				t.Errorf("exit %d: %s", exit, told)
 			}
