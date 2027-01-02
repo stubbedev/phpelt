@@ -2,13 +2,13 @@
 package composer_test
 
 import (
-	"io"
 	"archive/tar"
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
