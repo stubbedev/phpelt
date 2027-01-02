@@ -26,8 +26,11 @@ const (
 	OpenClover
 	PHPUnitXML
 	JSONL
-	// CodeCoverage is the .cov of php-code-coverage 14, and CodeCoverage12 that of 12 and 13.
+	// CodeCoverage is the .cov of php-code-coverage 14.7, CodeCoverage146 that of 14.6, CodeCoverage145
+	// that of 14.3.5 to 14.5, and CodeCoverage12 that of 12 and 13.
 	CodeCoverage
+	CodeCoverage146
+	CodeCoverage145
 	CodeCoverage12
 )
 
@@ -53,6 +56,7 @@ type format struct {
 	name    string
 	release codecoverage.Release
 	takes   Setting
+	serial  serialization
 	// sources tells that the format shows them.
 	sources bool
 	one     func(c *conversion, from *report.Reader, to io.Writer) error
@@ -79,8 +83,10 @@ var formats = [...]format{
 		name: "jsonl", many: (*conversion).jsonl, release: codecoverage.Release14, takes: SettingDeprecated,
 		owns: func(name string) bool { return slices.Contains(jsonlFiles, name) },
 	},
-	CodeCoverage:   {name: "php", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings},
-	CodeCoverage12: {name: "php-12", one: (*conversion).codeCoverage, release: codecoverage.Release12, takes: covSettings},
+	CodeCoverage:    {name: "php", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings, serial: serial6},
+	CodeCoverage146: {name: "php-14.6", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings, serial: serial5},
+	CodeCoverage145: {name: "php-14.5", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings, serial: serial4},
+	CodeCoverage12:  {name: "php-12", one: (*conversion).codeCoverage, release: codecoverage.Release12, takes: covSettings},
 }
 
 func (f Format) String() string { return formats[f].name }

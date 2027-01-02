@@ -111,7 +111,9 @@ when tests fail.
 `coverage convert` makes the reports for people and other tools of it. With
 `--coverage-targeting` a test counts only for what it names with `#[CoversClass]` and
 its like, and `--strict-coverage` leaves out the tests that run more, as PHPUnit does. Its `html` is
-its own; for that of php-code-coverage, give the `.cov` to `phpcov merge --html`.
+its own; for that of php-code-coverage, give the `.cov` to `phpcov merge --html`. Each release of
+php-code-coverage reads only the `.cov` of its own: `php` for 14.7, `php-14.6`, `php-14.5` for 14.3.5
+to 14.5, and `php-12` for 12 and 13.
 
 The formats `phpunit-xml` and `jsonl` are directories, which `-o` names. One that is there
 is replaced only if nothing but such a report is in it. A flag that a format has no use

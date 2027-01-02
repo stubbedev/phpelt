@@ -96,8 +96,9 @@ the sources as they were when the report was written, as HTML does.
 
 The formats text, crap4j, openclover, phpunit-xml and jsonl are the reports that
 PHPUnit 13 writes with php-code-coverage 14, and php is its .cov, from which phpcov
-makes its reports. The format php-12 is the .cov of php-code-coverage 12 and 13. All
-of these need the sources. The time in them is that of the Unix epoch, for the same
+makes its reports. Each release reads only its own .cov: php is that of 14.7,
+php-14.6 that of 14.6, php-14.5 that of 14.3.5 to 14.5, and php-12 that of 12 and 13.
+All of these need the sources. The time in them is that of the Unix epoch, for the same
 report to give the same result.
 
 The formats phpunit-xml and jsonl are directories, which --output names. One that is

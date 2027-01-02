@@ -457,7 +457,7 @@ func TestCoverageConvertAsPHPCodeCoverage(t *testing.T) {
 	digest, text := regexp.MustCompile(`@SHA:([^@]+)@`), regexp.MustCompile(`s:\d+:"([^"]*)"`)
 	bounds := " --low-upper-bound 40 --high-lower-bound 80"
 	usual := map[string]string{
-		"coverage.cov": "php", "coverage-12.cov": "php-12", "disregard/coverage-12.cov": "php-12 --disable-coverage-ignore --ignore-deprecated-code",
+		"coverage.cov": "php-14.5", "coverage-12.cov": "php-12", "disregard/coverage-12.cov": "php-12 --disable-coverage-ignore --ignore-deprecated-code",
 		"text.txt": "text", "text-colors.txt": "text" + bounds, "text-uncovered.txt": "text --show-uncovered-for-coverage-text", "text-summary.txt": "text --only-summary-for-coverage-text",
 		"crap4j.xml": "crap4j", "crap4j-threshold.xml": "crap4j --crap4j-threshold 5",
 		"openclover.xml": "openclover", "disable-ignore/openclover.xml": "openclover --disable-coverage-ignore", "ignore-deprecated/openclover.xml": "openclover --ignore-deprecated-code",
@@ -466,15 +466,15 @@ func TestCoverageConvertAsPHPCodeCoverage(t *testing.T) {
 	for name, goldens := range map[string]map[string]string{
 		"edge": usual, "foo": usual, "tree": usual,
 		"paths": {
-			"path-coverage/coverage.cov": "php --path-coverage", "path-coverage/coverage-12.cov": "php-12 --path-coverage", "path-coverage/disable-ignore.cov": "php --path-coverage --disable-coverage-ignore",
-			"path-coverage-targeting/coverage.cov": "php --path-coverage --coverage-targeting", "path-coverage-targeting/coverage-12.cov": "php-12 --path-coverage --coverage-targeting",
+			"path-coverage/coverage.cov": "php-14.5 --path-coverage", "path-coverage/coverage-12.cov": "php-12 --path-coverage", "path-coverage/coverage-14.7.cov": "php --path-coverage", "path-coverage/coverage-14.6.cov": "php-14.6 --path-coverage", "path-coverage/disable-ignore.cov": "php-14.5 --path-coverage --disable-coverage-ignore",
+			"path-coverage-targeting/coverage.cov": "php-14.5 --path-coverage --coverage-targeting", "path-coverage-targeting/coverage-12.cov": "php-12 --path-coverage --coverage-targeting",
 			"path-coverage/text.txt": "text --path-coverage", "path-coverage/text-colors.txt": "text --path-coverage" + bounds,
 			"path-coverage/crap4j.xml": "crap4j --path-coverage", "path-coverage/xml": "phpunit-xml --path-coverage",
 		},
 		"targets": {
-			"targeting/coverage.cov": "php --coverage-targeting", "targeting/coverage-12.cov": "php-12 --coverage-targeting",
+			"targeting/coverage.cov": "php-14.5 --coverage-targeting", "targeting/coverage-12.cov": "php-12 --coverage-targeting",
 			"targeting/openclover.xml": "openclover --coverage-targeting", "targeting/xml": "phpunit-xml --coverage-targeting",
-			"strict/coverage.cov": "php --coverage-targeting --strict-coverage", "strict/coverage-12.cov": "php-12 --coverage-targeting --strict-coverage",
+			"strict/coverage.cov": "php-14.5 --coverage-targeting --strict-coverage", "strict/coverage-12.cov": "php-12 --coverage-targeting --strict-coverage",
 			"strict/openclover.xml": "openclover --coverage-targeting --strict-coverage",
 		},
 	} {
@@ -568,8 +568,8 @@ func TestCoverageConvertRefusals(t *testing.T) {
 	}{
 		"flag of another format":      {"lcov --only-summary-for-coverage-text", "--only-summary-for-coverage-text is for text\n"},
 		"default of another format":   {"text --crap4j-threshold 30", "--crap4j-threshold is for crap4j\n"},
-		"paths that are not in it":    {"jsonl --path-coverage -o out", "--path-coverage is for text, crap4j, phpunit-xml, php, php-12\n"},
-		"deprecated in no such":       {"clover --ignore-deprecated-code", "--ignore-deprecated-code is for text, crap4j, openclover, phpunit-xml, jsonl, php, php-12\n"},
+		"paths that are not in it":    {"jsonl --path-coverage -o out", "--path-coverage is for text, crap4j, phpunit-xml, php, php-14.6, php-14.5, php-12\n"},
+		"deprecated in no such":       {"clover --ignore-deprecated-code", "--ignore-deprecated-code is for text, crap4j, openclover, phpunit-xml, jsonl, php, php-14.6, php-14.5, php-12\n"},
 		"bounds in no order":          {"text --low-upper-bound 95", "--low-upper-bound and --high-lower-bound: the bounds 95 and 90 are not in order from 0 to 100\n"},
 		"no threshold":                {"crap4j --crap4j-threshold 0", "--crap4j-threshold has to be 1 or more\n"},
 		"directory without a name":    {"jsonl", "jsonl is a directory: name it with --output\n"},

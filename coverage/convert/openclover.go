@@ -92,7 +92,7 @@ func (c *conversion) openClover(from *report.Reader, to io.Writer) error {
 		}
 	}
 	x := &xml{buf: []byte(xmlStart), as: document}
-	x.open(tagCoverage, attribute{"clover", serialVersion}, attribute{"generated", noTimestamp})
+	x.open(tagCoverage, attribute{"clover", rulesVersion}, attribute{"generated", noTimestamp})
 	x.open(tagProject, attribute{attrTimestamp, noTimestamp}, attribute{attrName, "OpenClover Coverage"})
 	openMetrics(x, complexity, &all, sizes(&all, count("files", all.files))...)
 	for _, in := range packages {

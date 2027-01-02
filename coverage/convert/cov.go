@@ -78,12 +78,16 @@ func (c *conversion) function(out *pieces, p *found, fn *report.Function, kept i
 	out.object(classFunction, 2)
 	out.text("branches")
 	out.array(kept)
+	properties := 7
+	if c.serial.tellsSource() {
+		properties++
+	}
 	for _, w := range p.ways {
 		if w.left {
 			continue
 		}
 		out.integer(uint64(w.id))
-		out.object(classBranch, 7)
+		out.object(classBranch, properties)
 		for _, of := range []struct {
 			name  string
 			value uint32
@@ -97,6 +101,10 @@ func (c *conversion) function(out *pieces, p *found, fn *report.Function, kept i
 			out.text(name)
 			out.array(0)
 			out.close()
+		}
+		if c.serial.tellsSource() {
+			out.text("source")
+			out.null()
 		}
 		out.close()
 	}
@@ -171,7 +179,7 @@ func (c *cov) write(to io.Writer) error {
 		out.raw("<?php" + opening)
 		c.release12(out)
 	} else {
-		out.raw("<?php // phpunit/php-code-coverage serialization format " + strconv.Itoa(serialFormat) + opening)
+		out.raw("<?php // phpunit/php-code-coverage serialization format " + strconv.Itoa(c.serial.number) + opening)
 		c.release14(out)
 	}
 	out.raw(closing)
@@ -179,9 +187,8 @@ func (c *cov) write(to io.Writer) error {
 }
 
 const (
-	serialFormat = 4
-	// serialVersion is the php-code-coverage whose format and rules these are.
-	serialVersion = "14.5.2"
+	// rulesVersion is the php-code-coverage whose rules these are.
+	rulesVersion = "14.5.2"
 
 	classData       = `SebastianBergmann\CodeCoverage\Data\ProcessedCodeCoverageData`
 	classFunction   = `SebastianBergmann\CodeCoverage\Data\ProcessedFunctionCoverageData`
@@ -195,6 +202,22 @@ const (
 	propertyLines     = "lineCoverage"
 	propertyFunctions = "functionCoverage"
 )
+
+// serialization is how a release of php-code-coverage writes its data. It reads that of no other number.
+type serialization struct {
+	number  int
+	version string
+}
+
+// The releases 14.3.5 to 14.5, 14.6 and 14.7 each have their own.
+var (
+	serial4 = serialization{4, rulesVersion}
+	serial5 = serialization{5, "14.6.0"}
+	serial6 = serialization{6, "14.7.3"}
+)
+
+// tellsSource tells whether a branch has a place for how its line was found.
+func (s serialization) tellsSource() bool { return s.number >= serial6.number }
 
 func (c *cov) release14(out *php) {
 	root, below := rootOf(c.files, func(f *placed) string { return f.disk })
@@ -210,9 +233,9 @@ func (c *cov) release14(out *php) {
 	out.close()
 	out.text("phpCodeCoverage")
 	out.array(3)
-	out.pair("version", serialVersion)
+	out.pair("version", c.serial.version)
 	out.text("serializationFormat")
-	out.integer(serialFormat)
+	out.integer(uint64(c.serial.number))
 	out.text("driverInformation")
 	out.array(2)
 	out.pair("name", "opcov")

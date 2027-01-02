@@ -148,7 +148,7 @@ func (c *conversion) jsonl(from *report.Reader, to Directory) error {
 		out.SetEscapeHTML(false)
 		out.SetIndent("", "    ")
 		return out.Encode(jsonlSummary{
-			SchemaVersion: 1, Generator: "php-code-coverage " + serialVersion, GeneratedAt: "1970-01-01T00:00:00+00:00",
+			SchemaVersion: 1, Generator: "php-code-coverage " + rulesVersion, GeneratedAt: "1970-01-01T00:00:00+00:00",
 			SourceRoot: legible(cmp.Or(root, ".")), BranchCoverage: branched, Files: len(covered.files),
 			ExecutableLines: all.lines.total, ExecutedLines: all.lines.covered,
 		})
