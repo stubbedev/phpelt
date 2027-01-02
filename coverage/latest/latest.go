@@ -103,7 +103,7 @@ func (r *Report) unwritten() error {
 }
 
 // Read lends use the whole report.
-func (r *Report) Read(use func(io.Reader) error) error {
+func (r *Report) Read(use func(*io.SectionReader) error) error {
 	r.reading.RLock()
 	defer r.reading.RUnlock()
 	if r.closed {
@@ -140,7 +140,7 @@ func (r *Report) ran(path string) (*report.File, error) {
 		return nil, nil
 	}
 	ran := new(report.File)
-	err := r.Read(func(io.Reader) error { return r.index.Read(name, ran) })
+	err := r.Read(func(*io.SectionReader) error { return r.index.Read(name, ran) })
 	return ran, err
 }
 

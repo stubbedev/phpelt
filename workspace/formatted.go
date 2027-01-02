@@ -10,12 +10,8 @@ import (
 
 // Formatted is an answer that the formatter gives for a project, with all that it read for it.
 type Formatted struct {
-	keeping   *keeping
-	recording *composer.Recording
-	question  any
-	was       *kept
-	changed   []string
-	known     bool
+	resting
+	question any
 }
 
 // Formatted reads what Formatted.Keep kept for a question, if that is the last that was asked. The answer that it gives is
@@ -25,34 +21,18 @@ func (k *Keeper) Formatted(host composer.Host, dir string, options Options, ques
 	if err != nil {
 		return nil, err
 	}
-	was, err := openKept(of.path(keptFormatted))
+	rests, err := of.resting(host, keptFormatted, func(was *kept) (bool, error) {
+		rests, err := of.answering(was.recorded(), question)
+		if err != nil {
+			return false, err
+		}
+		return summed(was.beside, rests, answer)
+	})
 	if err != nil {
 		return nil, err
 	}
-	f := &Formatted{keeping: of, recording: composer.Record(host), question: question, was: was}
-	since, known := was.since(host)
-	if !known {
-		return f, nil
-	}
-	rests, err := of.answering(was.recorded(), question)
-	if err == nil {
-		f.known, err = summed(was.beside, rests, answer)
-	}
-	if err != nil {
-		return nil, errors.Join(err, f.Close())
-	}
-	if f.known {
-		f.recording.GoOn(since)
-		f.changed = since.Changed()
-	}
-	return f, nil
+	return &Formatted{*rests, question}, nil
 }
-
-// Host is what the answer is to be read from.
-func (f *Formatted) Host() composer.Host { return f.recording.Host() }
-
-// Changed gives what is another than when the answer was kept, and tells whether there is one.
-func (f *Formatted) Changed() (paths []string, known bool) { return f.changed, f.known }
 
 // Keep keeps the answer, unless it is the one that is kept. It ends the use.
 func (f *Formatted) Keep(answer any) error {
@@ -72,11 +52,4 @@ func (f *Formatted) Keep(answer any) error {
 		return errors.Join(err, f.Close())
 	}
 	return f.keeping.write(keptFormatted, record, about{}, summing(text, rests), func(io.Writer) error { return f.Close() })
-}
-
-// Close ends the use of what was kept.
-func (f *Formatted) Close() error {
-	was := f.was
-	f.was = nil
-	return was.Close()
 }

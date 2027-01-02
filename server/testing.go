@@ -347,7 +347,7 @@ func (u upToDate) write(ctx context.Context, path string, ready *run.Run) (left 
 		})
 		return left, err
 	}
-	err = u.Read(func(was io.Reader) error {
+	err = u.Read(func(was *io.SectionReader) error {
 		return files.Write(path, func(out io.Writer) error {
 			left, err = ready.Stitch(ctx, out, report.Input{Name: filepath.Base(path), From: was}, u.bounds)
 			return err
@@ -379,8 +379,12 @@ func (v *view) reached(ctx context.Context, now *workspace.Opened, differs *chan
 		return nil, err
 	}
 	var baseline *impact.Baseline
-	err := last.Read(func(from io.Reader) (err error) {
-		baseline, err = impact.Read(from, v.Root.Dir, differs)
+	err := last.Read(func(from *io.SectionReader) error {
+		index, err := report.IndexOfRun(from, from.Size())
+		if err != nil {
+			return err
+		}
+		baseline, err = impact.Read(ctx, index, v.Root.Dir, differs, impact.Anew(differs))
 		return err
 	})
 	if stale, is := errors.AsType[*impact.Stale](err); is {

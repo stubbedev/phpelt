@@ -3,14 +3,14 @@ package server
 import (
 	"context"
 	"errors"
-	"io"
 	"path/filepath"
 	"sync"
 
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/impact"
+	"github.com/stubbedev/phpelt/coverage/indexed"
+	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/document"
-	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/protocol"
 	"github.com/stubbedev/phpelt/review"
 	"github.com/stubbedev/phpelt/workspace"
@@ -118,23 +118,23 @@ func (v *view) asked(ctx context.Context, of reviewed) (*review.Uses, error) {
 }
 
 // baseline reads the report that a command names, below the project.
-func (v *view) baseline(path string, of *change.Change) (baseline *impact.Baseline, err error) {
-	err = v.report(path, func(from io.Reader) error {
-		baseline, err = impact.Read(from, v.Root.Dir, of)
+func (v *view) baseline(ctx context.Context, path string, of *change.Change) (baseline *impact.Baseline, err error) {
+	err = v.report(path, func(from *report.Index) error {
+		baseline, err = impact.Read(ctx, from, v.Root.Dir, of, impact.Anew(of))
 		return err
 	})
 	return baseline, err
 }
 
-func (v *view) report(path string, use func(from io.Reader) error) error {
+func (v *view) report(path string, use func(from *report.Index) error) error {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(v.Root.Dir, path)
 	}
-	from, err := files.Open(path)
+	from, err := indexed.OpenRun(v.host, nil, path)
 	if err != nil {
 		return err
 	}
-	return errors.Join(use(from), from.Close())
+	return errors.Join(use(from.Index), from.Unwritten(), from.Close())
 }
 
 // drawChange gives what changed with what leads to it, before and after.
@@ -156,7 +156,9 @@ func drawChange(ctx context.Context, c *call, given []protocol.LSPAny) (any, err
 		return nil, err
 	}
 	if of.Report != "" {
-		if err := v.report(of.Report, func(from io.Reader) error { return impact.Test(found, from, v.Root.Dir, differs) }); err != nil {
+		if err := v.report(of.Report, func(from *report.Index) error {
+			return impact.Test(ctx, found, from, v.Root.Dir, differs, impact.Anew(differs))
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -186,7 +188,7 @@ func selectTests(ctx context.Context, c *call, given []protocol.LSPAny) (any, er
 			found, err = impact.WithoutReport(ctx, question)
 			return err
 		}
-		found, err = impact.Select(ctx, question, func() (*impact.Baseline, error) { return v.baseline(of.Report, differs) })
+		found, err = impact.Select(ctx, question, func() (*impact.Baseline, error) { return v.baseline(ctx, of.Report, differs) })
 		return err
 	})
 	if err := errors.Join(err, v.stable()); err != nil {

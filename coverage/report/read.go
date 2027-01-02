@@ -28,6 +28,10 @@ type Entry struct {
 // Path gives the path of the file as the report has it.
 func (e *Entry) Path() string { return e.path }
 
+func (e *Entry) extent() extent {
+	return extent{e.end - int64(len(e.raw)), int64(len(e.raw))}
+}
+
 // Open reads the start of a report, up to its files.
 func Open(from io.Reader) (*Reader, error) {
 	r := &Reader{in: jsontext.NewDecoder(from, jsontext.AllowDuplicateNames(true))}
@@ -178,8 +182,14 @@ func (r *Reader) end() error {
 
 // Decode reads an entry of the report into a file. Entries may be decoded at the same time.
 func (r *Reader) Decode(e *Entry, into *File) error {
+	return e.decode(into, r.version, r.header.Tests.Len())
+}
+
+// decode reads the entry of a report with so many subjects.
+func (e *Entry) decode(into *File, version Version, subjects int) error {
 	into.reset(e.path)
-	d := decoder{cursor{src: e.raw}, into, r.version, r.header.Tests.Len()}
+	into.place = e.extent()
+	d := decoder{cursor{src: e.raw}, into, version, subjects}
 	if err := d.file(); err != nil {
 		return fmt.Errorf("%s: %w", e.path, err)
 	}

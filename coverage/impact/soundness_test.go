@@ -16,6 +16,7 @@ import (
 
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/impact"
+	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
@@ -229,7 +230,7 @@ func diff(path, before, after string) string {
 	return fmt.Sprintf("--- a/%s\n+++ b/%s\n@@ -1,%d +1,%d @@\n%s%s", path, path, strings.Count(before, "\n"), strings.Count(after, "\n"), side("-", before), side("+", after))
 }
 
-func selected(t *testing.T, dir, text, report string) *impact.Selection {
+func selected(t *testing.T, dir, text, ran string) *impact.Selection {
 	t.Helper()
 	host := composer.OSHost()
 	of, err := change.FromDiff(host.FS, text, 1, dir)
@@ -249,7 +250,11 @@ func selected(t *testing.T, dir, text, report string) *impact.Selection {
 			return l.Open()
 		}
 	}
-	baseline, err := impact.Read(strings.NewReader(report), dir, of)
+	index, err := report.IndexOfRun(strings.NewReader(ran), int64(len(ran)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline, err := impact.Read(t.Context(), index, dir, of, impact.Anew(of))
 	if err != nil {
 		t.Fatal(err)
 	}

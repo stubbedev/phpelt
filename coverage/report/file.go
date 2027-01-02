@@ -17,6 +17,7 @@ type File struct {
 	digest    Digest
 	lines     []Line
 	functions []Function
+	place     extent
 
 	// outcomes, loops and hits are the memory that the functions and lines share.
 	outcomes []Outcome

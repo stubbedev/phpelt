@@ -52,12 +52,11 @@ type Project interface {
 	Read(path string, use func(*Code) error) error
 }
 
-// Check checks what is asked for by a report, which it reads file by file.
-func Check(from *report.Reader, of Request, project Project) (*Report, error) {
+// Check checks what is asked for by a report, of which it reads these files only.
+func Check(from *report.Index, of Request, project Project) (*Report, error) {
 	header := from.Header()
-	left := map[string]*Wanted{}
-	var paths []string
 	found := &Report{Files: []File{}, Unloaded: []Unloaded{}, Unmeasured: []Unmeasured{}, Unresolved: of.Unresolved}
+	var ran report.File
 	for i := range of.Files {
 		w := &of.Files[i]
 		path, inside := header.Base.Name(w.Path)
@@ -65,28 +64,16 @@ func Check(from *report.Reader, of Request, project Project) (*Report, error) {
 			found.Unmeasured = append(found.Unmeasured, Unmeasured{Path: w.Path, Why: why, changed: w.changed()})
 			continue
 		}
-		left[path] = w
-		paths = append(paths, path)
-	}
-	var entry report.Entry
-	var ran report.File
-	for {
-		more, err := from.Next(&entry)
-		if err != nil {
-			return nil, err
-		}
-		if !more {
-			break
-		}
-		w := left[entry.Path()]
-		if w == nil {
+		if !from.Has(path) {
+			if err := found.unloaded(w, header, of.Selection); err != nil {
+				return nil, err
+			}
 			continue
 		}
-		delete(left, entry.Path())
-		if err := from.Decode(&entry, &ran); err != nil {
+		if err := from.Read(path, &ran); err != nil {
 			return nil, err
 		}
-		err = project.Read(w.Path, func(code *Code) error {
+		err := project.Read(w.Path, func(code *Code) error {
 			file, err := check(w, &ran, header.Tests, code, of.Paths)
 			if err == nil && len(file.Functions) > 0 {
 				found.Files = append(found.Files, *file)
@@ -98,13 +85,6 @@ func Check(from *report.Reader, of Request, project Project) (*Report, error) {
 		}
 		if err != nil {
 			return nil, err
-		}
-	}
-	for _, path := range paths {
-		if w := left[path]; w != nil {
-			if err := found.unloaded(w, header, of.Selection); err != nil {
-				return nil, err
-			}
 		}
 	}
 	found.sort()

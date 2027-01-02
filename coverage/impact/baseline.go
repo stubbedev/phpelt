@@ -4,9 +4,9 @@
 package impact
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"path/filepath"
 	"slices"
@@ -16,53 +16,87 @@ import (
 
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/internal/parallel"
 	"github.com/stubbedev/phpelt/review"
 )
 
 // Baseline is what a report says of the tests that ran before a change.
 type Baseline struct {
-	settings report.Settings
-	base     report.Base
-	tests    report.Tests
-	files    map[string]*ran
+	report *report.Index
+	header report.Header
+	// project is the directory of the project, and elsewhere tells that the report was made of it in another one.
+	project   string
+	elsewhere bool
+	// changed are the files that changed, by their paths here, and of which more was asked for.
+	changed map[string]*ran
 }
 
-// ran is what ran in a file. The functions and lines are only kept of the files that they are asked of.
+// ran is what ran of a file, by its lines and functions.
 type ran struct {
-	digest report.Digest
-	by     report.Hits
-	lines  []report.Line
-	funcs  []report.Function
+	lines []report.Line
+	funcs []report.Function
 }
 
-// Read reads a report, and checks that it is of the code before a change to a project.
+// Disk is where the files that a change did not touch are read from.
+type Disk struct {
+	fs.FS
+	// Same tells of files that are known to have the text that the report is of, and Found is told the others that have it.
+	Same  func(path string) bool
+	Found func(path string)
+}
+
+// Anew is a Disk of which nothing is known, with the files that a change is of.
+func Anew(of *change.Change) Disk {
+	return Disk{of.Before(), func(string) bool { return false }, func(string) {}}
+}
+
+// Read takes what a report says, by an index of what ran, and checks that it is of the code before a change to a project.
 // It is Stale where that is not so.
-func Read(from io.Reader, project string, of *change.Change) (*Baseline, error) {
-	return read(from, project, of, nil)
+func Read(ctx context.Context, from *report.Index, project string, of *change.Change, disk Disk) (*Baseline, error) {
+	b := &Baseline{report: from, header: from.Header(), project: project, changed: map[string]*ran{}}
+	b.elsewhere = b.header.Base.Elsewhere(project)
+	if err := b.check(ctx, of, disk); err != nil {
+		return nil, err
+	}
+	for _, f := range of.Files {
+		if err := b.keep(change.Path(f)); err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
 }
 
 // Test reads a report as Read does, and adds what it says to what a change reaches.
-func Test(graph *review.Graph, from io.Reader, project string, of *change.Change) error {
-	files := map[string]bool{}
-	for path := range graph.Former() {
-		files[filepath.Join(project, filepath.FromSlash(path))] = true
-	}
-	baseline, err := read(from, project, of, files)
+func Test(ctx context.Context, graph *review.Graph, from *report.Index, project string, of *change.Change, disk Disk) error {
+	baseline, err := Read(ctx, from, project, of, disk)
 	if err != nil {
 		return err
 	}
-	graph.Test(baseline.tested(project))
+	for path := range graph.Former() {
+		if err := baseline.keep(filepath.Join(project, filepath.FromSlash(path))); err != nil {
+			return err
+		}
+	}
+	graph.Test(baseline.tested())
 	return nil
 }
 
-// read keeps the lines and functions of the files that changed, and of those that are asked for.
-func read(from io.Reader, project string, of *change.Change, asked map[string]bool) (*Baseline, error) {
-	r, err := report.Open(from)
-	if err != nil {
-		return nil, err
+// keep reads the lines and functions of a file, if the report has it.
+func (b *Baseline) keep(path string) error {
+	name, has := b.name(path)
+	if !has || b.changed[path] != nil || !b.report.Has(name) {
+		return nil
 	}
-	header := r.Header()
-	b := &Baseline{header.Settings, header.Base, header.Tests, map[string]*ran{}}
+	var f report.File
+	if err := b.report.Read(name, &f); err != nil {
+		return err
+	}
+	b.changed[path] = &ran{f.Lines(), f.Functions()}
+	return nil
+}
+
+// check compares the files of the report with those before the change.
+func (b *Baseline) check(ctx context.Context, of *change.Change, disk Disk) error {
 	before := map[string]*string{}
 	for _, f := range of.Files {
 		if f.Before != nil {
@@ -72,79 +106,45 @@ func read(from io.Reader, project string, of *change.Change, asked map[string]bo
 		}
 	}
 	earlier := of.Before()
-	type entry struct {
-		path string
-		ran  ran
-		eval bool
-		// differs tells how the file is not what it was before the change.
+	type compared struct {
+		path    string
+		digest  report.Digest
 		differs string
+		failed  error
+	}
+	var all []compared
+	for name, digest := range b.report.Digests() {
+		if path := b.disk(name); !of.Kept(path) || !disk.Same(path) {
+			all = append(all, compared{path: path, digest: digest})
+		}
+	}
+	if err := parallel.Each(ctx, len(all), func(i int) {
+		one, from := &all[i], earlier
+		if of.Kept(one.path) {
+			from = disk.FS
+		}
+		one.differs, one.failed = differs(from, before, one.path, one.digest)
+	}); err != nil {
+		return err
 	}
 	var stale Stale
-	err = report.Each(r, func(f *report.File, into *entry) (err error) {
-		path := f.Path()
-		host, eval := report.EvalHost(path)
-		if eval {
-			path = host
+	for _, one := range all {
+		if one.failed != nil {
+			return one.failed
 		}
-		*into = entry{path: b.disk(path, project), eval: eval, ran: ran{digest: f.Digest()}}
-		for hits := range f.Ran() {
-			into.ran.by = united(into.ran.by, hits)
+		if one.differs != "" {
+			stale.Files = append(stale.Files, one.path+" "+one.differs)
 		}
-		if _, changed := before[into.path]; (changed || asked[into.path]) && !eval {
-			into.ran.keep(f)
-		}
-		if !eval {
-			into.differs, err = differs(earlier, before, into.path, f.Digest())
-		}
-		return err
-	}, func(f *entry) error {
-		if f.eval {
-			b.evaluated(f.path, f.ran.by)
-			return nil
-		}
-		ran := f.ran
-		if known := b.files[f.path]; known != nil {
-			ran.by = united(ran.by, known.by)
-		}
-		b.files[f.path] = &ran
-		if f.differs != "" {
-			stale.Files = append(stale.Files, f.path+" "+f.differs)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 	if len(stale.Files) > 0 {
-		return nil, &stale
+		return &stale
 	}
-	return b, nil
-}
-
-// evaluated adds what ran code that a file made at run time, which comes from its text.
-func (b *Baseline) evaluated(path string, by report.Hits) {
-	if b.files[path] == nil {
-		b.files[path] = &ran{}
-	}
-	b.files[path].by = united(b.files[path].by, by)
-}
-
-// keep takes the lines and functions, whose memory the report uses again.
-func (r *ran) keep(f *report.File) {
-	for _, line := range f.Lines() {
-		r.lines = append(r.lines, report.Line{Number: line.Number, Hits: slices.Clone(line.Hits)})
-	}
-	for _, fn := range f.Functions() {
-		fn.Paths = nil
-		fn.Outcomes, fn.Loops = slices.Clone(fn.Outcomes), slices.Clone(fn.Loops)
-		for i := range fn.Outcomes {
-			fn.Outcomes[i].Hits = slices.Clone(fn.Outcomes[i].Hits)
+	for _, one := range all {
+		if of.Kept(one.path) {
+			disk.Found(one.path)
 		}
-		for i := range fn.Loops {
-			fn.Loops[i].Zero, fn.Loops[i].Second = slices.Clone(fn.Loops[i].Zero), slices.Clone(fn.Loops[i].Second)
-		}
-		r.funcs = append(r.funcs, fn)
 	}
+	return nil
 }
 
 // united gives what is in one of two sorted lists, in the memory of the first where nothing is new.
@@ -155,6 +155,15 @@ func united(all, more report.Hits) report.Hits {
 		}
 	}
 	return all
+}
+
+// by gives what ran a file, and tells whether the report has anything of it.
+func (b *Baseline) by(path string) (report.Hits, bool) {
+	name, inside := b.name(path)
+	if !inside {
+		return nil, false
+	}
+	return b.report.RanIn(name)
 }
 
 // differs tells how a file of the report is not what it was before the change.
@@ -196,11 +205,20 @@ func (s *Stale) Error() string {
 
 // disk gives the path of a file here. A report that another machine made is of the same files below
 // another directory.
-func (b *Baseline) disk(path, project string) string {
-	if b.base.Elsewhere(project) {
-		return filepath.Join(project, filepath.FromSlash(path))
+func (b *Baseline) disk(path string) string {
+	if b.elsewhere {
+		return filepath.Join(b.project, filepath.FromSlash(path))
 	}
-	return b.base.Disk(path)
+	return b.header.Base.Disk(path)
+}
+
+// name gives the path that the report has for a file here, as disk does the other way.
+func (b *Baseline) name(path string) (name string, inside bool) {
+	if b.elsewhere {
+		name, err := filepath.Rel(b.project, path)
+		return filepath.ToSlash(name), err == nil
+	}
+	return b.header.Base.Name(path)
 }
 
 func within(dir, path string) bool {
@@ -209,25 +227,25 @@ func within(dir, path string) bool {
 }
 
 // measures tells whether the run looked at a file, and is false where that is not known.
-func (b *Baseline) measures(path, project string) bool {
-	if b.settings.ExcludePattern != nil {
+func (b *Baseline) measures(path string) bool {
+	if b.header.Settings.ExcludePattern != nil {
 		return false
 	}
-	root, _ := b.base.Directory()
+	root, _ := b.header.Base.Directory()
 	under := func(dirs []string) bool {
 		return slices.ContainsFunc(dirs, func(dir string) bool {
-			dir = b.base.Measured(dir)
-			if b.base.Elsewhere(project) {
+			dir = b.header.Base.Measured(dir)
+			if b.elsewhere {
 				below, err := filepath.Rel(root, dir)
 				if err != nil {
 					return false
 				}
-				dir = filepath.Join(project, below)
+				dir = filepath.Join(b.project, below)
 			}
 			return within(dir, path)
 		})
 	}
-	return under(b.settings.CollectPaths) && !under(b.settings.ExcludePaths)
+	return under(b.header.Settings.CollectPaths) && !under(b.header.Settings.ExcludePaths)
 }
 
 // Count is how much of something the tests ran.
@@ -244,7 +262,12 @@ func (c *Count) add(hits report.Hits) {
 }
 
 // between gives what ran the lines from the first to the last, and how much of these and of the outcomes there it was.
-func (r *ran) between(first, last uint32) (by report.Hits, lines, outcomes Count) {
+// The file is one that is kept, and there is nothing of any other.
+func (b *Baseline) between(path string, first, last uint32) (by report.Hits, lines, outcomes Count) {
+	r := b.changed[path]
+	if r == nil {
+		return nil, lines, outcomes
+	}
 	for _, line := range r.lines {
 		if line.Number >= first && line.Number <= last {
 			by = united(by, line.Hits)
@@ -271,19 +294,18 @@ func (r *ran) between(first, last uint32) (by report.Hits, lines, outcomes Count
 }
 
 // tested tells what the tests ran, by the paths of the project and the lines before the change.
-func (b *Baseline) tested(project string) review.Tested {
+func (b *Baseline) tested() review.Tested {
 	return func(path string, first, last int) (review.Ran, bool) {
-		path = filepath.Join(project, filepath.FromSlash(path))
+		path = filepath.Join(b.project, filepath.FromSlash(path))
 		ran := review.Ran{Tests: []string{}}
-		known := b.files[path]
-		if known == nil {
-			ran.Unloaded = b.measures(path, project)
+		if _, known := b.by(path); !known {
+			ran.Unloaded = b.measures(path)
 			return ran, ran.Unloaded
 		}
-		by, lines, _ := known.between(uint32(first), uint32(last))
+		by, lines, _ := b.between(path, uint32(first), uint32(last))
 		ran.Covered, ran.Total = lines.Covered, lines.Total
 		for _, hit := range by {
-			ran.Tests = append(ran.Tests, b.tests.At(hit).String())
+			ran.Tests = append(ran.Tests, b.header.Tests.At(hit).String())
 		}
 		return ran, true
 	}

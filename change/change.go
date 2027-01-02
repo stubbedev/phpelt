@@ -37,6 +37,12 @@ type Change struct {
 // Before gives the files as they were before the change.
 func (c *Change) Before() fs.FS { return lay(c.disk, c.before) }
 
+// Kept tells whether a file before the change is the one on disk.
+func (c *Change) Kept(path string) bool {
+	_, other := c.before[path]
+	return !other
+}
+
 // After gives the files as they are after the change.
 func (c *Change) After() fs.FS {
 	if c.OnDisk() {

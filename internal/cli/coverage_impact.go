@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/stubbedev/phpelt/coverage/impact"
+	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/internal/ui"
 	"github.com/stubbedev/phpelt/workspace"
@@ -159,24 +160,16 @@ func (a *App) impact(ctx context.Context, s *sides, by selecting) (*impact.Selec
 	if by.report == "" {
 		return impact.WithoutReport(ctx, question)
 	}
-	return impact.Select(ctx, question, func() (*impact.Baseline, error) { return a.baseline(by.report, s) })
+	return impact.Select(ctx, question, func() (*impact.Baseline, error) { return a.baseline(ctx, by.report, s) })
 }
 
 // baseline reads a report of the code before a change.
-func (a *App) baseline(path string, s *sides) (baseline *impact.Baseline, err error) {
-	err = a.opened(path, func(from io.Reader) error {
-		baseline, err = impact.Read(from, s.dir, s.Change)
+func (a *App) baseline(ctx context.Context, path string, s *sides) (baseline *impact.Baseline, err error) {
+	err = a.ofRun(path, s, func(from *report.Index, disk impact.Disk) error {
+		baseline, err = impact.Read(ctx, from, s.dir, s.Change, disk)
 		return err
 	})
 	return baseline, err
-}
-
-func (a *App) opened(path string, use func(from io.Reader) error) error {
-	from, err := files.Open(a.absolute(path))
-	if err != nil {
-		return err
-	}
-	return errors.Join(use(from), from.Close())
 }
 
 func (a *App) impactText(out io.Writer, s *impact.Selection) {

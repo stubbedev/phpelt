@@ -76,7 +76,7 @@ was found but the report cannot tell of all that changed, as of a template.`,
 			var comparing sync.WaitGroup
 			comparing.Go(func() { set, unknown = a.change(cmd.Context(), &g, args) })
 			var found *gate.Report
-			err = a.reading(g.report, func(from *report.Reader) error {
+			err = a.indexed(g.report, func(from *report.Index) error {
 				project, err := a.measured(&g.chosen, from.Header())
 				comparing.Wait()
 				if err := cmp.Or(unknown, err); err != nil {
@@ -156,7 +156,7 @@ func (a *App) change(ctx context.Context, g *gating, revisions []string) (touche
 	return touched.Entries(entries, a.from(g.root))
 }
 
-func (a *App) gate(ctx context.Context, from *report.Reader, project *workspace.Reading, g *gating, set touched.Set, rule *gate.PathRule) (*gate.Report, error) {
+func (a *App) gate(ctx context.Context, from *report.Index, project *workspace.Reading, g *gating, set touched.Set, rule *gate.PathRule) (*gate.Report, error) {
 	request := gate.Request{Paths: rule, Selection: report.SelectionBelow(a.ran(&g.patch, from.Header()))}
 	templates := project.Templates()
 	for _, f := range set.Files {

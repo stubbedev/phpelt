@@ -396,7 +396,7 @@ func (k *checker) reached(ctx context.Context, last *check.State) (*some, every,
 	selection, err := impact.Select(ctx, impact.Question{
 		Change: since, Before: sides.Before, After: k.opened, Project: k.dir, Ignored: k.ignores, WholeFiles: true,
 	}, func() (baseline *impact.Baseline, err error) {
-		baseline, unread = k.baseline(k.store.Path(last.Measured.Report), sides)
+		baseline, unread = k.baseline(ctx, k.store.Path(last.Measured.Report), sides)
 		return baseline, unread
 	})
 	if stale, is := errors.AsType[*impact.Stale](unread); is {
@@ -681,7 +681,7 @@ func (k *checker) gated(ctx context.Context, of *check.State) (*check.Answer, er
 	set.Drop(change.Below(k.dir, of.Caches))
 	g := gating{chosen: k.chosen, depth: k.depth}
 	var found *gate.Report
-	err = k.reading(k.store.Path(of.Measured.Report), func(from *report.Reader) error {
+	err = k.indexed(k.store.Path(of.Measured.Report), func(from *report.Index) error {
 		project, err := k.measured(&g.chosen, from.Header())
 		if err != nil {
 			return err

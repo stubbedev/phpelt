@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/stubbedev/phpelt/coverage/impact"
+	"github.com/stubbedev/phpelt/coverage/report"
 	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/internal/markdown"
 	"github.com/stubbedev/phpelt/review"
@@ -50,7 +51,9 @@ changed them, routes to what is gone, and what no test ran.
 					return err
 				}
 				if path != "" {
-					if err := a.opened(path, func(from io.Reader) error { return impact.Test(found, from, s.dir, s.Change) }); err != nil {
+					if err := a.ofRun(path, s, func(from *report.Index, disk impact.Disk) error {
+						return impact.Test(cmd.Context(), found, from, s.dir, s.Change, disk)
+					}); err != nil {
 						return err
 					}
 				}

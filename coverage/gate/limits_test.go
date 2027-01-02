@@ -5,6 +5,8 @@ package gate_test
 import (
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -24,8 +26,8 @@ const (
 	limitFiles = 20000
 	limitTests = 200
 
-	// Allocations hold what a file costs that is not asked for, with those of writing it here, and heap what is alive in the middle
-	// of a report, however many files it has.
+	// Allocations hold what a file costs that is not asked for, with those of writing it here, and heap what is alive of a report
+	// with so many files.
 	limitAllocations = 7
 	limitHeap        = 8 << 20
 
@@ -33,9 +35,8 @@ const (
 	limitHead   = `{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":true,"vm":"HYBRID"},"settings":{"collect_paths":["app"],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"relative","root":"/srv/app"},"tests":[`
 )
 
-// stream writes a report of many files, the last of which has a function to check. It calls halfway
-// in the middle of them.
-func stream(to io.Writer, files int, halfway func()) error {
+// stream writes a report of many files, the last of which has a function to check.
+func stream(to io.Writer, files int) error {
 	var tests, hits strings.Builder
 	for i := range limitTests {
 		if i > 0 {
@@ -49,9 +50,6 @@ func stream(to io.Writer, files int, halfway func()) error {
 		report.DigestOf([]byte(limitSource)), hits.String())
 	_, err := io.WriteString(to, limitHead+tests.String()+`],"files":{`)
 	for i := 0; i < files && err == nil; i++ {
-		if i == files/2 {
-			halfway()
-		}
 		comma := ","
 		if i == 0 {
 			comma = ""
@@ -80,16 +78,19 @@ func TestLimitsOfTheGate(t *testing.T) {
 	run := func(files int) uint64 {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		in, to := io.Pipe()
-		go func() {
-			_ = to.CloseWithError(stream(to, files, func() {
-				runtime.GC()
-				var now runtime.MemStats
-				runtime.ReadMemStats(&now)
-				alive = now.HeapAlloc
-			}))
-		}()
-		from, err := report.Open(in)
+		in, err := os.Create(filepath.Join(t.TempDir(), "report.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer in.Close()
+		if err := stream(in, files); err != nil {
+			t.Fatal(err)
+		}
+		size, err := in.Seek(0, io.SeekCurrent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		from, err := report.IndexOf(in, size)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,6 +103,11 @@ func TestLimitsOfTheGate(t *testing.T) {
 			t.Errorf("%d findings in %d functions", found.Findings(), found.Functions())
 		}
 		runtime.ReadMemStats(&after)
+		runtime.GC()
+		var now runtime.MemStats
+		runtime.ReadMemStats(&now)
+		alive = now.HeapAlloc
+		runtime.KeepAlive(from)
 		return after.Mallocs - before.Mallocs
 	}
 	each := float64(run(limitFiles)-run(limitFiles/2)) / (limitFiles / 2)

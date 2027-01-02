@@ -123,8 +123,9 @@ func Select(ctx context.Context, q Question, baseline func() (*Baseline, error))
 		return nil, err
 	}
 	suite := now.suite
-	s := &selector{Question: q, version: now, base: b, tested: make([]int, len(b.tests.Names())), ran: make([]bool, len(b.tests.Names())), run: make([]bool, len(suite.tests)), classes: map[string]struct{}{}}
-	for i, subject := range b.tests.Names() {
+	names := b.header.Tests.Names()
+	s := &selector{Question: q, version: now, base: b, tested: make([]int, len(names)), ran: make([]bool, len(names)), run: make([]bool, len(suite.tests)), classes: map[string]struct{}{}}
+	for i, subject := range names {
 		s.tested[i] = unseen
 		if id, ok := suite.id(subject.Name); ok {
 			if at, there := suite.at[id]; there {
@@ -288,10 +289,10 @@ func (s *selector) file(ctx context.Context, path string) (File, error) {
 	if why != "" {
 		f.Effect, f.Why = Every, why
 	}
-	if known := s.base.files[path]; s.WholeFiles && known != nil && f.Effect != Every {
-		if len(known.by) == 0 {
+	if by, known := s.base.by(path); s.WholeFiles && known && f.Effect != Every {
+		if len(by) == 0 {
 			f.Effect, f.Why = Every, "the report has it and no test that ran a line of it, so which load it is not known"
-		} else if why := s.hit(known.by); why != "" {
+		} else if why := s.hit(by); why != "" {
 			f.Effect, f.Why = Every, f.Path+" "+why
 		}
 	}
@@ -316,7 +317,7 @@ func (s *selector) selected() (n int) {
 
 // decide selects the tests that a file reaches, and gives the reason where it may be any.
 func (s *selector) decide(ctx context.Context, path string, c *changed, f *File) (why string, err error) {
-	known := s.base.files[path]
+	by, known := s.base.by(path)
 	if c.unread == "" && c.after.source == nil && s.isAnalysed(path, c) {
 		former, err := s.former()
 		if err != nil {
@@ -336,15 +337,15 @@ func (s *selector) decide(ctx context.Context, path string, c *changed, f *File)
 		return "", nil
 	case s.suite.declares(path):
 		return s.tests(ctx, path, c, f)
-	case known != nil && c.after.source == nil:
+	case known && c.after.source == nil:
 		f.Effect = WholeFile
-		if why := s.hit(known.by); why != "" {
+		if why := s.hit(by); why != "" {
 			return "it " + why, nil
 		}
 		return s.leading(ctx, path, c, f)
-	case known != nil:
-		return s.functions(known, c, f)
-	case c.after.source != nil && c.before.source != nil && s.base.measures(path, s.Project) && bodies(c.all):
+	case known:
+		return s.functions(path, c, f)
+	case c.after.source != nil && c.before.source != nil && s.base.measures(path) && bodies(c.all):
 		f.Effect = NeverLoaded
 		return "", nil
 	}
@@ -397,7 +398,7 @@ func body(c changes.Change) bool {
 }
 
 // functions selects what ran the functions whose bodies changed.
-func (s *selector) functions(known *ran, c *changed, f *File) (why string, err error) {
+func (s *selector) functions(path string, c *changed, f *File) (why string, err error) {
 	f.Effect = Functions
 	for _, one := range c.all {
 		if !body(one) {
@@ -408,7 +409,7 @@ func (s *selector) functions(known *ran, c *changed, f *File) (why string, err e
 	for _, one := range c.all {
 		first, _ := lines.Position(one.Before.Span.Start)
 		last, _ := lines.Position(one.Before.Span.End)
-		by, ran, outcomes := known.between(uint32(first+1), uint32(last+1))
+		by, ran, outcomes := s.base.between(path, uint32(first+1), uint32(last+1))
 		symbol := one.Before.Symbol
 		fn := Function{Kind: symbol.Kind.String(), Name: symbol.Qualified(), Path: f.Path, First: first + 1, Last: last + 1, Ran: ran, Outcomes: outcomes}
 		if ran.Total == 0 {
@@ -419,7 +420,7 @@ func (s *selector) functions(known *ran, c *changed, f *File) (why string, err e
 			return fn.Name + " " + why, nil
 		}
 		for _, hit := range by {
-			if subject := s.base.tests.At(hit); subject.Kind != report.Test {
+			if subject := s.base.header.Tests.At(hit); subject.Kind != report.Test {
 				fn.Outside = append(fn.Outside, subject.String())
 			}
 		}
@@ -447,7 +448,7 @@ func declared(c changes.Change) string {
 // hit selects what ran something, and tells why it may be any test.
 func (s *selector) hit(by report.Hits) (why string) {
 	for _, hit := range by {
-		switch subject := s.base.tests.At(hit); subject.Kind {
+		switch subject := s.base.header.Tests.At(hit); subject.Kind {
 		case report.Test:
 			if at := s.tested[hit]; at != unseen {
 				s.run[at] = true
@@ -498,10 +499,10 @@ func (s *selector) leadingIn(ctx context.Context, in version, path string, of si
 	for i, d := range found {
 		seen[i] = d.Why == 0 && (i == d.By || seen[d.By])
 		where := s.shown(d.Path)
-		known := s.base.files[d.Path]
-		if known != nil && i > 0 {
+		by, known := s.base.by(d.Path)
+		if known && i > 0 {
 			reached = reached || seen[i]
-			if why := s.hit(known.by); why != "" {
+			if why := s.hit(by); why != "" {
 				return where + " needs it and " + why, nil
 			}
 		}
@@ -519,9 +520,9 @@ func (s *selector) leadingIn(ctx context.Context, in version, path string, of si
 		case in.suite.unnamed(d.Path):
 			return "which tests there are in " + where + " is not known", nil
 		case len(tests) > 0:
-		case d.Outside && (known == nil || i > 0):
+		case d.Outside && (!known || i > 0):
 			return where + " runs without a call in the code, so any test may have it run", nil
-		case i > 0 && known == nil && d.Symbol == (session.Symbol{}) && in.Templates().Of(d.Path) == nil:
+		case i > 0 && !known && d.Symbol == (session.Symbol{}) && in.Templates().Of(d.Path) == nil:
 			return where + " needs it, and which tests load that is not known", nil
 		}
 	}
@@ -538,13 +539,17 @@ func (s *selector) leadingIn(ctx context.Context, in version, path string, of si
 // file: a member that it inherits, or a constant.
 func (s *selector) told(code session.Code) bool {
 	runs := code.Symbol.Kind == session.SymbolMethod || code.Symbol.Kind == session.SymbolFunction || code.Symbol == (session.Symbol{})
-	return runs && s.base.files[code.Path] != nil
+	if !runs {
+		return false
+	}
+	_, known := s.base.by(code.Path)
+	return known
 }
 
 // trust has every test run where the report has one that the code did not have before the change either: what
 // is not seen as a test there would be left out.
 func (s *selector) trust(result *Selection) error {
-	for i, subject := range s.base.tests.Names() {
+	for i, subject := range s.base.header.Tests.Names() {
 		if s.tested[i] != unseen {
 			continue
 		}
@@ -615,11 +620,9 @@ const scope = "::"
 // did not run any code that was looked at and may read it instead.
 func (s *selector) unknown() {
 	told := make([]bool, len(s.suite.tests))
-	for _, file := range s.base.files {
-		for _, hit := range file.by[:s.base.tests.Count(file.by)] {
-			if at := s.tested[hit]; at != unseen {
-				told[at] = true
-			}
+	for hit, at := range s.tested {
+		if at != unseen && s.base.report.RanAny(uint32(hit)) {
+			told[at] = true
 		}
 	}
 	for i, is := range told {

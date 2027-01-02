@@ -190,13 +190,16 @@ func (k *kept) Close() error {
 // stateOf gives the state of a kept project. What this run of the system wrote is all there. After another one a file may
 // lack what was not on the disk yet.
 func (k *Keeper) stateOf(was *kept) ([]byte, error) {
-	if k.boot == "" || string(was.boot) != k.boot {
+	if !k.wrote(was) {
 		if err := was.damaged(); err != nil {
 			return nil, err
 		}
 	}
 	return was.state, nil
 }
+
+// wrote tells whether this run of the system wrote what is kept.
+func (k *Keeper) wrote(was *kept) bool { return k.boot != "" && string(was.boot) == k.boot }
 
 // since compares a kept project with what there is now, or tells that more is another than files.
 func (k *kept) since(host composer.Host) (since *composer.Since, known bool) {

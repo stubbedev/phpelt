@@ -87,7 +87,7 @@ func TestReportsAreBroughtUpToDate(t *testing.T) {
 			set := touched.Of(differs)
 			bounds, err := set.Within(touched.Opened(project), touched.Run{Header: last.Header(), Selection: report.FormerSelectionBelow(dir)}, change.Below(dir, []string{"run"}))
 			if err == nil {
-				err = last.Read(func(from io.Reader) error {
+				err = last.Read(func(from *io.SectionReader) error {
 					return files.Write(to, func(out io.Writer) error {
 						_, err := ready.Stitch(t.Context(), out, report.Input{Name: to, From: from}, bounds)
 						return err
@@ -107,7 +107,7 @@ func TestReportsAreBroughtUpToDate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := last.Read(func(io.Reader) error { return nil }); err != nil {
+			if err := last.Read(func(*io.SectionReader) error { return nil }); err != nil {
 				t.Errorf("who reads the report before it goes on: %v", err)
 			}
 			if got := string(raw); !strings.Contains(got, fmt.Sprintf("%x", sha256.Sum256([]byte(tc.now)))) || !strings.Contains(got, "testTwo") {
