@@ -186,14 +186,11 @@ func (a *App) convert(path, to string, everything bool, targeted *targeting, opt
 				return untargeted{err}
 			}
 		}
-		aside, err := os.CreateTemp("", name+"-*")
+		aside, err := files.Scratch(name)
 		if err != nil {
 			return err
 		}
 		defer aside.Close()
-		if err := os.Remove(aside.Name()); err != nil {
-			return err
-		}
 		options.Scratch = aside
 		if options.Format.Several() {
 			return files.WriteDirectory(a.absolute(to), options.Format.Owns, func(out files.Directory) error { return convert.WriteSeveral(out, from, options) })

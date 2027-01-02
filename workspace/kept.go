@@ -125,7 +125,7 @@ type keptFront struct{ format, dir, boot, record, about, beside uint64 }
 
 type kept struct {
 	kind                                   string
-	file                                   *memory.ConstFile
+	file                                   files.Mapped
 	dir, boot, record, told, beside, state []byte
 	// about is what told has, for who opened it as one of a project.
 	about about
@@ -138,7 +138,7 @@ type kept struct {
 
 // openKept opens a file, or gives nil where there is none or it is none of a kept project.
 func openKept(path string) (*kept, error) {
-	file, err := memory.OpenConstFile(path)
+	file, err := files.Map(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -477,7 +477,7 @@ func (r *Reading) keepLess(record []byte, sum recordSum, knows knowing) (kind st
 }
 
 // remove removes a kind of what is kept, if it is there.
-func (k *keeping) remove(kind string) error { return unlessGone(os.Remove(k.path(kind))) }
+func (k *keeping) remove(kind string) error { return unlessGone(files.Remove(k.path(kind))) }
 
 // keep writes a state of the project, which ends the use of that.
 func (r *Reading) keep(kind string, record []byte, sum recordSum, what about, store func(to io.Writer, identity string) error) error {
@@ -486,7 +486,6 @@ func (r *Reading) keep(kind string, record []byte, sum recordSum, what about, st
 		if err := store(to, k.identity(sum)); err != nil {
 			return err
 		}
-		// Windows lets nothing take the place of a file that is mapped.
 		return r.Close()
 	}); err != nil {
 		return err
@@ -529,7 +528,7 @@ func (k *keeping) write(kind string, record []byte, what about, beside []byte, s
 // askedAgain tells whether somebody asked for the same version of a kind before, and notes which one it is.
 func (k *keeping) askedAgain(kind, identity string) (bool, error) {
 	path, sum := k.path(kind)+askedExt, sha256.Sum256([]byte(identity))
-	before, err := os.ReadFile(path) //nolint:gosec // The keeper names it itself.
+	before, err := files.Read(path)
 	if unlessGone(err) != nil {
 		return false, err
 	}
@@ -596,7 +595,7 @@ func (k *Keeper) forget() error {
 		}
 		if size += is.Size(); old || size > keptMost {
 			size -= is.Size()
-			if err := unlessGone(os.Remove(path)); err != nil {
+			if err := unlessGone(files.Remove(path)); err != nil {
 				return err
 			}
 		}

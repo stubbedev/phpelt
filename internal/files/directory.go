@@ -56,17 +56,17 @@ func WriteDirectory(at string, owns func(path string) bool, to func(Directory) e
 		return err
 	}
 	if was == nil {
-		return os.Rename(next, at)
+		return move(next, at)
 	}
 	if err := os.Chmod(next, was.Mode().Perm()); err != nil {
 		return err
 	}
 	old := beside(at)
-	if err := os.Rename(at, old); err != nil {
+	if err := move(at, old); err != nil {
 		return err
 	}
-	if err := os.Rename(next, at); err != nil {
-		return errors.Join(err, os.Rename(old, at))
+	if err := move(next, at); err != nil {
+		return errors.Join(err, move(old, at))
 	}
 	return os.RemoveAll(old)
 }

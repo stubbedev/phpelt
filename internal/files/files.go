@@ -59,7 +59,13 @@ func replace(path string, permit func(next *os.File) error, to func(io.Writer) e
 	if err = errors.Join(Buffered(next, to), permit(next), next.Close()); err != nil {
 		return err
 	}
-	return os.Rename(name, path)
+	return place(name, path)
+}
+
+// Mapped is a file whose bytes are there until it is closed.
+type Mapped interface {
+	Bytes() []byte
+	Close() error
 }
 
 // unfinished begins the names of files that are being written.
@@ -71,7 +77,11 @@ func Unfinished(path string) bool { return strings.HasPrefix(filepath.Base(path)
 
 // beside gives a free name for what is to take the place of a path.
 func beside(path string) string {
-	return filepath.Join(filepath.Dir(path), unfinished+filepath.Base(path)+"."+strconv.FormatUint(rand.Uint64(), 36)) //nolint:gosec // The name has to be free, not secret.
+	return filepath.Join(filepath.Dir(path), unfinished+free(filepath.Base(path)))
+}
+
+func free(name string) string {
+	return name + "." + strconv.FormatUint(rand.Uint64(), 36) //nolint:gosec // The name has to be free, not secret.
 }
 
 // Buffered writes with few calls to the system.

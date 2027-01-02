@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
-	"os"
 
 	"github.com/stubbedev/phpkit/composer"
 
@@ -306,7 +305,7 @@ func (k *keeping) answered(record recordSum, question, answer any) (known bool, 
 	if err != nil {
 		return false, err
 	}
-	data, err := os.ReadFile(k.path(keptFindings) + answeredExt)
+	data, err := files.Read(k.path(keptFindings) + answeredExt)
 	if err != nil {
 		return false, unlessGone(err)
 	}
