@@ -302,7 +302,7 @@ func TestCoverageTargetsThatAreNotKnown(t *testing.T) {
 			sources["app/Foo.php"] = shop
 			dir := project(t, sources)
 			start, _, _ := strings.Cut(reportOfA, `"app/Foo.php"`)
-			if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(changed(t, start, "/srv/app", dir, testOfA, `"T\\A::testUno"`)+"}}\n"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(changed(t, start, "/srv/app", filepath.ToSlash(dir), testOfA, `"T\\A::testUno"`)+"}}\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if exit, _, told := run(dir, "", false, "coverage", "convert", "report.json", "--format", "lcov", tc.args); exit != 2 || !strings.Contains(told, tc.err) {
@@ -439,7 +439,7 @@ func TestCoverageStitch(t *testing.T) {
 					entries = append(entries, fmt.Sprintf(`%q:{"sha256":"%x","lines":{"7":%s},"functions":{}}`, path, sha256.Sum256([]byte(of[path][0])), of[path][1]))
 				}
 				start, _, _ := strings.Cut(reportOfA, `"app/Foo.php"`)
-				return changed(t, start, "/srv/app", dir, testOfA, tests) + strings.Join(entries, ",") + "}}\n"
+				return changed(t, start, "/srv/app", filepath.ToSlash(dir), testOfA, tests) + strings.Join(entries, ",") + "}}\n"
 			}
 			for name, src := range map[string]string{"baseline.json": document(tc.tests, tc.was), "partial.json": document(tc.partial, tc.is)} {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
