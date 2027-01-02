@@ -73,9 +73,9 @@ func putBack(was, name string) error {
 	return err
 }
 
-// left takes a file that is still in use as removed.
+// left takes a file that is still in use as removed, and one that another process removed.
 func left(err error) error {
-	if busy(err) {
+	if busy(err) || errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	return err
