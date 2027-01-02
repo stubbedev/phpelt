@@ -5,9 +5,9 @@ phpelt="${1:?usage: kept-smoke.sh <phpelt binary>}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/shop/src" "$work/cache"
-export XDG_CACHE_HOME="$work/cache" LocalAppData="$work/cache"
+export XDG_CACHE_HOME="$work/cache" LOCALAPPDATA="$work/cache"
 if command -v cygpath > /dev/null; then
-  LocalAppData="$(cygpath -w "$work/cache")"
+  LOCALAPPDATA="$(cygpath -w "$work/cache")"
 fi
 cd "$work/shop"
 
