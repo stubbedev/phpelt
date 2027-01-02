@@ -39,19 +39,17 @@ func (o *origin) add(path string, how hostfs.Accesses) {
 	}
 }
 
-// has tells whether a project may be another when a file is: it asked for the file, or it listed the directory of it and
-// read others of that kind.
+// has tells whether a project may be another when a file is: it asked for the file or for names like
+// that, or it listed the directory of it and read others of that kind.
 func (o *origin) has(path string) bool {
 	o.lock.Lock()
 	defer o.lock.Unlock()
 	if _, ok := o.asked[path]; ok {
 		return true
 	}
-	if !o.asked[filepath.Dir(path)].Has(hostfs.List) || filepath.Ext(path) == "" {
-		return false
-	}
+	listed := o.asked[filepath.Dir(path)].Has(hostfs.List) && filepath.Ext(path) != ""
 	for other, how := range o.asked {
-		if how.Has(hostfs.Read) && filepath.Ext(other) == filepath.Ext(path) {
+		if how.Has(hostfs.Match) && hostfs.Matches(other, path) || listed && how.Has(hostfs.Read) && filepath.Ext(other) == filepath.Ext(path) {
 			return true
 		}
 	}

@@ -403,7 +403,7 @@ func (k *keeping) edited(host composer.Host, was *kept, since *composer.Since) (
 	if err != nil {
 		return nil, err
 	}
-	now, err := session.Reopen(state, k.identity(was.recorded()), changed, l.Root, l.Options.config(&l.Settings), l.plugins()...)
+	now, err := session.Reopen(state, k.identity(was.recorded()), changed, since.Relisted(), l.Root, l.Options.config(&l.Settings), l.plugins()...)
 	if errors.Is(err, session.ErrNotStored) || errors.Is(err, session.ErrOutdated) {
 		return nil, nil
 	}

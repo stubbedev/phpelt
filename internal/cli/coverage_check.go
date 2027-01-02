@@ -248,7 +248,7 @@ func (k *checker) open() (*workspace.Opened, error) {
 	}
 	k.touched = map[string]bool{}
 	for path, how := range read.Asked() {
-		if how != hostfs.List.Alone() {
+		if how.OfPath() {
 			k.touched[strings.Clone(path)] = k.touched[path] || how.Content()
 		}
 	}

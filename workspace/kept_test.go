@@ -195,6 +195,40 @@ func TestKeeperChecksAfterARestart(t *testing.T) {
 	ask("after another restart", keeper, kept)
 }
 
+// TestKeeperTakesInFolders makes a folder in a project that is asked whether it is a directory, and removes it again after the
+// project was kept with it.
+func TestKeeperTakesInFolders(t *testing.T) {
+	dir, cache := place(t), t.TempDir()
+	src := callers(2)
+	src["composer.json"] = `{"autoload": {"classmap": ["src/"]}, "require": {"symfony/framework-bundle": "*"}}`
+	write(t, dir, src)
+	folder := filepath.Join(dir, "scratch")
+	time.Sleep(settled)
+	for _, step := range []struct {
+		what string
+		do   func() error
+		hows []string
+	}{
+		{"as it was", func() error { return nil }, []string{anew, kept}},
+		{"a folder more", func() error { return os.Mkdir(folder, 0o700) }, []string{edited, edited, kept}},
+		{"a folder less", func() error { return os.Remove(folder) }, []string{edited, edited, kept}},
+	} {
+		if err := step.do(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(settled)
+		for i, how := range step.hows {
+			names, was, err := asked(t, keeperIn(t, cache), dir, workspace.Options{})
+			if err != nil {
+				t.Fatal(step.what, err)
+			}
+			if was != how || !slices.Equal(names, wantCallers(2)) {
+				t.Errorf("%s, asked %d times: the project was %s and has %v, want %s", step.what, i+1, was, names, how)
+			}
+		}
+	}
+}
+
 // keptIn gives the files in a directory with their sizes.
 func keptIn(tb testing.TB, dir string) map[string]int64 {
 	tb.Helper()

@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"maps"
+	"path/filepath"
 	"testing"
 
 	memory "github.com/stubbedev/memory-go"
@@ -19,5 +20,19 @@ func TestOriginKeepsPaths(t *testing.T) {
 	}
 	if want := (map[string]hostfs.Accesses{path: hostfs.Look.Alone() | hostfs.List.Alone()}); !maps.Equal(o.asked, want) {
 		t.Errorf("%v was asked for, and not %v", o.asked, want)
+	}
+}
+
+// TestOriginHasNamesThatFit has files come beside what was asked for by a pattern.
+func TestOriginHasNamesThatFit(t *testing.T) {
+	dir := t.TempDir()
+	o := origin{asked: map[string]hostfs.Accesses{}}
+	if _, err := hostfs.Matching(o.traced(hostfs.OS()), dir, ".env*"); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{".env.local": true, "notes.txt": false, "below/.env": false} {
+		if got := o.has(filepath.Join(dir, filepath.FromSlash(name))); got != want {
+			t.Errorf("the project may be another with %s: %t, want %t", name, got, want)
+		}
 	}
 }
