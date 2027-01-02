@@ -42,7 +42,10 @@ func TestParse(t *testing.T) {
 			t.Errorf("%s: %v", tc.command, err)
 			continue
 		}
-		script := strings.Replace(tc.script, "DIR", dir, 1)
+		script := tc.script
+		if below, is := strings.CutPrefix(script, "DIR"); is {
+			script = filepath.Join(dir, below)
+		}
 		if c.php != tc.php || c.script != script || strings.Join(c.configuration(), " ") != tc.configuration || c.byName != strings.HasPrefix(tc.script, "DIR") {
 			t.Errorf("%s: %+v, configuration %v", tc.command, c, c.configuration())
 		}

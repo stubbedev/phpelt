@@ -3,11 +3,14 @@ package cli_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stubbedev/phpelt/internal/fake"
 )
 
 // callsVariable names the file that has the command line of each PHP that was started.
@@ -18,12 +21,9 @@ func checkable(t *testing.T) (dir string) {
 	t.Helper()
 	dir = repository(t, "plain")
 	apply(t, dir,
-		edit{path: "php", to: strings.Replace(fakePHP, "\n", "\nprintf \"%s\\n\" \"$*\" >> \"$"+callsVariable+"\"\neval \"$BEFORE\"\n", 1)},
 		edit{path: "vendor/bin/phpunit", to: "#!/usr/bin/env php\n<?php\n"},
 		edit{path: ".gitignore", to: "/ran\n"})
-	if err := os.Chmod(filepath.Join(dir, "php"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, filepath.Join(dir, "php"), "printf \"%s\\n\" \"$*\" >> \"$"+callsVariable+"\"\neval \"$BEFORE\"\n"+fakePHP)
 	commit(t, dir)
 	t.Setenv("FAKE_LOADED", "yes")
 	t.Setenv("FAKE", passes)
@@ -104,7 +104,7 @@ func TestCoverageCheck(t *testing.T) {
 		exit, out, err := run(dir, "", false, append(args, "--", "./php", "vendor/bin/phpunit", "--testdox")...)
 		fmt.Fprintf(&told, "=== %s: exit %d\n%s%s%s--- answer\n%s", step.name, exit, calls(t), "--- told\n", err, out)
 	}
-	golden(t, "check-flow", regexp.MustCompile(`\w+ \([0-9a-f]{12}\)`).ReplaceAllString(strings.ReplaceAll(told.String(), dir, "<project>"), "<branch> (<commit>)"))
+	golden(t, "check-flow", regexp.MustCompile(`\w+ \([0-9a-f]{12}\)`).ReplaceAllString(unplaced(told.String(), dir, "<project>"), "<branch> (<commit>)"))
 	left, err := os.ReadDir(state)
 	if err != nil || len(left) != 5 {
 		t.Errorf("left are %v, %v", left, err)
@@ -227,7 +227,7 @@ func TestCoverageCheckOfWhatIsNotFound(t *testing.T) {
 				t.Fatalf("%s: exit %d: %s", c.command, exit, told)
 			}
 		}
-		ran := regexp.MustCompile(`(?m)^(?:\S*/)?(?:vendor/bin/)?((?:phpunit|phpspec|tests\.php).*)$`).FindAllStringSubmatch(read(t, os.Getenv(callsVariable)), -1)
+		ran := regexp.MustCompile(`(?m)^(?:\S*[/\\])?((?:phpunit|phpspec|tests\.php).*)$`).FindAllStringSubmatch(read(t, os.Getenv(callsVariable)), -1)
 		if len(ran) != len(c.ran) {
 			t.Errorf("%s: ran %q", c.command, ran)
 			continue
@@ -245,7 +245,7 @@ func TestCoverageCheckOfWhatGitDoesNotTell(t *testing.T) {
 	dir := checkable(t)
 	settings := filepath.Join(t.TempDir(), "php.ini")
 	apply(t, dir,
-		edit{path: "php", from: `"prepended":""`, to: `"prepended":"","settings":["` + settings + `"]`},
+		edit{path: "php", from: `"prepended":""`, to: `"prepended":"","settings":["` + filepath.ToSlash(settings) + `"]`},
 		edit{path: ".gitignore", to: "/ran\n.env.*\n/phpunit.xml\n"},
 		edit{path: "phpunit.xml.dist", to: read(t, filepath.Join(dir, "phpunit.xml"))},
 		edit{path: "phpunit.xml", gone: true},
@@ -273,7 +273,11 @@ func TestCoverageCheckOfWhatGitDoesNotTell(t *testing.T) {
 		{"the first check", "no check", func() error { return nil }},
 		{"a setting of PHP", "another way than at the last check: settings of PHP\n", func() error { args = []string{"--define", "memory_limit=1G"}; return nil }},
 		{"another PHP of that name", "another way than at the last check: PHP, program\n", func() error {
-			return os.WriteFile(filepath.Join(dir, "php"), []byte(read(t, filepath.Join(dir, "php"))+"\n"), 0o700)
+			program, err := exec.LookPath(filepath.Join(dir, "php"))
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(program, []byte(read(t, program)+"\n"), 0o700)
 		}},
 		{"other options of PHP", "another way than at the last check: command\n", func() error { php = append(php, "-d", "precision=9"); return nil }},
 		{"an environment that turns up", ".env.testing changed", func() error { return os.WriteFile(filepath.Join(dir, ".env.testing"), []byte("A=1"), 0o600) }},

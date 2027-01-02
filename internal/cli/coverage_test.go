@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stubbedev/phpelt/internal/fake"
 )
 
 const (
@@ -89,13 +91,28 @@ func TestCoverageMerge(t *testing.T) {
 const shop = "<?php\nnamespace App;\nclass Shop\n{\n    public function open(): int\n    {\n        return 1;\n    }\n}\n"
 
 // reportOf gives a report of the sources of a project, of each of which a test ran the seventh line.
+// ordered sorts the lines in each list: a path of a drive comes after the names of classes, and one from the root before.
+func ordered(said string) string {
+	lines := strings.Split(said, "\n")
+	isItem := func(line string) bool { return strings.HasPrefix(line, "- ") }
+	for start := 0; start < len(lines); start++ {
+		end := start
+		for end < len(lines) && isItem(lines[end]) {
+			end++
+		}
+		slices.Sort(lines[start:end])
+		start = max(start, end-1)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func reportOf(dir string, sources map[string]string) string {
 	var files []string
 	for _, path := range slices.Sorted(maps.Keys(sources)) {
 		files = append(files, fmt.Sprintf(`%q:{"sha256":"%x","lines":{"7":[0]},"functions":{"App\\Shop::open":{"span":[5,5,8,6],"outcomes":[],"loops":[]}}}`, path, sha256.Sum256([]byte(sources[path]))))
 	}
 	start, _, _ := strings.Cut(reportOfA, `"app/Foo.php"`)
-	return strings.Replace(start, "/srv/app", dir, 1) + strings.Join(files, ",") + "}}\n"
+	return strings.Replace(start, "/srv/app", filepath.ToSlash(dir), 1) + strings.Join(files, ",") + "}}\n"
 }
 
 func TestCoverageConvert(t *testing.T) {
@@ -127,7 +144,7 @@ func TestCoverageConvert(t *testing.T) {
 				put("app/Shop.php", tc.shop)
 			}
 			exit, out, told := run(dir, "", false, append([]string{"coverage", "convert", "report.json"}, strings.Fields(tc.args)...)...)
-			if exit != tc.exit || !strings.Contains(told, strings.ReplaceAll(tc.err, "DIR", dir)) {
+			if exit != tc.exit || !strings.Contains(unplaced(told, dir, "DIR"), tc.err) {
 				t.Errorf("exit %d: %s", exit, told)
 			}
 			_, to, given := strings.Cut(tc.args, " -o ")
@@ -137,8 +154,8 @@ func TestCoverageConvert(t *testing.T) {
 			if given && exit == 0 {
 				out = read(t, filepath.Join(dir, to))
 			}
-			if want := strings.ReplaceAll(tc.out, "DIR", dir); out != want {
-				t.Errorf("got\n%s\nwant\n%s", out, want)
+			if out = unplaced(out, dir, "DIR"); out != tc.out {
+				t.Errorf("got\n%s\nwant\n%s", out, tc.out)
 			}
 		})
 	}
@@ -162,7 +179,7 @@ func TestCoverageConvertOfIgnoredLines(t *testing.T) {
 			t.Fatal(err)
 		}
 		exit, out, told := run(dir, "", false, append([]string{"coverage", "convert", "report.json", "-f", "lcov"}, strings.Fields(tc.args)...)...)
-		if exit != tc.exit || !strings.Contains(out, tc.out) || !strings.Contains(told, tc.err) {
+		if exit != tc.exit || !strings.Contains(out, tc.out) || !strings.Contains(unplaced(told, dir, "DIR"), tc.err) {
 			t.Errorf("%s: exit %d: %s\n%s", tc.args, exit, told, out)
 		}
 	}
@@ -175,7 +192,7 @@ func TestCoverageConvertReadsAnyName(t *testing.T) {
 		t.Fatal(err)
 	}
 	exit, out, told := run(dir, "", false, "coverage", "convert", "report.json", "-f", "lcov")
-	if want := "SF:" + dir + "/app/caf\xe9.php\n"; exit != 0 || !strings.Contains(out, want) {
+	if want := "SF:" + filepath.Join(dir, "app/caf\xe9.php") + "\n"; exit != 0 || !strings.Contains(out, want) {
 		t.Errorf("exit %d: %s\nno %q in %s", exit, told, want, out)
 	}
 }
@@ -188,12 +205,12 @@ func TestCoverageDoctor(t *testing.T) {
 	evaluated := changed(t, document, `"app/B.php":`, `"app/A.php(3) : eval()'d code":{"sha256":"`+strings.Repeat("a", 64)+`","lines":{},"functions":{}},"app/B.php":`)
 	for name, src := range map[string]string{
 		"sound.json": document, "broken.json": broken, "newer.json": changed(t, document, "report/2", "report/3"), "eval.json": evaluated,
-		"php": "#!/bin/sh\necho '{\"loaded\":false,\"php\":\"8.5.1\"}' > \"$6\"\necho printed\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
+	fake.Program(t, filepath.Join(dir, "php"), "echo '{\"loaded\":false,\"php\":\"8.5.1\"}' > \"$6\"\necho printed\n")
 	check := func(args string, exit int, out, err string) {
 		t.Helper()
 		got, to, told := run(dir, "", false, append([]string{"coverage", "doctor"}, strings.Fields(args)...)...)
@@ -210,7 +227,7 @@ func TestCoverageDoctor(t *testing.T) {
 	check("--report sound.json --php php", 2, "", "none of the others can be")
 	check("--format github", 2, "", "no such format")
 	check("--php nope-php", 2, "", "nope-php")
-	check("--php "+dir+"/php", 1, "error: "+dir+"/php does not load the extension opcov [extension-not-loaded]\n  add extension=opcov, or the full path of opcov.so, to an INI file that this PHP reads: php --ini lists them\n"+
+	check("--php "+filepath.Join(dir, "php"), 1, "error: "+filepath.Join(dir, "php")+" does not load the extension opcov [extension-not-loaded]\n  add extension=opcov, or the full path of opcov.so, to an INI file that this PHP reads: php --ini lists them\n"+
 		"  https://github.com/stubbedev/opcov/blob/main/docs/troubleshooting.md#extension-not-loaded\nPHP printed:\n  printed\n", "1 problem\n")
 
 	const (
@@ -488,17 +505,17 @@ func TestCoverageConvertAsPHPCodeCoverage(t *testing.T) {
 		document := digest.ReplaceAllStringFunc(read(t, filepath.Join(cases, name, "report.json")), func(mark string) string {
 			return fmt.Sprintf("%x", sha256.Sum256([]byte(read(t, filepath.Join(dir, digest.FindStringSubmatch(mark)[1])))))
 		})
-		if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(strings.ReplaceAll(document, rootMark, dir)), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(strings.ReplaceAll(document, rootMark, filepath.ToSlash(dir))), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		general := func(out string) string {
 			out = text.ReplaceAllStringFunc(out, func(value string) string {
 				if inner := text.FindStringSubmatch(value)[1]; strings.Contains(inner, dir) {
-					return `s:@LEN@:"` + strings.ReplaceAll(inner, dir, rootMark) + `"`
+					return `s:@LEN@:"` + unplaced(inner, dir, rootMark) + `"`
 				}
 				return value
 			})
-			return strings.ReplaceAll(out, dir, rootMark)
+			return unplaced(out, dir, rootMark)
 		}
 		for golden, args := range goldens {
 			wanted := filepath.Join(cases, name, "golden", golden)
@@ -513,7 +530,7 @@ func TestCoverageConvertAsPHPCodeCoverage(t *testing.T) {
 				continue
 			}
 			if notices := strings.NewReplacer("coverage", "warnings", ".cov", ".txt").Replace(golden); name == "targets" && notices != golden {
-				if got, want := strings.ReplaceAll(told, dir, rootMark), read(t, filepath.Join(cases, name, "golden", notices)); got != want {
+				if got, want := unplaced(told, dir, rootMark), read(t, filepath.Join(cases, name, "golden", notices)); ordered(got) != ordered(want) {
 					t.Errorf("%s: got\n%s\nwant\n%s", notices, got, want)
 				}
 			}

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,21 @@ const (
 	// cursor marks a place in the text of a test.
 	cursor = "|"
 )
+
+// lasting is a directory for what a server keeps. Windows lets nobody remove what is mapped until the process ends.
+func lasting(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "phpelt-kept-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil && runtime.GOOS != "windows" {
+			t.Error(err)
+		}
+	})
+	return dir
+}
 
 // editor is a client as an editor has it.
 type editor struct {
@@ -109,7 +125,7 @@ func editOn(t *testing.T, host composer.Host, can protocol.ClientCapabilities, f
 	for name, src := range files {
 		e.write(name, src)
 	}
-	cache := t.TempDir()
+	cache := lasting(t)
 	keeper, err := workspace.NewKeeper(filepath.Join(cache, "projects"))
 	if err != nil {
 		t.Fatal(err)
@@ -186,6 +202,11 @@ func (e *editor) touched(name string) {
 
 func (e *editor) uri(name string) protocol.DocumentURI {
 	return document.URI(filepath.Join(e.dir, name))
+}
+
+// name gives that of a file in the folder.
+func (e *editor) name(uri protocol.DocumentURI) string {
+	return filepath.ToSlash(strings.TrimPrefix(document.Path(uri), e.dir+string(filepath.Separator)))
 }
 
 func (e *editor) id(name string) protocol.TextDocumentIdentifier {

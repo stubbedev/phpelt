@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/phpelt/internal/fake"
 	"github.com/stubbedev/phpelt/protocol"
 )
 
@@ -42,7 +43,7 @@ final class Cart
 	pageTests  = "tests/PageTest.php"
 	reportFile = "coverage.json"
 	// fakeRunner writes down what it is told to run, and fails when a file says so.
-	fakeRunner = "#!/bin/sh\nprintf \"%s\\n\" \"$*\" >> ran.txt\necho 'OK (1 test)'\n[ ! -e slow ] || { : > started; sleep 60; }\n[ ! -e broken ]\n"
+	fakeRunner = "printf \"%s\\n\" \"$*\" >> ran.txt\necho 'OK (1 test)'\n[ ! -e slow ] || { : > started; sleep 60; }\n[ ! -e broken ]\n"
 )
 
 // tested gives a project whose tests PHPUnit runs.
@@ -64,18 +65,14 @@ func tested(more map[string]string) map[string]string {
 // report is of a cart: its first test ran what the second did not.
 func (e *editor) report(src, lines string) string {
 	return fmt.Sprintf(`{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":["src"],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"relative","root":%q},"tests":["T\\CartTest::testOne","T\\CartTest::testTwo","T\\PageTest::testShow"],"files":{%q:{"sha256":"%x","lines":{%s},"functions":{"App\\Cart::total":{"span":null,"outcomes":[{"id":"o0","site":1,"kind":"IfTrue","line":7,"span":[7,13,7,19],"hits":[]},{"id":"o1","site":1,"kind":"IfFalse","line":7,"span":[7,13,7,19],"hits":[0,1]}],"loops":[]}}},%q:{"sha256":"%x","lines":{"5":[2]},"functions":{}}}}`,
-		e.dir, cartFile, sha256.Sum256([]byte(src)), lines, pageFile, sha256.Sum256([]byte(page)))
+		filepath.ToSlash(e.dir), cartFile, sha256.Sum256([]byte(src)), lines, pageFile, sha256.Sum256([]byte(page)))
 }
 
 const cartLines = `"7":[0,1],"8":[],"10":[0],"15":[]`
 
 func (e *editor) install(program string) {
 	e.t.Helper()
-	path := filepath.Join("vendor/bin", program)
-	e.write(path, fakeRunner)
-	if err := os.Chmod(filepath.Join(e.dir, path), 0o755); err != nil {
-		e.t.Fatal(err)
-	}
+	fake.Program(e.t, filepath.Join(e.dir, "vendor/bin", program), fakeRunner)
 }
 
 // renew writes a report, of which the editor tells.

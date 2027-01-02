@@ -52,7 +52,7 @@ func gated(t *testing.T, edits [][3]string, added map[string]string) string {
 	})
 	maps.Copy(files, added)
 	dir := project(t, files)
-	if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(strings.Replace(files["report.json"], "@root@", dir, 1)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(strings.Replace(files["report.json"], "@root@", filepath.ToSlash(dir), 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -133,7 +133,7 @@ func TestCoverageGate(t *testing.T) {
 			if exit != tc.exit {
 				t.Errorf("exit %d, want %d", exit, tc.exit)
 			}
-			got := strings.ReplaceAll(out+"--\n"+told, dir, "@root@")
+			got := unplaced(out+"--\n"+told, dir, "@root@")
 			path := filepath.Join(gateRoot, "said", strings.ReplaceAll(tc.name, " ", "-")+".txt")
 			if *update {
 				if err := os.WriteFile(path, []byte(got), 0o600); err != nil {

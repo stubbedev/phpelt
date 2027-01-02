@@ -61,7 +61,7 @@ func opened(t *testing.T) (dir string, p *project) {
 
 func reportOf(root, src string) string {
 	return fmt.Sprintf(`{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":["."],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"relative","root":%q},"tests":["T::t"],"files":{%q:{"sha256":"%x","lines":{"4":[0]},"functions":{}}}}`,
-		root, file, sha256.Sum256([]byte(src)))
+		filepath.ToSlash(root), file, sha256.Sum256([]byte(src)))
 }
 
 func written(t *testing.T, dir, text string) string {

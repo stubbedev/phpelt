@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -243,8 +244,9 @@ func TestMergeOfPathsThatNotAllRecorded(t *testing.T) {
 func TestNamesOfFiles(t *testing.T) {
 	for _, c := range cases(t, "locate.cases", 3) {
 		base := Base{c[0]}
-		name, found := base.Name(c[1])
-		if !found || name != c[2] || base.Disk(name) != c[1] {
+		disk := filepath.FromSlash(c[1])
+		name, found := base.Name(disk)
+		if !found || name != c[2] || base.Disk(name) != disk {
 			t.Errorf("%s below %q is %q, %v", c[1], c[0], name, found)
 		}
 	}
@@ -254,7 +256,8 @@ func TestNamesOfFiles(t *testing.T) {
 		}
 	}
 	latin := Base{"/srv/app"}
-	if name, _ := latin.Name("/srv/app/caf\xe9 100%.php"); name != "caf%E9 100%25.php" || latin.Disk(name) != "/srv/app/caf\xe9 100%.php" {
+	disk := filepath.FromSlash("/srv/app/caf\xe9 100%.php")
+	if name, _ := latin.Name(disk); name != "caf%E9 100%25.php" || latin.Disk(name) != disk {
 		t.Errorf("bytes are named %q", name)
 	}
 }

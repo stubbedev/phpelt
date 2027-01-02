@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -85,7 +86,7 @@ func TestStitchOfChangedFiles(t *testing.T) {
 	}
 	foo := func(digit, hits string) string { return file("app/Foo.php", digit, hits) }
 	const a, both, bootstrap = `"T::a"`, `"T::a","T::b"`, `{"bucket":"bootstrap"}`
-	now := map[string]Digest{"/srv/app/app/Foo.php": digest("b")}
+	now := map[string]Digest{filepath.FromSlash("/srv/app/app/Foo.php"): digest("b")}
 	for _, tc := range []struct {
 		name, baseline, partial string
 		now                     map[string]Digest

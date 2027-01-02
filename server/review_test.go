@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -56,7 +57,7 @@ func TestReviewCommands(t *testing.T) {
 	says("phpelt.impact", map[string]any{}, `"every":true`, `App\\Page::show`)
 	says("phpelt.impact", map[string]any{"ignored": []string{"src"}}, `"every":false`)
 
-	report := fmt.Sprintf(`{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":["src"],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"relative","root":%q},"tests":["CartTest::testTotal"],"files":{"src/Cart.php":{"sha256":"%x","lines":{"7":[0]},"functions":{}}}}`, e.dir, sha256.Sum256([]byte(cart)))
+	report := fmt.Sprintf(`{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":["src"],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"relative","root":%q},"tests":["CartTest::testTotal"],"files":{"src/Cart.php":{"sha256":"%x","lines":{"7":[0]},"functions":{}}}}`, filepath.ToSlash(e.dir), sha256.Sum256([]byte(cart)))
 	e.write(".git/report.json", report)
 	says("phpelt.impact", map[string]any{"report": ".git/report.json"}, `"effect":"functions"`, `"filter":""`, "CartTest::testTotal, which is not found to be a test")
 	says("phpelt.graph", map[string]any{"report": ".git/report.json"}, `"ran":{"covered":1,"total":1,"tests":["CartTest::testTotal"]}`)

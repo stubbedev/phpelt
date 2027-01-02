@@ -26,7 +26,7 @@ func reportFor(t *testing.T, dir, collect, subjects string, ran ranLines) string
 		}
 		files = append(files, fmt.Sprintf(`%q:{"sha256":"%x","lines":{%s},"functions":{}}`, path, sha256.Sum256([]byte(read(t, filepath.Join(dir, path)))), strings.Join(lines, ",")))
 	}
-	report := fmt.Sprintf(`{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":["%[2]s/%[1]s"],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"relative","root":%[2]q},"tests":[%[3]s],"files":{%[4]s}}`, collect, dir, subjects, strings.Join(files, ","))
+	report := fmt.Sprintf(`{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":["%[2]s/%[1]s"],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"relative","root":%[2]q},"tests":[%[3]s],"files":{%[4]s}}`, collect, filepath.ToSlash(dir), subjects, strings.Join(files, ","))
 	path := filepath.Join(t.TempDir(), "report.json")
 	if err := os.WriteFile(path, []byte(report+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -295,7 +295,7 @@ func TestCoverageImpactOfAnotherBaseline(t *testing.T) {
 	apply(t, dir, edit{path: "src/Vat.php", from: "= 25", to: "= 26"})
 	commit(t, dir)
 	exit, out, told := run(dir, "", false, "coverage", "impact", "--report", path)
-	if exit != 2 || out != "" || !strings.Contains(told, "src/Vat.php has another text") {
+	if exit != 2 || out != "" || !strings.Contains(unplaced(told, dir, "DIR"), "DIR/src/Vat.php has another text") {
 		t.Errorf("exit %d: %s%s", exit, told, out)
 	}
 	if exit, _, told := run(dir, "", false, "coverage", "impact", "--report", path, "--base", "HEAD~1"); exit != 1 || told != "" {
@@ -321,7 +321,7 @@ func TestCoverageImpactSelectsWhatATestNeeds(t *testing.T) {
 func TestCoverageImpactOfAReportFromAnotherMachine(t *testing.T) {
 	dir := repository(t, "plain")
 	path := reportFor(t, dir, "src", plainTests, plainRan())
-	if err := os.WriteFile(path, []byte(strings.ReplaceAll(read(t, path), dir, "/builds/shop")), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(read(t, path), filepath.ToSlash(dir), "/builds/shop")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	apply(t, dir, edit{path: "src/Fresh.php", to: "<?php\n\nnamespace Shop\\Tests;\n\nfinal class Fresh\n{\n    public function one(): int\n    {\n        return 1;\n    }\n}\n"})

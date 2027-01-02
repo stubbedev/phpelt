@@ -21,9 +21,8 @@ func changing() protocol.ClientCapabilities {
 func (e *editor) after(edit *protocol.WorkspaceEdit) map[string]string {
 	e.t.Helper()
 	out := map[string]string{}
-	name := func(uri protocol.DocumentURI) string { return strings.TrimPrefix(document.Path(uri), e.dir+"/") }
 	change := func(uri protocol.DocumentURI, edits []protocol.TextEdit) {
-		file := name(uri)
+		file := e.name(uri)
 		if _, known := e.texts[file]; !known {
 			src, made := out[file]
 			if !made {
@@ -46,10 +45,10 @@ func (e *editor) after(edit *protocol.WorkspaceEdit) map[string]string {
 			}
 			change(step.TextDocument.URI, edits)
 		case *protocol.CreateFile:
-			out[name(step.URI)] = ""
+			out[e.name(step.URI)] = ""
 		case *protocol.RenameFile:
-			out[name(step.NewURI)] = out[name(step.OldURI)]
-			delete(out, name(step.OldURI))
+			out[e.name(step.NewURI)] = out[e.name(step.OldURI)]
+			delete(out, e.name(step.OldURI))
 		}
 	}
 	return out

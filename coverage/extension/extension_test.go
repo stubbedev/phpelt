@@ -4,13 +4,14 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io/fs"
-	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/internal/fake"
 )
 
 const (
@@ -100,20 +101,19 @@ func TestCheckupAsJSON(t *testing.T) {
 }
 
 // fake writes a program that is run as PHP is.
-func fake(t *testing.T, script string) string {
+func standIn(t *testing.T, script string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "php")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	fake.Program(t, path, script)
 	return path
 }
 
 func TestExamine(t *testing.T) {
 	const entry = `{"schema":"opcov-report/2","generator":{"opcov":"0.7.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":[],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"absolute"},"tests":["probe"],"files":{"'$dir'/probe.php":{"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","lines":{"4":[0],"5":[0],"7":[]},"functions":{"phpelt_doctor_probe":{"span":null,"outcomes":[{"id":"o0","site":1,"kind":"IfTrue","line":4,"span":null,"hits":[0]},{"id":"o1","site":1,"kind":"IfFalse","line":4,"span":null,"hits":[]}],"loops":[]}}}}}`
-	php := fake(t, `[ "$1 $2 $3" = "-d opcov.enabled=1 -d" ] || exit 9
-dir="${4#opcov.collect_paths=}"
-[ -f "$dir/probe.php" ] && [ "$5" = "$dir/doctor.php" ] || exit 8
+	php := standIn(t, `[ "$1 $2 $3" = "-d opcov.enabled=1 -d" ] || exit 9
+slashed() { printf %s "$1" | tr '\\' /; }
+dir="$(slashed "${4#opcov.collect_paths=}")"
+[ -f "$dir/probe.php" ] && [ "$(slashed "$5")" = "$dir/doctor.php" ] || exit 8
 echo '`+strings.ReplaceAll(reported, `\n`, " ")+`' > "$6"
 echo '`+entry+`' > "$dir/report.json"
 echo hello >&2
@@ -128,11 +128,11 @@ echo hello >&2
 		"echo '{}' > \"$6\"\n":  "does not name the version",
 		"echo '{' > \"$6\"\n":   "reading the result",
 	} {
-		if _, err := Examine(t.Context(), fake(t, script), ""); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := Examine(t.Context(), standIn(t, script), ""); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", script, err)
 		}
 	}
-	if _, err := Examine(t.Context(), filepath.Join(t.TempDir(), "php"), ""); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := Examine(t.Context(), filepath.Join(t.TempDir(), "php"), ""); !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, exec.ErrNotFound) {
 		t.Errorf("no such PHP: %v", err)
 	}
 }

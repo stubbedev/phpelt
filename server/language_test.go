@@ -79,7 +79,7 @@ func (e *editor) lines(found []protocol.Location) string {
 			out = append(out, string(l.URI))
 			continue
 		}
-		name := strings.TrimPrefix(document.Path(l.URI), e.dir+"/")
+		name := e.name(l.URI)
 		text, ok := e.texts[name]
 		if !ok {
 			text = document.NewText(e.read(name), protocol.PositionEncodingKindUTF16)

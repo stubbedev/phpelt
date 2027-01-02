@@ -3,17 +3,21 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stubbedev/phpelt/internal/fake"
 )
 
 const (
 	// fakePHP answers as PHP does that is looked at, and else runs what is in the variable FAKE with the
 	// directory for the parts of the report in $parts.
-	fakePHP = `#!/bin/sh
+	fakePHP = `slashed() { printf %s "$1" | tr '\\' /; }
 for last; do :; done
+last="$(slashed "$last")"
 case "$*" in
 *doctor.php*)
 	[ -z "$FAKE_LOADED" ] && { echo '{"loaded":false,"php":"8.5.12","zts":false,"sapi":"cli"}' > "$last"; exit; }
@@ -22,11 +26,11 @@ case "$*" in
 	echo '{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":[],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"absolute"},"tests":["probe"],"files":{"'$dir'/probe.php":{"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","lines":{"4":[0],"5":[0],"7":[]},"functions":{"phpelt_doctor_probe":{"span":null,"outcomes":[{"id":"o0","site":1,"kind":"IfTrue","line":4,"span":null,"hits":[0]},{"id":"o1","site":1,"kind":"IfFalse","line":4,"span":null,"hits":[]}],"loops":[]}}}}}' > "$dir/report.json"
 	exit ;;
 *project.php*)
-	for argument; do case "$argument" in */result.json) echo '{"scanned":"/etc/php","prepended":""'"$FAKE_TOLD"'}' > "$argument" ;; esac; done
+	for argument; do case "$(slashed "$argument")" in */result.json) { printf %s '{"scanned":"/etc/php","prepended":""'; cat ${FAKE_TOLD:+"$FAKE_TOLD"} < /dev/null; echo '}'; } > "$argument" ;; esac; done
 	exit ;;
 esac
 echo "${0##*/}" > ran
-ini="${PHP_INI_SCAN_DIR#/etc/php:}"
+ini="$(slashed "${PHP_INI_SCAN_DIR#/etc/php?}")"
 parts="${ini%/ini}/parts"
 eval "$FAKE"
 `
@@ -38,14 +42,14 @@ func TestCoverageRun(t *testing.T) {
 	both := changed(t, reportOfA, testOfA, testOfA+`,"BTest::test_b"`, "[0]", "[0,1]")
 	for _, tc := range []struct {
 		name, does, args string
-		unloaded         bool
+		unloaded, signal bool
 		exit             int
 		err              []string
 		out              string
 	}{
 		{name: "the tests pass", does: twoParts, out: both, err: []string{"what composer.json loads", ": src\n"}},
 		{name: "the tests fail", does: twoParts + "exit 5", exit: 5, out: both},
-		{name: "a signal ends the tests", does: twoParts + "kill -9 $$", exit: 137, out: both},
+		{name: "a signal ends the tests", does: twoParts + "kill -9 $$", signal: true, exit: 137, out: both},
 		{name: "a directory that is new", does: twoParts, args: "-o build/new/out.json", out: both},
 		{name: "a setting reaches PHP", does: `grep -qx "memory_limit='1G'" "$ini/phpelt.ini" && ` + twoParts, args: "-d memory_limit=1G", out: both},
 		{name: "another PHP than the command names", does: twoParts, args: "--php ./other", out: both},
@@ -59,14 +63,17 @@ func TestCoverageRun(t *testing.T) {
 		{name: "a setting that is made here", args: "-d opcov.enabled=0", exit: 2, err: []string{"opcov.enabled"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := project(t, map[string]string{"src/A.php": "<?php\n", "php": fakePHP, "other": fakePHP})
+			if tc.signal && runtime.GOOS == "windows" {
+				t.Skip("no signal ends a process of Windows")
+			}
+			dir := project(t, map[string]string{"src/A.php": "<?php\n"})
 			for _, name := range []string{"php", "other"} {
-				if err := os.Chmod(filepath.Join(dir, name), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				fake.Program(t, filepath.Join(dir, name), fakePHP)
 			}
 			temporary := t.TempDir()
-			t.Setenv("TMPDIR", temporary)
+			for _, variable := range []string{"TMPDIR", "TMP"} {
+				t.Setenv(variable, temporary)
+			}
 			t.Setenv("FAKE", tc.does)
 			t.Setenv("REPORT_A", reportOfA)
 			t.Setenv("REPORT_B", reportOfB)
@@ -119,24 +126,32 @@ func TestCoverageRunWritesTheReportsOfPHPUnit(t *testing.T) {
 		"no runner is run": {command: "tests.php", release: "14.7.3", err: []string{"phpunit.xml asks for reports of the coverage"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := project(t, map[string]string{"src/Shop.php": shop, "php": fakePHP})
-			if err := os.Chmod(filepath.Join(dir, "php"), 0o700); err != nil {
-				t.Fatal(err)
+			dir := project(t, map[string]string{"src/Shop.php": shop})
+			temporary := t.TempDir()
+			told, report := filepath.Join(temporary, "told"), filepath.Join(temporary, "report.json")
+			for path, content := range map[string]string{
+				told:   strings.NewReplacer("DIR", filepath.ToSlash(dir), "RELEASE", tc.release).Replace(asks),
+				report: reportOf(dir, map[string]string{"src/Shop.php": shop}),
+			} {
+				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
+			fake.Program(t, filepath.Join(dir, "php"), fakePHP)
 			t.Setenv("FAKE_LOADED", "yes")
-			t.Setenv("FAKE_TOLD", strings.NewReplacer("DIR", dir, "RELEASE", tc.release).Replace(asks))
-			t.Setenv("FAKE", `echo "$*" > args; echo "$REPORT_A" > "$parts/a.json"; exit `+strconv.Itoa(tc.tests))
-			t.Setenv("REPORT_A", reportOf(dir, map[string]string{"src/Shop.php": shop}))
-			exit, out, told := run(dir, "", false, "coverage", "run", "--", "./php", tc.command, "--coverage-html", "build/html", "-v")
+			t.Setenv("FAKE_TOLD", told)
+			t.Setenv("FAKE", `echo "$*" > args; cat "$REPORT" > "$parts/a.json"; exit `+strconv.Itoa(tc.tests))
+			t.Setenv("REPORT", report)
+			exit, out, said := run(dir, "", false, "coverage", "run", "--", "./php", tc.command, "--coverage-html", "build/html", "-v")
 			if exit != tc.exit {
-				t.Errorf("exit %d: %s", exit, told)
+				t.Errorf("exit %d: %s", exit, said)
 			}
 			for _, part := range append(tc.err, "phpunit.xml names gone, which is not there", `phpunit.xml names OpCov\PHPUnit\Extension, of which nothing is used`, "counts for all that it ran: coverage.json: the project has no test ATest::test_a") {
 				if len(tc.written) == 0 && strings.Contains(part, "counts for all") {
 					continue
 				}
-				if strings.Count(told, part) != 1 {
-					t.Errorf("no single %q in %q", part, told)
+				if strings.Count(said, part) != 1 {
+					t.Errorf("no single %q in %q", part, said)
 				}
 			}
 			args, want := read(t, filepath.Join(dir, "args")), tc.command+" --no-coverage -v\n"
@@ -160,10 +175,8 @@ func TestCoverageRunWritesTheReportsOfPHPUnit(t *testing.T) {
 
 func TestCoverageRunMergesInRounds(t *testing.T) {
 	const parts = 300
-	dir := project(t, map[string]string{"src/A.php": "<?php\n", "php": fakePHP})
-	if err := os.Chmod(filepath.Join(dir, "php"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	dir := project(t, map[string]string{"src/A.php": "<?php\n"})
+	fake.Program(t, filepath.Join(dir, "php"), fakePHP)
 	t.Setenv("FAKE_LOADED", "yes")
 	t.Setenv("FAKE", `i=0; while [ $i -lt `+strconv.Itoa(parts)+` ]; do echo "${REPORT_A%%ATest*}T$i${REPORT_A#*ATest}" > "$parts/$i.json"; i=$((i+1)); done`)
 	t.Setenv("REPORT_A", reportOfA)

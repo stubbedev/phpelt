@@ -3,10 +3,13 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +56,19 @@ func project(t *testing.T, files map[string]string) string {
 		}
 	}
 	return dir
+}
+
+// unplaced has a mark for a directory in what was said, and below that the names as on other systems.
+func unplaced(said, dir, mark string) string {
+	named := regexp.QuoteMeta(dir) + "|" + regexp.QuoteMeta(filepath.ToSlash(dir))
+	said = regexp.MustCompile("(?:"+named+`)([-.\w/\\]*)`).ReplaceAllStringFunc(said, func(path string) string {
+		return mark + filepath.ToSlash(path[len(dir):])
+	})
+	_, err := os.Lstat(filepath.Join(dir, "no such name"))
+	if missing, is := errors.AsType[*fs.PathError](err); is {
+		said = strings.NewReplacer(missing.Op+" ", "lstat ", missing.Err.Error(), "no such file or directory").Replace(said)
+	}
+	return said
 }
 
 func run(dir, stdin string, color bool, args ...string) (exit int, out, err string) {

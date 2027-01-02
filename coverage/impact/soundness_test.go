@@ -205,7 +205,7 @@ func (w world) report(dir string, files map[string]string) string {
 		all = append(all, fmt.Sprintf(`%q:{"sha256":"%x","lines":{%s},"functions":{}}`, path, sha256.Sum256([]byte(files[path])), strings.Join(lines[path], ",")))
 	}
 	return fmt.Sprintf(`{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":["src"],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"relative","root":%q},"tests":[%s],"files":{%s}}`,
-		dir, strings.Join(names, ","), strings.Join(all, ","))
+		filepath.ToSlash(dir), strings.Join(names, ","), strings.Join(all, ","))
 }
 
 func put(t *testing.T, dir string, files map[string]string) {

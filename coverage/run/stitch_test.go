@@ -29,7 +29,7 @@ const (
 
 func reportOf(dir, src, tests, hits string) string {
 	return fmt.Sprintf(`{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":["src"],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"relative","root":%q},"tests":[%s],"files":{%q:{"sha256":"%x","lines":{"7":%s},"functions":{}}}}`,
-		dir, tests, source, sha256.Sum256([]byte(src)), hits)
+		filepath.ToSlash(dir), tests, source, sha256.Sum256([]byte(src)), hits)
 }
 
 func TestReportsAreBroughtUpToDate(t *testing.T) {
