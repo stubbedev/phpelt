@@ -110,6 +110,25 @@ func TestCoverageImpact(t *testing.T) {
 	}
 }
 
+// The extension never says where a function is, so what of it ran is told by the lines of its outcomes and loops.
+func TestCoverageImpactCountsOutcomes(t *testing.T) {
+	dir := repository(t, "plain")
+	path := reportFor(t, dir, "src", plainTests, plainRan())
+	const functions = `"functions":{"Shop\\Cart::isEmpty":{"span":null,"outcomes":[` +
+		`{"id":"o0","site":0,"kind":"IfTrue","line":28,"span":null,"hits":[4]},{"id":"o1","site":0,"kind":"IfFalse","line":28,"span":null,"hits":[]}],"loops":[]},` +
+		`"Shop\\Cart::total":{"span":null,"outcomes":[{"id":"o0","site":0,"kind":"IfTrue","line":21,"span":null,"hits":[0]}],"loops":[]}}`
+	before, cart, _ := strings.Cut(read(t, path), `"src/Cart.php":`)
+	if err := os.WriteFile(path, []byte(before+`"src/Cart.php":`+strings.Replace(cart, `"functions":{}`, functions, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	apply(t, dir, edit{path: "src/Cart.php", from: "return $this->items === [];", to: "return !$this->items;"})
+	exit, out, told := run(dir, "", false, "coverage", "impact", "--report", path)
+	if exit != 0 || told != "" {
+		t.Errorf("exit %d: %s%s", exit, told, out)
+	}
+	golden(t, "impact-outcomes", out)
+}
+
 func must[T any](v T, err error) T {
 	if err != nil {
 		panic(err)

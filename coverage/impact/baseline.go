@@ -255,18 +255,19 @@ func (r *ran) between(first, last uint32) (by report.Hits, lines, outcomes Count
 		}
 	}
 	for i := range r.funcs {
-		start, end, known := r.funcs[i].Lines()
-		if !known || start < first || end > last {
-			continue
-		}
 		for _, o := range r.funcs[i].Outcomes {
+			if o.Line < first || o.Line > last {
+				continue
+			}
 			by = united(by, o.Hits)
 			if o.Kind.Counts() {
 				outcomes.add(o.Hits)
 			}
 		}
 		for _, l := range r.funcs[i].Loops {
-			by = united(united(by, l.Zero), l.Second)
+			if l.Line >= first && l.Line <= last {
+				by = united(united(by, l.Zero), l.Second)
+			}
 		}
 	}
 	return by, lines, outcomes

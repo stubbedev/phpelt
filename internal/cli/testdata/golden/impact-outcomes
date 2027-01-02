@@ -1,0 +1,6 @@
+src/Cart.php [changed]: only what functions do
+  lines 26-29, method Shop\Cart::isEmpty: 1 of 1 line and 1 of 2 outcomes ran, by 2 tests
+run:
+  Shop\Tests\CartTest::testStartsEmpty
+  Shop\Tests\PrinterTest::testReceipt
+run 2 tests and all tests of 0 test cases
