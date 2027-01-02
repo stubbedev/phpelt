@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -79,7 +78,7 @@ func (a *App) reports(paths ...string) (all []report.Input, done func(), err err
 		}
 	}
 	for _, path := range paths {
-		file, err := os.Open(a.absolute(path))
+		file, err := files.Open(a.absolute(path))
 		if err != nil {
 			done()
 			return nil, nil, fmt.Errorf("%s: %w", path, err)

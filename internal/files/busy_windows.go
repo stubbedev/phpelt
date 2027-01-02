@@ -38,8 +38,8 @@ func move(from, to string) error {
 	return patiently(func() error { return os.Rename(from, to) })
 }
 
-// place moves a file to where another one may be. That gets another name first where it is mapped, as Windows lets nothing take
-// the place of it then.
+// place moves a file to where another one may be. That gets another name first where it is open or mapped, as Windows lets
+// nothing take the place of it then.
 func place(from, to string) error {
 	return patiently(func() error {
 		err := os.Rename(from, to)
@@ -102,6 +102,29 @@ func Read(path string) (text []byte, err error) {
 	return text, err
 }
 
+// Open opens a file to read, in the place of which others may put another one meanwhile.
+func Open(path string) (file *os.File, err error) {
+	err = patiently(func() error {
+		file, err = openOnce(path)
+		return err
+	})
+	return file, err
+}
+
+// openOnce lets others delete the file, which giving it another name needs as well.
+func openOnce(path string) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+	}
+	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
+	file, err := windows.CreateFile(name, windows.GENERIC_READ, share, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(file), path), nil
+}
+
 // view is a file that is mapped at an address, or an empty one.
 type view struct {
 	at   uintptr
@@ -129,25 +152,20 @@ func Map(path string) (mapped Mapped, err error) {
 }
 
 func mapOnce(path string) (mapped Mapped, err error) {
-	name, err := windows.UTF16PtrFromString(path)
+	file, err := openOnce(path)
 	if err != nil {
 		return nil, err
 	}
-	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
-	file, err := windows.CreateFile(name, windows.GENERIC_READ, share, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	defer func() { err = errors.Join(err, file.Close()) }()
+	is, err := file.Stat()
 	if err != nil {
-		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+		return nil, err
 	}
-	defer func() { err = errors.Join(err, windows.CloseHandle(file)) }()
-	var is windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(file, &is); err != nil {
-		return nil, &fs.PathError{Op: "stat", Path: path, Err: err}
-	}
-	size := uint64(is.FileSizeHigh)<<32 | uint64(is.FileSizeLow)
+	size := uint64(is.Size())
 	if size == 0 {
 		return view{}, nil
 	}
-	section, err := windows.CreateFileMapping(file, nil, windows.PAGE_READONLY, 0, 0, nil)
+	section, err := windows.CreateFileMapping(windows.Handle(file.Fd()), nil, windows.PAGE_READONLY, 0, 0, nil)
 	if err != nil {
 		return nil, &fs.PathError{Op: "map", Path: path, Err: err}
 	}

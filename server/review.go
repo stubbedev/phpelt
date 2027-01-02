@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"sync"
 
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/impact"
 	"github.com/stubbedev/phpelt/document"
+	"github.com/stubbedev/phpelt/internal/files"
 	"github.com/stubbedev/phpelt/protocol"
 	"github.com/stubbedev/phpelt/review"
 	"github.com/stubbedev/phpelt/workspace"
@@ -130,7 +130,7 @@ func (v *view) report(path string, use func(from io.Reader) error) error {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(v.Root.Dir, path)
 	}
-	from, err := os.Open(path) //nolint:gosec // The client names a report of its project.
+	from, err := files.Open(path)
 	if err != nil {
 		return err
 	}

@@ -20,6 +20,9 @@ func Remove(path string) error { return os.Remove(path) }
 // Read reads a file that others may be replacing.
 func Read(path string) ([]byte, error) { return os.ReadFile(path) } //nolint:gosec // The caller names the file.
 
+// Open opens a file to read, in the place of which others may put another one meanwhile.
+func Open(path string) (*os.File, error) { return os.Open(path) } //nolint:gosec // The caller names the file.
+
 // Map maps a file, which others may give another name meanwhile, or put another one in the place of.
 func Map(path string) (Mapped, error) {
 	file, err := memory.OpenConstFile(path)

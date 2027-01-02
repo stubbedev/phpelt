@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestReplacingWhatIsMapped(t *testing.T) {
+func TestReplacingWhatIsInUse(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kept")
 	write := func(text string) {
@@ -30,6 +30,17 @@ func TestReplacingWhatIsMapped(t *testing.T) {
 	}
 	if got := string(mapped.Bytes()); got != "one" {
 		t.Errorf("what is mapped turned into %q", got)
+	}
+	open, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("the last")
+	if got, err := io.ReadAll(open); string(got) != "another" || err != nil {
+		t.Errorf("what is open turned into %q, %v", got, err)
+	}
+	if err := open.Close(); err != nil {
+		t.Error(err)
 	}
 	newer, err := Map(path)
 	if err != nil {

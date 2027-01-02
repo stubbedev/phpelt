@@ -18,6 +18,7 @@ import (
 	"github.com/stubbedev/phpelt/change"
 	"github.com/stubbedev/phpelt/coverage/gate"
 	"github.com/stubbedev/phpelt/coverage/report"
+	"github.com/stubbedev/phpelt/internal/files"
 )
 
 // ErrReplaced is given for a report that is no longer the last one, or whose file was written over.
@@ -59,12 +60,7 @@ type Report struct {
 // Open goes over the report in a file once. The project is in the directory dir, and kept has texts of its files that may
 // be those of the report, though they are not on disk any more.
 func Open(path, dir string, kept Texts) (*Report, error) {
-	// A file that is opened below its directory can be replaced meanwhile on every system.
-	path, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return nil, err
-	}
-	file, err := os.OpenInRoot(filepath.Dir(path), filepath.Base(path))
+	file, err := files.Open(path)
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -173,7 +172,7 @@ func (a *App) baseline(path string, s *sides) (baseline *impact.Baseline, err er
 }
 
 func (a *App) opened(path string, use func(from io.Reader) error) error {
-	from, err := os.Open(a.absolute(path))
+	from, err := files.Open(a.absolute(path))
 	if err != nil {
 		return err
 	}
