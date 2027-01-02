@@ -154,7 +154,7 @@ func (p *place) quickFixes(seen session.Inspection, span ast.Span) (found []acti
 		fixed := fixes.For(p.Session, p.path, seen, issue)
 		for _, fix := range fixed {
 			found = append(found, action{
-				kind: protocol.CodeActionKindQuickFix, title: fix.Title, diagnostic: &wrong, preferred: len(fixed) == 1 && !fix.Unfinished,
+				kind: protocol.CodeActionKindQuickFix, title: fix.Title, diagnostic: &wrong, preferred: len(fixed) == 1 && !fix.Unfinished && !fix.Choice,
 				todo: changes{edits: map[string]ast.TextEdits{fix.Path: fix.Edits}},
 			})
 		}
