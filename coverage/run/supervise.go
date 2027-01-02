@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -40,21 +41,24 @@ func supervise(cmd *exec.Cmd, stop <-chan struct{}) (interrupted bool, err error
 	// What is ignored stays so, as nohup has it.
 	signal.Notify(signals, slices.DeleteFunc(slices.Clone(stopping), signal.Ignored)...)
 	defer signal.Stop(signals)
-	pass, finish := grouped(cmd)
-	if err := cmd.Start(); err != nil {
+	running, err := start(cmd)
+	if err != nil {
 		return false, err
 	}
+	defer running.close()
+	var finishing sync.WaitGroup
+	defer finishing.Wait()
 	ended := make(chan error, 1)
 	go func() { ended <- cmd.Wait() }()
 	for {
 		select {
 		case <-stop:
 			interrupted, stop = true, nil
-			end(cmd.Process)
-			go finish()
+			running.end()
+			finishing.Go(running.finish)
 		case s := <-signals:
 			interrupted = true
-			pass(s)
+			running.pass(s)
 		case err := <-ended:
 			// The terminal tells the command as well, which may end before the signal is had here.
 			select {
@@ -63,7 +67,7 @@ func supervise(cmd *exec.Cmd, stop <-chan struct{}) (interrupted bool, err error
 			default:
 			}
 			if interrupted {
-				finish()
+				running.finish()
 			}
 			return interrupted, err
 		}

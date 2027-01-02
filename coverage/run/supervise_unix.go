@@ -13,35 +13,54 @@ import (
 
 var stopping = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT}
 
-// grouped gives how a signal comes to a command and to what it starts, and what ends all that is left of it.
+// group is a command with what it starts.
 //
 // In the foreground of a terminal it stays in the group of this process, as the terminal signals that and lets
 // only that read. Elsewhere it has a group of its own, which is signalled as a whole.
-func grouped(cmd *exec.Cmd) (pass func(os.Signal), finish func()) {
-	if inForeground() {
-		return func(s os.Signal) {
-			if s != syscall.SIGINT && s != syscall.SIGQUIT {
-				_ = cmd.Process.Signal(s)
-			}
-		}, func() {}
+type group struct {
+	process *os.Process
+	own     bool
+}
+
+func start(cmd *exec.Cmd) (*group, error) {
+	own := !inForeground()
+	if own {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	group := func(s syscall.Signal) error { return syscall.Kill(-cmd.Process.Pid, s) }
-	return func(s os.Signal) { _ = group(s.(syscall.Signal)) }, func() {
-		if group(syscall.SIGTERM) != nil {
-			return
-		}
-		for until := time.Now().Add(grace); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
-			if group(0) != nil {
-				return
-			}
-		}
-		_ = group(syscall.SIGKILL)
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &group{process: cmd.Process, own: own}, nil
+}
+
+func (g *group) signal(s syscall.Signal) error { return syscall.Kill(-g.process.Pid, s) }
+
+// pass has a signal come to the command and to what it starts.
+func (g *group) pass(s os.Signal) {
+	if g.own {
+		_ = g.signal(s.(syscall.Signal))
+	} else if s != syscall.SIGINT && s != syscall.SIGQUIT {
+		_ = g.process.Signal(s)
 	}
 }
 
-// end asks a process to end.
-func end(p *os.Process) { _ = p.Signal(syscall.SIGTERM) }
+// end asks the command to end.
+func (g *group) end() { _ = g.process.Signal(syscall.SIGTERM) }
+
+// finish ends all that is left.
+func (g *group) finish() {
+	if !g.own || g.signal(syscall.SIGTERM) != nil {
+		return
+	}
+	for until := time.Now().Add(grace); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		if g.signal(0) != nil {
+			return
+		}
+	}
+	_ = g.signal(syscall.SIGKILL)
+}
+
+func (g *group) close() {}
 
 func inForeground() bool {
 	terminal, err := os.Open("/dev/tty")
