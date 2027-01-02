@@ -30,6 +30,11 @@ const (
 	wrong    = "<?php\n(new DateTime())->nope();\n"
 	ownRules = "parameters:\n\tcustomRulesetUsed: true\n"
 	broken   = "<?php\nfunction (\n"
+	doubler  = "<?php\nnamespace App;\nfunction doubler(): \\Closure\n{\n    return function (int $n): int {\n        return $n * 2;\n    };\n}\n"
+	doubles  = "<?php\nnamespace App;\nfunction doubler(): \\Closure\n{\n    return fn(int $n): int => $n * 2;\n}\n"
+	// nested has a cast to leave out within a closure to write shorter, one after the other.
+	nested  = "<?php\nnamespace App;\nfunction texts(): \\Closure\n{\n    return function (string $a): string {\n        return (string) $a;\n    };\n}\n"
+	shorter = "<?php\nnamespace App;\nfunction texts(): \\Closure\n{\n    return fn(string $a): string => $a;\n}\n"
 )
 
 type sink struct{ *bytes.Buffer }
@@ -119,6 +124,26 @@ func TestCommands(t *testing.T) {
 		{name: "fix", args: "fix --strict", files: map[string]string{"src/Cart.php": cart}, out: "src/Cart.php\n", err: "1 of 1 file fixed\n", is: map[string]string{"src/Cart.php": fixed}},
 		{name: "fixes to make", args: "fix --strict --check", files: map[string]string{"src/Cart.php": cart}, exit: 1, out: "src/Cart.php\n", is: map[string]string{"src/Cart.php": cart}},
 		{name: "fix another rule", args: "fix --strict --rule unused-label", files: map[string]string{"src/Cart.php": cart}, err: "0 of 1 file fixed\n", is: map[string]string{"src/Cart.php": cart}},
+		{name: "fix leaves what could be simpler", args: "fix", files: map[string]string{"src/a.php": doubler}, err: "0 of 1 file fixed\n", is: map[string]string{"src/a.php": doubler}},
+		{name: "analyze does not tell what could be simpler", args: "analyze --strict", files: map[string]string{"src/a.php": doubler}},
+		{name: "simplify", args: "fix --simplify", files: map[string]string{"src/a.php": doubler}, out: "src/a.php\n", err: "1 of 1 file fixed\n", is: map[string]string{"src/a.php": doubles}},
+		{name: "what could be simpler", args: "fix --simplify --check", files: map[string]string{"src/a.php": doubler}, exit: 1, out: "src/a.php\n", is: map[string]string{"src/a.php": doubler}},
+		{name: "simplify by one rule", args: "fix --rule arrow-function --strict", files: map[string]string{"src/a.php": nested}, out: "src/a.php\n", is: map[string]string{"src/a.php": strings.ReplaceAll(shorter, "=> $a", "=> (string) $a")}},
+		{name: "simplify by another rule", args: "fix --rule switch-to-match", files: map[string]string{"src/a.php": doubler}, err: "0 of 1 file fixed\n"},
+		{name: "fix and simplify the same code", args: "fix --simplify --strict", files: map[string]string{"src/a.php": nested}, err: "1 of 1 file fixed\n", is: map[string]string{"src/a.php": shorter}},
+		{name: "simplify what does not parse", args: "fix --simplify", files: map[string]string{"src/a.php": broken}, err: "0 of 1 file fixed\n", is: map[string]string{"src/a.php": broken}},
+		{
+			name: "show what fix would do", args: "fix --simplify --strict --check --format text", files: map[string]string{"src/a.php": nested}, exit: 1, err: "2 suggestions in 1 file\n", is: map[string]string{"src/a.php": nested},
+			out: "src/a.php:5:12: Write an arrow function [arrow-function]\n  -    return function (string $a): string {\n  -        return (string) $a;\n  -    };\n  +    return fn(string $a): string => (string) $a;\nsrc/a.php:6:16: ",
+		},
+		{
+			name: "show it as JSON", args: "fix --simplify --check -f json", files: map[string]string{"src/a.php": doubler}, exit: 1,
+			out: `[{"path":"src/a.php","line":5,"column":12,"endLine":7,"endColumn":6,"rule":"arrow-function","message":"Write an arrow function","edits":[{"line":5,"endLine":7,"before":"    return function (int $n): int {\n        return $n * 2;\n    };\n","after":"    return fn(int $n): int => $n * 2;\n"}]}]` + "\n",
+		},
+		{name: "nothing to show", args: "fix --check -f json", files: map[string]string{"src/a.php": doubler}, out: "[]\n", err: "0 suggestions in 1 file\n"},
+		{name: "show what is fixed", args: "fix -f text", exit: 2, err: "--format is for --check"},
+		{name: "complete the rules of fix", args: "__complete fix --rule arrow", files: map[string]string{"src/a.php": clean}, out: "arrow-function\n"},
+		{name: "a rule that is a matter of choice", args: "fix --rule extract-method", exit: 2, err: `no rule "extract-method" has fixes`},
 		{name: "a rule without fixes", args: "fix --rule nope", exit: 2, err: `no rule "nope" has fixes`},
 		{name: "format", args: "fmt", files: map[string]string{"src/Cart.php": cart, "vendor/a/a.php": cart, "node_modules/a/a.php": cart}, out: "src/Cart.php\n", err: "1 of 1 file formatted\n", is: map[string]string{"src/Cart.php": pretty, "vendor/a/a.php": cart, "node_modules/a/a.php": cart}},
 		{name: "files to format", args: "fmt --check", files: map[string]string{"src/Cart.php": cart}, exit: 1, out: "src/Cart.php\n", err: "1 of 1 file not formatted\n", is: map[string]string{"src/Cart.php": cart}},
@@ -170,6 +195,8 @@ func TestAnswersAreKept(t *testing.T) {
 		{"fix", "fix --strict", cart, fixed},
 		{"fix of a rule", "fix --strict --rule useless-cast", cart, fixed},
 		{"fix in a directory", "fix --strict src", cart, fixed},
+		{"simplify", "fix --simplify", doubler, doubles},
+		{"simplify by a rule", "fix --rule arrow-function", doubler, doubles},
 		{"fmt", "fmt", cart, pretty},
 		{"fmt in a directory", "fmt src", cart, pretty},
 	} {

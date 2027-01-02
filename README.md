@@ -14,7 +14,7 @@ go install github.com/stubbedev/phpelt@latest
 | Command | |
 |---|---|
 | `phpelt analyze [path]...` | report what is wrong, as `text`, `json` or `github` annotations |
-| `phpelt fix [path]...` | fix the issues that have one safe fix, or only those of a `--rule` |
+| `phpelt fix [path]...` | fix the issues that have one safe fix, or only those of a `--rule`, and with `--simplify` write code simpler |
 | `phpelt fmt [path]...` | format as Pint or mago does; `-` is standard input |
 | `phpelt uses [member \| file[:line]]...` | find what uses some code, or what changed, as `text`, `json`, `markdown` or `files` |
 | `phpelt graph` | draw what a change reaches, before and after it, as `markdown` for a review or `json` |
@@ -31,6 +31,15 @@ go install github.com/stubbedev/phpelt@latest
 
 Without a path a command takes the whole project, which begins at the closest
 `composer.json` above. `fix` and `fmt` change nothing with `--check`.
+
+`fix --simplify` also writes code simpler that is right as it is, as a closure that only returns something into an
+arrow function, where that does not change what it does. `analyze` does not report such code.
+
+```sh
+phpelt fix --simplify                         # the fixes and all simplifications
+phpelt fix --rule arrow-function              # only one of them
+phpelt fix --simplify --check --format text   # show each one with its place, rule and edit, or as json
+```
 
 | Exit code | |
 |---|---|

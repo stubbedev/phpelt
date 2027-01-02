@@ -16,7 +16,7 @@ import (
 	"github.com/stubbedev/phpelt/workspace"
 )
 
-// formatFiles lists the lines of each piece of code, as other commands take them.
+// formatFiles names files only, and of uses the lines of each piece of code, as other commands take them.
 const formatFiles = "files"
 
 func (a *App) usesCmd() *cobra.Command {
