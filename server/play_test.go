@@ -3,6 +3,7 @@ package server_test
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -228,17 +229,20 @@ func TestLimitsOfAKeystroke(t *testing.T) {
 	}
 	ask()
 	var before, after runtime.MemStats
-	const keys = 20
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	sent := 0
-	for i := range keys {
-		e.replace(name, "'none'", fmt.Sprintf("'none%d'", i))
-		sent = max(sent, ask())
-		e.replace(name, fmt.Sprintf("'none%d'", i), "'none'")
+	const rounds, keys = 3, 20
+	sent, allocated := 0, uint64(math.MaxUint64)
+	// The collector empties pools as it likes, so the least of some rounds is what the keystrokes need.
+	for range rounds {
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		for i := range keys {
+			e.replace(name, "'none'", fmt.Sprintf("'none%d'", i))
+			sent = max(sent, ask())
+			e.replace(name, fmt.Sprintf("'none%d'", i), "'none'")
+		}
+		runtime.ReadMemStats(&after)
+		allocated = min(allocated, (after.TotalAlloc-before.TotalAlloc)/keys)
 	}
-	runtime.ReadMemStats(&after)
-	allocated := (after.TotalAlloc - before.TotalAlloc) / keys
 	runtime.GC()
 	runtime.ReadMemStats(&after)
 	t.Logf("a keystroke allocates %d bytes and has %d sent; %d files take %d bytes of the heap", allocated, sent, len(files), after.HeapAlloc)
