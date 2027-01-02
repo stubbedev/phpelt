@@ -45,7 +45,7 @@ func (t *Tests) parse(args []string) (command, error) {
 		return c, nil
 	}
 	path := t.absolute(args[0])
-	if !strings.ContainsRune(args[0], filepath.Separator) && filepath.Ext(path) != phpSuffix {
+	if filepath.Base(args[0]) == args[0] && filepath.Ext(path) != phpSuffix {
 		found, err := exec.LookPath(args[0])
 		if err != nil {
 			return c, err

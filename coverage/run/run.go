@@ -189,7 +189,7 @@ func (t *Tests) ready() (r *Run, commands []command, err error) {
 // binary gives the PHP that runs a command.
 func (t *Tests) binary(c command) string {
 	php := cmp.Or(t.PHP, c.php, "php")
-	if strings.ContainsRune(php, filepath.Separator) {
+	if filepath.Base(php) != php {
 		return t.absolute(php)
 	}
 	return php

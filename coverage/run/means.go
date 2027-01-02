@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 )
 
 // Means is what decides how tests run besides the files of the project, each part under a name for people.
@@ -36,7 +35,7 @@ func (t Tests) Means() (Means, error) {
 			return nil, err
 		}
 		program := first.args[0]
-		if strings.ContainsRune(program, filepath.Separator) {
+		if filepath.Base(program) != program {
 			program = t.absolute(program)
 		}
 		if m["program"], err = identity(program); err != nil {
