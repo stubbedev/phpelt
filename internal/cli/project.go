@@ -6,11 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
-	"sync"
-	"sync/atomic"
 
 	"github.com/spf13/cobra"
 	"github.com/stubbedev/phpkit/analyzer"
@@ -248,25 +245,6 @@ func (in scope) has(path string) bool {
 		_, below := hostfs.Within(given, path)
 		return below || given == path
 	})
-}
-
-// each does something for each number below n on all processors, until the context is done.
-func each(ctx context.Context, n int, do func(i int)) error {
-	var next atomic.Int64
-	var working sync.WaitGroup
-	for range min(n, runtime.GOMAXPROCS(0)) {
-		working.Go(func() {
-			for ctx.Err() == nil {
-				i := int(next.Add(1)) - 1
-				if i >= n {
-					return
-				}
-				do(i)
-			}
-		})
-	}
-	working.Wait()
-	return ctx.Err()
 }
 
 // counted gives a number with its word.

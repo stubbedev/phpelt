@@ -14,6 +14,7 @@ import (
 	"github.com/stubbedev/phpkit/format/style"
 	"github.com/stubbedev/phpkit/hostfs"
 
+	"github.com/stubbedev/phpelt/internal/parallel"
 	"github.com/stubbedev/phpelt/workspace"
 )
 
@@ -204,7 +205,7 @@ func (f formatter) all(ctx context.Context, host composer.Host) (now formatting,
 func rewritten(ctx context.Context, l *workspace.Layout, tool style.Tool, paths []string) (changed []rewrite, failed, err error) {
 	after := make([]*rewrite, len(paths))
 	failures := make([]error, len(paths))
-	err = each(ctx, len(paths), func(i int) {
+	err = parallel.Each(ctx, len(paths), func(i int) {
 		src, err := hostfs.ReadString(l.Root.Host.FS, paths[i])
 		if err != nil {
 			failures[i] = err

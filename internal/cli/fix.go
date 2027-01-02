@@ -16,6 +16,7 @@ import (
 	"github.com/stubbedev/phpkit/refactor"
 
 	"github.com/stubbedev/phpelt/internal/files"
+	"github.com/stubbedev/phpelt/internal/parallel"
 	"github.com/stubbedev/phpelt/internal/ui"
 	"github.com/stubbedev/phpelt/workspace"
 )
@@ -344,7 +345,7 @@ func offersOf(paths []string) []*offered {
 // look finds the edits of some files as the project has them.
 func (f fixing) look(ctx context.Context, files []*offered) error {
 	failed := make([]error, len(files))
-	err := each(ctx, len(files), func(i int) { failed[i] = f.offer(files[i]) })
+	err := parallel.Each(ctx, len(files), func(i int) { failed[i] = f.offer(files[i]) })
 	return errors.Join(append(failed, err)...)
 }
 

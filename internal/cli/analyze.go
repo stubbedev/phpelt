@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/phpkit/analyzer"
 	"github.com/stubbedev/phpkit/ast"
 
+	"github.com/stubbedev/phpelt/internal/parallel"
 	"github.com/stubbedev/phpelt/internal/ui"
 	"github.com/stubbedev/phpelt/workspace"
 )
@@ -231,7 +232,7 @@ func wanted(project *workspace.Opened, in scope) []string {
 func (a *App) findings(ctx context.Context, project *workspace.Opened, paths []string) (*findings, error) {
 	byFile := make([][]finding, len(paths))
 	failed := make([]error, len(paths))
-	err := each(ctx, len(paths), func(i int) { byFile[i], failed[i] = findingsIn(project, paths[i]) })
+	err := parallel.Each(ctx, len(paths), func(i int) { byFile[i], failed[i] = findingsIn(project, paths[i]) })
 	if err = errors.Join(append(failed, err)...); err != nil {
 		return nil, err
 	}
