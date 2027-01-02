@@ -74,7 +74,7 @@ const (
 	gcPercent = 12
 	// gcLead is memory that is never touched, so it takes none, and counts as used. A small heap is collected again only
 	// once it grew by gcPercent of this too, and not over and over.
-	gcLead = 128 << 20
+	gcLead = 384 << 20
 )
 
 // Main runs the command line of the process and gives its exit code: 0 for all is well, 1 for
