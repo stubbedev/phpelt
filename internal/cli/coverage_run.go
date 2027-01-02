@@ -31,6 +31,10 @@ of the test. Any other PHP is one run without tests.
 What is measured is the <source> in the phpunit.xml that PHPUnit reads. Without one
 it is what composer.json loads, but not what only its autoload-dev does.
 
+Reports that the command or the phpunit.xml asks PHPUnit for, as with --coverage-html
+or <coverage><report>, are written from that report, in the formats of coverage
+convert. That takes a command that names phpunit, pest or paratest itself.
+
 The exit code is that of the command, and a report is also written when tests fail.
 Where PHP cannot measure, nothing is run and the exit code is 3.`,
 		Example: "  phpelt coverage run -- vendor/bin/phpunit\n  phpelt coverage run -o build/coverage.json -- vendor/bin/pest --parallel\n  phpelt coverage run -d extension=/opt/opcov.so -- composer test",
@@ -83,6 +87,11 @@ func (a *App) runTests(ctx context.Context, ready *run.Run, to string) error {
 			return err
 		}
 		a.fail(err)
+	} else if err = a.writeWanted(ready, to); err != nil {
+		if ending.Code == exitOK {
+			return err
+		}
+		a.fail(err)
 	}
 	if ending.Code != exitOK {
 		return ended(ending.Code)
@@ -90,6 +99,7 @@ func (a *App) runTests(ctx context.Context, ready *run.Run, to string) error {
 	return nil
 }
 
+// start tells what is worth knowing of the settings, and runs the tests.
 func (a *App) start(ctx context.Context, ready *run.Run, out io.Writer) (run.Ending, error) {
 	if len(ready.Loaded) > 0 {
 		shown := make([]string, len(ready.Loaded))
@@ -97,6 +107,15 @@ func (a *App) start(ctx context.Context, ready *run.Run, out io.Writer) (run.End
 			shown[i] = a.shown(path)
 		}
 		fmt.Fprintf(a.Stderr, "measuring what composer.json loads, as no phpunit.xml has a <source>: %s\n", strings.Join(shown, ", "))
+	}
+	for _, path := range ready.Missing {
+		a.warn(fmt.Sprintf("the <source> in %s names %s, which is not there", a.shown(ready.Configuration), a.shown(path)))
+	}
+	for _, class := range ready.Registered {
+		a.warn(fmt.Sprintf("%s names %s, of which nothing is used: take it out, and the package opcov/phpunit as well", a.shown(ready.Configuration), class))
+	}
+	if ready.Wanted != nil && !ready.Withheld {
+		a.warn(a.shown(ready.Configuration) + " asks for reports of the coverage, for which PHPUnit wants a driver: name phpunit, pest or paratest as the command, and they are written here")
 	}
 	return ready.Start(ctx, run.Streams{In: a.Stdin, Out: out, Err: a.Stderr})
 }

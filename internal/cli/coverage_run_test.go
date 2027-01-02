@@ -3,6 +3,7 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ case "$*" in
 	echo '{"schema":"opcov-report/2","generator":{"opcov":"1.0.0","php":"8.5.12","zts":false,"vm":"HYBRID"},"settings":{"collect_paths":[],"exclude_paths":[],"exclude_pattern":null},"paths":{"mode":"absolute"},"tests":["probe"],"files":{"'$dir'/probe.php":{"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","lines":{"4":[0],"5":[0],"7":[]},"functions":{"phpelt_doctor_probe":{"span":null,"outcomes":[{"id":"o0","site":1,"kind":"IfTrue","line":4,"span":null,"hits":[0]},{"id":"o1","site":1,"kind":"IfFalse","line":4,"span":null,"hits":[]}],"loops":[]}}}}}' > "$dir/report.json"
 	exit ;;
 *project.php*)
-	for argument; do case "$argument" in */result.json) echo '{"scanned":"/etc/php","prepended":""}' > "$argument" ;; esac; done
+	for argument; do case "$argument" in */result.json) echo '{"scanned":"/etc/php","prepended":""'"$FAKE_TOLD"'}' > "$argument" ;; esac; done
 	exit ;;
 esac
 echo "${0##*/}" > ran
@@ -99,6 +100,59 @@ func TestCoverageRun(t *testing.T) {
 			}
 			if rest, err := os.ReadDir(temporary); err != nil || len(rest) > 0 {
 				t.Errorf("left behind: %v, %v", rest, err)
+			}
+		})
+	}
+}
+
+func TestCoverageRunWritesTheReportsOfPHPUnit(t *testing.T) {
+	const asks = `,"file":"DIR/phpunit.xml","missing":["DIR/gone"],"registered":["OpCov\\PHPUnit\\Extension"],"wanted":{"reports":{"text":"php://stdout","clover":"build/clover.xml","html":"build/html","php":"build/c.cov"},"release":"RELEASE","threshold":30,"summary":true}`
+	for name, tc := range map[string]struct {
+		command, release string
+		exit, tests      int
+		written          []string
+		err              []string
+	}{
+		"all":              {command: "vendor/bin/phpunit", release: "14.7.3", written: []string{"clover.xml", "html/index.html", "c.cov"}},
+		"the tests fail":   {command: "vendor/bin/phpunit", release: "12.5.1", tests: 2, exit: 2, written: []string{"clover.xml", "html/index.html", "c.cov"}},
+		"an unknown .cov":  {command: "vendor/bin/phpunit", release: "14.0.0", exit: 2, written: []string{"clover.xml", "html/index.html"}, err: []string{"writing the php that PHPUnit was told to: no format is the .cov of php-code-coverage 14.0.0"}},
+		"no runner is run": {command: "tests.php", release: "14.7.3", err: []string{"phpunit.xml asks for reports of the coverage"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := project(t, map[string]string{"src/Shop.php": shop, "php": fakePHP})
+			if err := os.Chmod(filepath.Join(dir, "php"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("FAKE_LOADED", "yes")
+			t.Setenv("FAKE_TOLD", strings.NewReplacer("DIR", dir, "RELEASE", tc.release).Replace(asks))
+			t.Setenv("FAKE", `echo "$*" > args; echo "$REPORT_A" > "$parts/a.json"; exit `+strconv.Itoa(tc.tests))
+			t.Setenv("REPORT_A", reportOf(dir, map[string]string{"src/Shop.php": shop}))
+			exit, out, told := run(dir, "", false, "coverage", "run", "--", "./php", tc.command, "--coverage-html", "build/html", "-v")
+			if exit != tc.exit {
+				t.Errorf("exit %d: %s", exit, told)
+			}
+			for _, part := range append(tc.err, "phpunit.xml names gone, which is not there", `phpunit.xml names OpCov\PHPUnit\Extension, of which nothing is used`, "counts for all that it ran: coverage.json: the project has no test ATest::test_a") {
+				if len(tc.written) == 0 && strings.Contains(part, "counts for all") {
+					continue
+				}
+				if strings.Count(told, part) != 1 {
+					t.Errorf("no single %q in %q", part, told)
+				}
+			}
+			args, want := read(t, filepath.Join(dir, "args")), tc.command+" --no-coverage -v\n"
+			if len(tc.written) == 0 {
+				want = tc.command + " --coverage-html build/html -v\n"
+			}
+			if args != want {
+				t.Errorf("run with %q, not %q", args, want)
+			}
+			if summary := strings.Contains(out, "Code Coverage Report Summary:"); summary != (len(tc.written) > 0) {
+				t.Errorf("printed %q", out)
+			}
+			for _, name := range []string{"clover.xml", "html/index.html", "c.cov"} {
+				if _, err := os.Stat(filepath.Join(dir, "build", name)); (err == nil) != slices.Contains(tc.written, name) {
+					t.Errorf("%s: %v", name, err)
+				}
 			}
 		})
 	}

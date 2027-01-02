@@ -57,6 +57,8 @@ type format struct {
 	release codecoverage.Release
 	takes   Setting
 	serial  serialization
+	// since is the first release that reads the .cov of the format, and until the first after it that does not.
+	since, until number
 	// sources tells that the format shows them.
 	sources bool
 	one     func(c *conversion, from *report.Reader, to io.Writer) error
@@ -64,6 +66,9 @@ type format struct {
 	// owns tells which files a directory of the format has.
 	owns func(path string) bool
 }
+
+// number is that of a release of php-code-coverage.
+type number [3]int
 
 const covSettings = SettingDeprecated | SettingPaths
 
@@ -83,10 +88,10 @@ var formats = [...]format{
 		name: "jsonl", many: (*conversion).jsonl, release: codecoverage.Release14, takes: SettingDeprecated,
 		owns: func(name string) bool { return slices.Contains(jsonlFiles, name) },
 	},
-	CodeCoverage:    {name: "php", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings, serial: serial6},
-	CodeCoverage146: {name: "php-14.6", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings, serial: serial5},
-	CodeCoverage145: {name: "php-14.5", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings, serial: serial4},
-	CodeCoverage12:  {name: "php-12", one: (*conversion).codeCoverage, release: codecoverage.Release12, takes: covSettings},
+	CodeCoverage:    {name: "php", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings, serial: serial6, since: number{14, 7}, until: number{15}},
+	CodeCoverage146: {name: "php-14.6", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings, serial: serial5, since: number{14, 6}, until: number{14, 7}},
+	CodeCoverage145: {name: "php-14.5", one: (*conversion).codeCoverage, release: codecoverage.Release14, takes: covSettings, serial: serial4, since: number{14, 3, 5}, until: number{14, 6}},
+	CodeCoverage12:  {name: "php-12", one: (*conversion).codeCoverage, release: codecoverage.Release12, takes: covSettings, since: number{12}, until: number{14}},
 }
 
 func (f Format) String() string { return formats[f].name }
@@ -118,6 +123,21 @@ func Names() []string { return namesOf(func(*format) bool { return true }) }
 // Takers gives the names of the formats that have a use for a setting.
 func Takers(of Setting) []string {
 	return namesOf(func(f *format) bool { return f.takes&of != 0 })
+}
+
+// ReadBy gives the format of the .cov that a release of php-code-coverage reads.
+func ReadBy(release string) (Format, error) {
+	var of number
+	if _, err := fmt.Sscanf(release, "%d.%d.%d", &of[0], &of[1], &of[2]); err != nil {
+		return 0, fmt.Errorf("%q is no release of php-code-coverage: %w", release, err)
+	}
+	i := slices.IndexFunc(formats[:], func(f format) bool {
+		return slices.Compare(f.since[:], of[:]) <= 0 && slices.Compare(of[:], f.until[:]) < 0
+	})
+	if i < 0 {
+		return 0, fmt.Errorf("no format is the .cov of php-code-coverage %s", release)
+	}
+	return Format(i), nil
 }
 
 // ParseFormat gives the format of a name.

@@ -52,6 +52,32 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestUnreported(t *testing.T) {
+	for command, want := range map[string]struct{ line, coverage string }{
+		"vendor/bin/phpunit --filter x": {"vendor/bin/phpunit --no-coverage --filter x", ""},
+		"php -d a=1 vendor/bin/pest --coverage-html a --parallel --coverage-php=b --coverage-text": {
+			"php -d a=1 vendor/bin/pest --no-coverage --parallel", "--coverage-html a --coverage-php=b --coverage-text",
+		},
+		"vendor/bin/paratest --no-coverage --coverage-xml a -p3 --path-coverage": {"vendor/bin/paratest --no-coverage -p3", "--no-coverage --coverage-xml a --path-coverage"},
+		"vendor/bin/phpunit --coverage-filter lib --strict-coverage tests":       {"vendor/bin/phpunit --no-coverage --coverage-filter lib --strict-coverage tests", "--coverage-filter lib --strict-coverage"},
+		"vendor/bin/phpunit --coverage-text -- --coverage-html":                  {"vendor/bin/phpunit --no-coverage -- --coverage-html", "--coverage-text"},
+	} {
+		args := strings.Fields(command)
+		if args[0] != "php" {
+			args = append([]string{"php"}, args...)
+			want.line = "php " + want.line
+		}
+		c, err := (&Tests{}).parse(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		coverage, _ := c.split()
+		if got := strings.Join(c.unreported(), " "); got != want.line || strings.Join(coverage, " ") != want.coverage {
+			t.Errorf("%s: %s, coverage %v", command, got, coverage)
+		}
+	}
+}
+
 func TestInstead(t *testing.T) {
 	const runner = "vendor/bin/phpunit --filter x"
 	dir := t.TempDir()

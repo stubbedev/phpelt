@@ -41,7 +41,34 @@ type told struct {
 	Exclude  []string `json:"exclude"`
 	Problem  string   `json:"problem"`
 	// Settings are the INI files that PHP read.
-	Settings []string `json:"settings"`
+	Settings   []string `json:"settings"`
+	Missing    []string `json:"missing"`
+	Registered []string `json:"registered"`
+	Wanted     *Wanted  `json:"wanted"`
+}
+
+// Wanted are the reports that PHPUnit was told to write, and how. It cannot as it has nothing that measures, so
+// they are to be made of the report of the run.
+type Wanted struct {
+	// Reports are the files and directories to write, by the format.
+	Reports map[string]string `json:"reports"`
+	// Release is that of the php-code-coverage of the project.
+	Release string `json:"release"`
+	// Paths adds the paths through functions, Everything counts what annotations leave out as well, and
+	// Deprecated leaves out what is marked as such.
+	Paths      bool `json:"paths"`
+	Everything bool `json:"everything"`
+	Deprecated bool `json:"deprecated"`
+	// Untargeted has a test count for all that it ran, and Strict leaves out those that ran what they do not name.
+	Untargeted bool `json:"untargeted"`
+	Strict     bool `json:"strict"`
+	// Threshold is the CRAP index from which a method is crap.
+	Threshold int `json:"threshold"`
+	// Summary and Uncovered are for the text, WithoutSource for the XML of PHPUnit and GapsOnly for JSONL.
+	Summary       bool `json:"summary"`
+	Uncovered     bool `json:"uncovered"`
+	WithoutSource bool `json:"without_source"`
+	GapsOnly      bool `json:"gaps_only"`
 }
 
 // ask has PHP tell its settings, and those of the PHPUnit that the command runs.
@@ -58,6 +85,10 @@ func (t *Tests) ask(ctx context.Context, dir string, c command, vendor string) (
 		args = append(args, "--configuration", t.absolute(t.Configuration))
 	} else {
 		args = append(args, c.configuration()...)
+	}
+	if c.isRunner() {
+		coverage, _ := c.split()
+		args = append(args, coverage...)
 	}
 	cmd := exec.CommandContext(ctx, t.PHP, args...) //nolint:gosec // The user names the PHP.
 	cmd.Dir = t.Dir

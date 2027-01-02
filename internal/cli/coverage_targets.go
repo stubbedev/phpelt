@@ -17,10 +17,21 @@ import (
 type targeting struct {
 	in         chosen
 	on, strict bool
+	// found are the targets by the release whose rules they go by, once they are found.
+	found map[codecoverage.Release]*convert.Targets
 }
+
+// untargeted is why it is not known which code the tests name.
+type untargeted struct{ error }
+
+func (u untargeted) Unwrap() error { return u.error }
 
 // target finds what counts for the tests of a report in the project that they are of.
 func (a *App) target(path string, of report.Header, by *targeting, options *convert.Options) error {
+	release := options.Format.Release()
+	if options.Targets = by.found[release]; options.Targets != nil {
+		return nil
+	}
 	project, err := a.measured(&by.in, of)
 	if err != nil {
 		return err
@@ -33,13 +44,17 @@ func (a *App) target(path string, of report.Header, by *targeting, options *conv
 	}
 	disk := measuredDisk{report.SelectionBelow(a.ran(&patch{}, of)), of}
 	project.Read(func(known session.Declarations) {
-		if options.Targets, err = convert.Target(of.Tests, suites, known, disk, options.Format.Release()); err != nil || !by.strict {
+		if options.Targets, err = convert.Target(of.Tests, suites, known, disk, release); err != nil || !by.strict {
 			return
 		}
 		err = a.reading(path, func(from *report.Reader) error { return options.Targets.Refuse(from, *options) })
 	})
 	if err == nil {
 		options.Targets.Notices(a.warn)
+		if by.found == nil {
+			by.found = map[codecoverage.Release]*convert.Targets{}
+		}
+		by.found[release] = options.Targets
 	}
 	return err
 }

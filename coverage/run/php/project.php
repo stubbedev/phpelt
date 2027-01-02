@@ -4,6 +4,7 @@
 
 use PHPUnit\TextUI\Configuration\Builder;
 use PHPUnit\TextUI\Configuration\SourceMapper;
+use SebastianBergmann\CodeCoverage\Version;
 
 (static function (string $result, string $phpunit, string ...$options): void {
     $scanned = getenv('PHP_INI_SCAN_DIR');
@@ -18,39 +19,81 @@ use PHPUnit\TextUI\Configuration\SourceMapper;
         if (class_exists(Builder::class)) {
             $configuration = (new Builder())->build(['phpunit', ...$options]);
             $source = $configuration->source();
-            $plain = static function (iterable $directories) use (&$exact): array {
+            $uncounted = static fn(object $entry): bool => method_exists($entry, 'includeInCodeCoverage') && !$entry->includeInCodeCoverage();
+            $exact = false;
+            $missing = [];
+            $plain = static function (iterable $directories) use (&$exact, &$missing, $uncounted): array {
                 $paths = [];
                 foreach ($directories as $directory) {
                     $path = $directory->path();
-                    $exact = $exact || $directory->prefix() !== '' || $directory->suffix() !== '.php' || strpbrk($path, '*?[') !== false;
+                    $pattern = strpbrk($path, '*?[') !== false;
+                    $exact = $exact || $pattern || $directory->prefix() !== '' || $directory->suffix() !== '.php' || $uncounted($directory);
                     if (is_dir($path)) {
                         $paths[] = $path;
+                    } elseif (!$pattern) {
+                        $missing[] = $path;
                     }
                 }
 
                 return $paths;
             };
-            $files = static function (iterable $files): array {
+            $files = static function (iterable $files) use (&$exact, &$missing, $uncounted): array {
                 $paths = [];
                 foreach ($files as $file) {
+                    $exact = $exact || $uncounted($file);
                     if (is_file($file->path())) {
                         $paths[] = $file->path();
+                    } else {
+                        $missing[] = $file->path();
                     }
                 }
 
                 return $paths;
             };
-            $exact = false;
             $found['include'] = [...$plain($source->includeDirectories()), ...$files($source->includeFiles())];
             $found['exclude'] = [...$plain($source->excludeDirectories()), ...$files($source->excludeFiles())];
+            $found['missing'] = $missing;
             $found['selected'] = count($source->includeDirectories()) + count($source->includeFiles()) > 0;
             if ($exact) {
                 // The extension takes whole directories, so other choices are given file by file.
-                $found['include'] = array_map(strval(...), array_keys((new SourceMapper())->map($source)));
+                $mapper = new SourceMapper();
+                $mapped = method_exists($mapper, 'mapForCodeCoverage') ? $mapper->mapForCodeCoverage($source) : $mapper->map($source);
+                $found['include'] = array_map(strval(...), array_keys($mapped));
                 $found['exclude'] = [];
             }
             if ($configuration->hasConfigurationFile()) {
                 $found['file'] = $configuration->configurationFile();
+            }
+            $is = static fn(string $what): bool => method_exists($configuration, $what) && $configuration->$what();
+            $registered = array_column($configuration->extensionBootstrappers(), 'className');
+            if ($is('hasCoverageDriver')) {
+                $registered[] = $configuration->coverageDriver();
+            }
+            $found['registered'] = array_values(array_filter($registered, static fn(string $class): bool => str_starts_with(ltrim($class, '\\'), 'OpCov\PHPUnit\\')));
+            $reports = [];
+            foreach ([
+                'clover' => 'Clover', 'cobertura' => 'Cobertura', 'crap4j' => 'Crap4j', 'html' => 'Html', 'jsonl' => 'Jsonl',
+                'openclover' => 'OpenClover', 'php' => 'Php', 'phpunit-xml' => 'Xml', 'text' => 'Text',
+            ] as $format => $name) {
+                if ($is('hasCoverage' . $name)) {
+                    $reports[$format] = $configuration->{'coverage' . $name}();
+                }
+            }
+            if ($reports !== []) {
+                $found['wanted'] = [
+                    'reports' => $reports,
+                    'release' => Version::id(),
+                    'paths' => $configuration->pathCoverage(),
+                    'everything' => $configuration->disableCodeCoverageIgnore(),
+                    'deprecated' => $configuration->ignoreDeprecatedCodeUnitsFromCodeCoverage(),
+                    'untargeted' => $is('disableCoverageTargeting'),
+                    'strict' => $configuration->strictCoverage(),
+                    'threshold' => $configuration->coverageCrap4jThreshold(),
+                    'summary' => $configuration->coverageTextShowOnlySummary(),
+                    'uncovered' => $configuration->coverageTextShowUncoveredFiles(),
+                    'without_source' => !$configuration->coverageXmlIncludeSource(),
+                    'gaps_only' => $is('coverageJsonlGapsOnly'),
+                ];
             }
         }
     } catch (Throwable $e) {

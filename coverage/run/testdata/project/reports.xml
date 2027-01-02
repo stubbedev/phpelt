@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="bootstrap.php">
+    <testsuites>
+        <testsuite name="phpunit">
+            <directory>tests/phpunit</directory>
+        </testsuite>
+        <testsuite name="pest">
+            <directory>tests/pest</directory>
+        </testsuite>
+        <testsuite name="alone">
+            <directory>tests/alone</directory>
+        </testsuite>
+    </testsuites>
+    <extensions>
+        <bootstrap class="OpCov\PHPUnit\Extension">
+            <parameter name="report" value="build/opcov.json"/>
+        </bootstrap>
+    </extensions>
+    <coverage>
+        <report>
+            <clover outputFile="build/clover.xml"/>
+        </report>
+    </coverage>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+        <exclude>
+            <file>src/Kind.php</file>
+        </exclude>
+    </source>
+</phpunit>

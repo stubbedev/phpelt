@@ -183,7 +183,7 @@ func (a *App) convert(path, to string, everything bool, targeted *targeting, opt
 		}
 		if targeted.on {
 			if err := a.target(path, from.Header(), targeted, &options); err != nil {
-				return err
+				return untargeted{err}
 			}
 		}
 		aside, err := os.CreateTemp("", name+"-*")

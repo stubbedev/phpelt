@@ -109,9 +109,81 @@ func isPHP(path string) (is bool, err error) {
 	return strings.HasPrefix(first, "#!") && strings.Contains(first, "php") || strings.HasPrefix(first, "<?php"), nil
 }
 
+// coverageOption is an option of PHPUnit that has to do with coverage.
+type coverageOption struct {
+	// valued options have their value behind them where it is not in them.
+	valued bool
+	// writes tells that the option is about a report, for which PHPUnit would want to measure itself.
+	writes bool
+}
+
+const withoutCoverage = "--no-coverage"
+
+var coverageOptions = map[string]coverageOption{
+	"--coverage-clover":                  {valued: true, writes: true},
+	"--coverage-cobertura":               {valued: true, writes: true},
+	"--coverage-crap4j":                  {valued: true, writes: true},
+	"--coverage-html":                    {valued: true, writes: true},
+	"--coverage-jsonl":                   {valued: true, writes: true},
+	"--coverage-openclover":              {valued: true, writes: true},
+	"--coverage-php":                     {valued: true, writes: true},
+	"--coverage-xml":                     {valued: true, writes: true},
+	"--coverage-text":                    {writes: true},
+	"--branch-coverage":                  {writes: true},
+	"--path-coverage":                    {writes: true},
+	"--without-class-view":               {writes: true},
+	"--without-file-view":                {writes: true},
+	"--gaps-only":                        {writes: true},
+	"--exclude-source-from-xml-coverage": {writes: true},
+	"--only-summary-for-coverage-text":   {writes: true},
+	"--show-uncovered-for-coverage-text": {writes: true},
+	"--coverage-filter":                  {valued: true},
+	"--disable-coverage-ignore":          {},
+	"--disable-coverage-targeting":       {},
+	"--strict-coverage":                  {},
+	withoutCoverage:                      {},
+}
+
+// isRunner tells whether the command runs PHPUnit, or what takes its options.
+func (c *command) isRunner() bool { return readsSettings.MatchString(filepath.Base(c.script)) }
+
+// split takes the options on coverage out of those of a runner: all of them, and what is left without those
+// that are about reports.
+func (c *command) split() (coverage, rest []string) {
+	for i := 0; i < len(c.options); i++ {
+		if c.options[i] == "--" {
+			return coverage, append(rest, c.options[i:]...)
+		}
+		name, _, inOne := strings.Cut(c.options[i], "=")
+		option, is := coverageOptions[name]
+		whole := c.options[i : i+1]
+		if option.valued && !inOne && i+1 < len(c.options) {
+			whole = c.options[i : i+2]
+			i++
+		}
+		if is {
+			coverage = append(coverage, whole...)
+		}
+		if !option.writes {
+			rest = append(rest, whole...)
+		}
+	}
+	return coverage, rest
+}
+
+// unreported gives the command line without the reports that it or its phpunit.xml asks for.
+func (c *command) unreported() []string {
+	_, rest := c.split()
+	line := slices.Clone(c.args[:len(c.args)-len(c.options)])
+	if !slices.Contains(rest, withoutCoverage) {
+		line = append(line, withoutCoverage)
+	}
+	return append(line, rest...)
+}
+
 // configuration gives the options that tell a runner where its phpunit.xml is.
 func (c *command) configuration() []string {
-	if !readsSettings.MatchString(filepath.Base(c.script)) {
+	if !c.isRunner() {
 		return nil
 	}
 	for i, arg := range c.options {

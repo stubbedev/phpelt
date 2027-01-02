@@ -82,6 +82,16 @@ type Run struct {
 	// Loaded are the directories and files that are measured because composer.json loads them. It is empty
 	// where PHPUnit has a <source>.
 	Loaded []string
+	// Missing are the paths of the <source> that are not there.
+	Missing []string
+	// Registered are the classes of the package opcov/phpunit that the phpunit.xml names.
+	Registered []string
+	// Wanted are the reports that PHPUnit was told to write, or nil. Withheld tells that the commands now tell
+	// it not to, for which each has to be that of a runner.
+	Wanted   *Wanted
+	Withheld bool
+	// Configuration is the phpunit.xml that was read, or empty.
+	Configuration string
 	// Read are the settings files that PHP and PHPUnit have read, as far as they were asked.
 	Read []string
 }
@@ -99,7 +109,7 @@ func (t Tests) Prepare(ctx context.Context) (_ *Run, err error) {
 	if err := checked(t.Settings); err != nil {
 		return nil, err
 	}
-	r, first, err := t.ready()
+	r, commands, err := t.ready()
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +131,7 @@ func (t Tests) Prepare(ctx context.Context) (_ *Run, err error) {
 	if strings.ContainsAny(r.dir, "'\r\n"+string(filepath.ListSeparator)) {
 		return nil, fmt.Errorf("PHP cannot be told to read its settings from %q, for the characters in it", r.dir)
 	}
-	return r, t.fill(ctx, r, first)
+	return r, t.fill(ctx, r, commands)
 }
 
 // Unmeasured gives a run without the extension, which has no report.
@@ -150,16 +160,15 @@ func (t *Tests) defined() []string {
 	return args
 }
 
-// ready finds the PHP, and has the commands use it. It gives the first of them.
-func (t *Tests) ready() (r *Run, first command, err error) {
+// ready finds the PHP, and has the commands use it. It gives them taken apart.
+func (t *Tests) ready() (r *Run, commands []command, err error) {
 	r = &Run{workDir: t.Dir}
 	for i, args := range t.Commands {
 		c, err := t.parse(args)
 		if err = cmp.Or(err, c.missing); err != nil {
-			return nil, first, err
+			return nil, nil, err
 		}
 		if i == 0 {
-			first = c
 			t.PHP = t.binary(c)
 		}
 		switch {
@@ -169,11 +178,12 @@ func (t *Tests) ready() (r *Run, first command, err error) {
 			c.args = append([]string{t.PHP}, c.args[1:]...)
 		}
 		r.lines = append(r.lines, c.args)
+		commands = append(commands, c)
 	}
 	if len(r.lines) == 0 {
-		return nil, first, errors.New("no command runs the tests")
+		return nil, nil, errors.New("no command runs the tests")
 	}
-	return r, first, nil
+	return r, commands, nil
 }
 
 // binary gives the PHP that runs a command.
@@ -205,7 +215,7 @@ func (t Tests) Instead(runners [][]string) (Tests, error) {
 }
 
 // fill writes the files of the run.
-func (t *Tests) fill(ctx context.Context, r *Run, c command) error {
+func (t *Tests) fill(ctx context.Context, r *Run, commands []command) error {
 	for _, name := range []string{scripts, settings, parts, merged} {
 		if err := os.Mkdir(filepath.Join(r.dir, name), own); err != nil {
 			return err
@@ -232,7 +242,7 @@ func (t *Tests) fill(ctx context.Context, r *Run, c command) error {
 	case !errors.Is(err, composer.ErrNoManifest):
 		return err
 	}
-	is, err := t.ask(ctx, r.dir, c, vendor)
+	is, err := t.ask(ctx, r.dir, commands[0], vendor)
 	if err != nil {
 		return err
 	}
@@ -242,6 +252,11 @@ func (t *Tests) fill(ctx context.Context, r *Run, c command) error {
 	}
 	if !is.Selected {
 		r.Loaded = chosen.include
+	}
+	r.Missing, r.Registered, r.Wanted, r.Configuration = is.Missing, is.Registered, is.Wanted, is.File
+	if r.Wanted != nil {
+		r.withhold(commands)
+		t.Paths = t.Paths || r.Withheld && r.Wanted.Paths
 	}
 	options := map[string]any{"absolute_paths": true}
 	if chosen.root != "" {
@@ -269,6 +284,17 @@ func (t *Tests) fill(ctx context.Context, r *Run, c command) error {
 		os.WriteFile(filepath.Join(r.dir, scripts, "settings.json"), forPHP, private),
 		os.WriteFile(filepath.Join(r.dir, settings, iniName), []byte(ini), private),
 	)
+}
+
+// withhold has the commands tell PHPUnit to write no reports.
+func (r *Run) withhold(commands []command) {
+	r.Withheld = !slices.ContainsFunc(commands, func(c command) bool { return !c.isRunner() })
+	if !r.Withheld {
+		return
+	}
+	for i := range commands {
+		r.lines[i] = commands[i].unreported()
+	}
 }
 
 // Measures tells whether the run is measured, and so has a report.

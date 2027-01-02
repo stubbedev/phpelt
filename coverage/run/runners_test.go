@@ -47,22 +47,29 @@ func TestRunners(t *testing.T) {
 		{"PHPUnit 12", phpunit12, []expected{
 			{"vendor/bin/phpunit --testsuite phpunit", "outcomes", failures},
 			{"vendor/bin/phpunit --testsuite phpunit --process-isolation", "outcomes", failures},
+			{"vendor/bin/phpunit -c reports.xml --testsuite phpunit --coverage-php build/c.cov", "outcomes", failures},
+			{"vendor/bin/paratest -p3 -c reports.xml --testsuite phpunit --coverage-php=build/c.cov", "outcomes", failures},
 			{"vendor/bin/paratest -p3 --testsuite phpunit", "outcomes", failures},
 			{"vendor/bin/phpunit --testsuite alone", "alone", 0},
 		}},
 		{"PHPUnit 13", phpunit13, []expected{
 			{"vendor/bin/phpunit --testsuite phpunit", "outcomes", failures},
 			{"vendor/bin/phpunit --testsuite phpunit --process-isolation", "outcomes", failures},
+			{"vendor/bin/phpunit -c reports.xml --testsuite phpunit --coverage-php build/c.cov", "outcomes", failures},
+			{"vendor/bin/paratest -p3 -c reports.xml --testsuite phpunit --coverage-php=build/c.cov", "outcomes", failures},
 			{"vendor/bin/paratest -p3 --testsuite phpunit", "outcomes", failures},
 			{"vendor/bin/phpunit --testsuite alone", "alone", 0},
+			{"vendor/bin/phpunit -c uncounted.xml --testsuite phpunit", "outcomes", failures},
 			{"php src/child.php 1", "script", 0},
 		}},
 		{"Pest 4", pest4, []expected{
 			{"vendor/bin/pest --testsuite pest", "outcomes", failures},
+			{"vendor/bin/pest -c reports.xml --testsuite pest --parallel --coverage-php build/c.cov", "outcomes", failures},
 			{"vendor/bin/pest --testsuite pest --parallel --processes=3", "outcomes", failures},
 		}},
 		{"Pest 5", pest5, []expected{
 			{"vendor/bin/pest --testsuite pest", "outcomes", failures},
+			{"vendor/bin/pest -c reports.xml --testsuite pest --parallel --coverage-php build/c.cov", "outcomes", failures},
 			{"vendor/bin/pest --testsuite pest --parallel --processes=3", "outcomes", failures},
 		}},
 	} {
@@ -105,6 +112,11 @@ func (want expected) check(t *testing.T, dir, extension string) {
 	}.Prepare(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if asks := strings.Contains(want.command, "reports.xml"); asks != ready.Withheld || asks != slices.Equal(ready.Registered, []string{`OpCov\PHPUnit\Extension`}) {
+		t.Errorf("the reports are withheld: %v, and registered is %v", ready.Withheld, ready.Registered)
+	} else if asks && (len(ready.Wanted.Reports) != 2 || ready.Wanted.Reports["clover"] != filepath.Join(dir, "build/clover.xml") || ready.Wanted.Reports["php"] != "build/c.cov") {
+		t.Errorf("the reports to write are %v", ready.Wanted.Reports)
 	}
 	var out, written bytes.Buffer
 	ending, err := ready.Start(t.Context(), run.Streams{In: strings.NewReader(""), Out: &out, Err: &out})

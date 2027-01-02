@@ -108,6 +108,14 @@ when tests fail.
 - The phar of PHPUnit does not tell which test has a process of its own. The report
   has these as what ran outside of the tests, and a warning says how many.
 
+- The reports that PHPUnit is asked for, with `--coverage-html` and its like or `<coverage><report>`,
+  are written from the report of the run, in the formats of `coverage convert`. `--coverage-html`
+  gives the one page of phpelt, as `index.html` in the directory. This takes a command that names
+  `phpunit`, `pest` or `paratest` itself: below `composer test` or a script, PHPUnit finds no driver.
+
+Coming from the package opcov/phpunit, [docs/opcov-phpunit.md](docs/opcov-phpunit.md) has what takes the
+place of each part.
+
 `coverage convert` makes the reports for people and other tools of it. With
 `--coverage-targeting` a test counts only for what it names with `#[CoversClass]` and
 its like, and `--strict-coverage` leaves out the tests that run more, as PHPUnit does. Its `html` is
