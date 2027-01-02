@@ -1,1 +1,9 @@
 * -text
+
+# Composer installs the archive that GitHub makes, and others build phpelt from it: what neither needs is left out.
+/.github export-ignore
+/docs export-ignore
+/editors export-ignore
+/scripts export-ignore
+testdata export-ignore
+*_test.go export-ignore

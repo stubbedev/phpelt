@@ -1,0 +1,10 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use Phpelt\Composer\Launcher;
+
+require __DIR__ . '/../src/Launcher.php';
+
+exit(Launcher::main($GLOBALS['_composer_autoload_path'] ?? null, array_slice($argv, 1)));

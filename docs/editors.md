@@ -3,7 +3,8 @@
 `phpelt lsp` speaks LSP over stdio. Put the binary on `PATH`
 (`go install github.com/stubbedev/phpelt@latest`, or a release binary) and point
 your editor at `phpelt lsp`; the VS Code extension carries the binary, and the
-Zed extension can download it. The [README](../README.md#settings) lists the
+Zed extension can download it. In a project that has phpelt from Composer, the
+command is `vendor/bin/phpelt lsp`. The [README](../README.md#settings) lists the
 settings.
 
 The server answers for PHP, Blade and Twig. A Twig template is read when it is in

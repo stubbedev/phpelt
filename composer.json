@@ -1,0 +1,29 @@
+{
+    "name": "stubbedev/phpelt",
+    "description": "Analyzes, fixes and formats PHP in the terminal, and is a language server for it",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "dev",
+        "static analysis",
+        "code style",
+        "coverage",
+        "language server"
+    ],
+    "homepage": "https://github.com/stubbedev/phpelt",
+    "support": {
+        "issues": "https://github.com/stubbedev/phpelt/issues",
+        "source": "https://github.com/stubbedev/phpelt"
+    },
+    "require": {
+        "php": ">=7.4",
+        "composer-runtime-api": "^2.2"
+    },
+    "suggest": {
+        "ext-curl": "Downloads the binary; without it allow_url_fopen and ext-openssl do",
+        "ext-pcntl": "Lets vendor/bin/phpelt become the binary, so that a signal to it reaches phpelt"
+    },
+    "bin": [
+        "composer/bin/phpelt"
+    ]
+}

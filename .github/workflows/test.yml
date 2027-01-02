@@ -56,7 +56,7 @@ jobs:
           sha256sum --check --ignore-missing SHA256SUMS
           tar --extract --file "$archive"
           cd "$GITHUB_WORKSPACE"
-          PHPELT_TEST_OPCOV="$(find "$RUNNER_TEMP/opcov" -name opcov.so)" go test -count=1 -run '^(TestRunners|TestRunningTestsUnderCoverage)$' ./coverage/run ./server
+          PHPELT_TEST_OPCOV="$(find "$RUNNER_TEMP/opcov" -name opcov.so)" go test -count=1 -run '^(TestRunners|TestRunningTestsUnderCoverage|TestInstalledMeasuresPHPUnit)$' ./coverage/run ./server ./composer
       - name: Hold the limits
         run: go test -count=1 -run '^TestLimits' ./server ./coverage/...
 
@@ -84,6 +84,36 @@ jobs:
         run: go test -count=1 -run '^TestLimits' ./server ./coverage/...
       - run: go build -o "$RUNNER_TEMP/phpelt.exe" .
       - run: scripts/kept-smoke.sh "$RUNNER_TEMP/phpelt.exe"
+
+  composer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        php: ["8.5"]
+        include:
+          - os: ubuntu-latest
+            php: "7.4"
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer
+      - run: composer validate --strict
+      - name: Install the package into empty projects and run it
+        env:
+          TMP: ${{ runner.temp }}
+        run: go test -count=1 -v ./composer
 
   vulnerabilities:
     runs-on: ubuntu-latest
@@ -140,6 +170,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CGO_ENABLED: "0"
+      VERSION: 0.0.0-rc.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,17 +184,21 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: editors/vscode/package-lock.json
-      - run: just dist v0.0.0-ci
-      - run: node editors/vscode/scripts/checkReleaseAssets.ts dist 0.0.0-ci
+      - run: just dist "v$VERSION"
+      - run: node editors/vscode/scripts/checkReleaseAssets.ts dist "$VERSION"
+      - name: Check that the Composer package finds its binary
+        env:
+          PHPELT_TEST_DIST: ${{ github.workspace }}/dist
+        run: PHPELT_TEST_DIST_VERSION="${VERSION#v}" go test -count=1 -run '^TestInstalled$' ./composer
       - name: Package the VS Code extension with its servers
         working-directory: editors/vscode
         run: |
           npm ci
-          npm version --no-git-tag-version 0.0.0-ci
+          npm version --no-git-tag-version "$VERSION"
           npm run package -- ../../dist
       - name: Run the server packaged for this platform
         run: |
-          unzip -q editors/vscode/phpelt-linux-x64-0.0.0-ci.vsix -d "$RUNNER_TEMP/vsix"
+          unzip -q "editors/vscode/phpelt-linux-x64-$VERSION.vsix" -d "$RUNNER_TEMP/vsix"
           "$RUNNER_TEMP/vsix/extension/server/phpelt" --version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
