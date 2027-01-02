@@ -16,9 +16,10 @@ func Program(tb testing.TB, path, script string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		tb.Fatal(err)
 	}
-	for name, src := range written(path, shebang+script) {
-		if err := os.WriteFile(name, []byte(src), 0o700); err != nil { //nolint:gosec // It is to be run.
-			tb.Fatal(err)
-		}
+	if err := os.WriteFile(path, []byte(shebang+prologue+script), 0o700); err != nil { //nolint:gosec // It is to be run.
+		tb.Fatal(err)
+	}
+	if err := startable(path); err != nil {
+		tb.Fatal(err)
 	}
 }
