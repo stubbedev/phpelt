@@ -87,7 +87,9 @@ func TestSince(t *testing.T) {
 			t.Fatalf("%s: %v", s.name, err)
 		}
 		var got []string
-		below := func(path string) string { return strings.TrimPrefix(path, dir+"/") }
+		below := func(path string) string {
+			return filepath.ToSlash(strings.TrimPrefix(path, dir+string(filepath.Separator)))
+		}
 		for _, f := range found.Files {
 			before, after := "-", "-"
 			if f.Before != nil {

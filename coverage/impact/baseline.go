@@ -213,13 +213,10 @@ func (b *Baseline) measures(path, project string) bool {
 	if b.settings.ExcludePattern != nil {
 		return false
 	}
-	root, relative := b.base.Root()
+	root, _ := b.base.Directory()
 	under := func(dirs []string) bool {
 		return slices.ContainsFunc(dirs, func(dir string) bool {
-			dir = filepath.FromSlash(dir)
-			if relative && !filepath.IsAbs(dir) {
-				dir = filepath.Join(root, dir)
-			}
+			dir = b.base.Measured(dir)
 			if b.base.Elsewhere(project) {
 				below, err := filepath.Rel(root, dir)
 				if err != nil {

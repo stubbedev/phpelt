@@ -294,7 +294,7 @@ func (p *planner) line(command tests.Command) []string {
 // shown gives a path from the project, or as it is where it is not below that.
 func (p *planner) shown(path string) string {
 	if below, is := hostfs.Within(p.layout.Dir, path); is {
-		return below
+		path = below
 	}
-	return path
+	return filepath.ToSlash(path)
 }

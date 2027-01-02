@@ -153,13 +153,15 @@ func Entries(entries []string, base string) (Set, error) {
 	var set Set
 	places := map[string]int{}
 	for _, entry := range entries {
-		path, lines, given := strings.CutLast(entry, ":")
+		volume := filepath.VolumeName(entry)
+		path, lines, given := strings.CutLast(entry[len(volume):], ":")
 		if !given {
-			path = entry
+			path = entry[len(volume):]
 		}
 		if path == "" {
 			return Set{}, fmt.Errorf("%q names no file", entry)
 		}
+		path = volume + path
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(base, path)
 		}

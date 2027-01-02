@@ -223,9 +223,9 @@ func (a *App) absolute(path string) string {
 // shown gives a path as the user would write it.
 func (a *App) shown(path string) string {
 	if relative, err := filepath.Rel(a.Dir, path); err == nil {
-		return relative
+		path = relative
 	}
-	return path
+	return filepath.ToSlash(path)
 }
 
 // scope are the files and directories that a command was given, or everything.

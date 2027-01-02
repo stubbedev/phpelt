@@ -135,8 +135,8 @@ func (a *App) measured(in *chosen, of report.Header) (*workspace.Reading, error)
 // measuredLayout is measured for a command that may not need the code. It has the flags say what the report does. They do
 // not name the PHP where that is the one of the project, so that the project is the same as that of other commands.
 func (a *App) measuredLayout(in *chosen, of report.Header) (workspace.Layout, error) {
-	root, relative := of.Base.Root()
-	if root = report.Bytes(root); in.dir == "" && relative && hostfs.IsDir(a.Host.FS, root) {
+	// The topmost directory of another system is not one here.
+	if root, relative := of.Base.Directory(); in.dir == "" && relative && filepath.IsAbs(root) && hostfs.IsDir(a.Host.FS, root) {
 		in.dir = root
 	}
 	layout, err := a.read(in)
@@ -153,8 +153,8 @@ func (a *App) measuredLayout(in *chosen, of report.Header) (workspace.Layout, er
 
 // ran gives the directory that the tests of a report ran in, which the paths that it was told to measure are relative to.
 func (a *App) ran(by *patch, of report.Header) string {
-	if root, relative := of.Base.Root(); by.root == "" && relative {
-		return report.Bytes(root)
+	if root, relative := of.Base.Directory(); by.root == "" && relative {
+		return root
 	}
 	return a.from(by.root)
 }

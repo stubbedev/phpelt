@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"path/filepath"
 	"slices"
 	"syscall"
 
@@ -187,7 +188,7 @@ func (t *Tree) read(ctx context.Context, found []git.Difference) (before, after 
 
 func (t *Tree) onDisk(path string) (File, error) {
 	if to, err := fs.ReadLink(t.disk, hostfs.Name(path)); err == nil {
-		return File{Link: to}, nil
+		return File{Link: filepath.ToSlash(to)}, nil
 	}
 	text, err := hostfs.ReadFile(t.disk, path)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || hostfs.IsDir(t.disk, path) {

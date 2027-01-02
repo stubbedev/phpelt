@@ -25,7 +25,7 @@ func TestARecordTellsVersionsApart(t *testing.T) {
 		}
 	}
 	time.Sleep(60 * time.Millisecond)
-	recording := hostfs.Record(os.DirFS("/"))
+	recording := hostfs.Record(hostfs.OS())
 	for _, path := range []string{same, edited, added, gone, other} {
 		_, _ = hostfs.ReadString(recording.FS(), path)
 	}
@@ -36,7 +36,7 @@ func TestARecordTellsVersionsApart(t *testing.T) {
 		}
 	}
 	record := recording.Encode()
-	c, err := change.FromDiff(os.DirFS("/"), "--- a/edited\n+++ b/edited\n@@ -1 +1 @@\n-before\n+after\n--- /dev/null\n+++ b/few/added\n@@ -0,0 +1 @@\n+added\n--- a/many/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n", 1, dir)
+	c, err := change.FromDiff(hostfs.OS(), "--- a/edited\n+++ b/edited\n@@ -1 +1 @@\n-before\n+after\n--- /dev/null\n+++ b/few/added\n@@ -0,0 +1 @@\n+added\n--- a/many/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n", 1, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

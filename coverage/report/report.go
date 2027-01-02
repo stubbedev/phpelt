@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -124,25 +125,36 @@ type Base struct{ root string }
 // Root gives the directory that paths are relative to, unless they are absolute.
 func (b Base) Root() (string, bool) { return b.root, b.root != "" }
 
+// Directory is Root as the file system has it.
+func (b Base) Directory() (string, bool) {
+	root, relative := b.Root()
+	return filepath.FromSlash(Bytes(root)), relative
+}
+
+// Measured gives the absolute path of one that the settings of the run have, as the file system has it.
+func (b Base) Measured(path string) string {
+	if _, absolute := fromTop(path); absolute {
+		return filepath.Clean(Bytes(path))
+	}
+	return filepath.Clean(b.Disk(path))
+}
+
 // Location gives the absolute path of a file of the report, with bytes that are not UTF-8 escaped
 // as the report has them.
 func (b Base) Location(path string) string {
-	switch b.root {
-	case "":
+	if b.root == "" {
 		return path
-	case separator:
-		return separator + path
 	}
-	return b.root + separator + path
+	return strings.TrimSuffix(b.root, separator) + separator + path
 }
 
 // Disk gives the absolute path of a file of the report as the file system has it.
-func (b Base) Disk(path string) string { return Bytes(b.Location(path)) }
+func (b Base) Disk(path string) string { return filepath.FromSlash(Bytes(b.Location(path))) }
 
 // Name gives the path that a report has for an absolute path of the file system. A file that is not
 // below the root has none.
 func (b Base) Name(disk string) (string, bool) {
-	name := escape(disk)
+	name := escape(filepath.ToSlash(disk))
 	if b.root != "" {
 		var below bool
 		if name, below = strings.CutPrefix(name, strings.TrimSuffix(b.root, separator)+separator); !below {
@@ -164,10 +176,10 @@ func (b Base) Elsewhere(project string) bool {
 }
 
 func (b Base) check(path string) error {
-	switch absolute := strings.HasPrefix(path, separator); {
+	switch below, absolute := fromTop(path); {
 	case !canonical(path):
 		return fmt.Errorf("the path %q is not escaped as it should be", path)
-	case !normal(strings.TrimPrefix(path, separator)):
+	case !normal(below):
 		return fmt.Errorf("the path %q has a segment that is empty or dots", path)
 	case absolute && b.root != "":
 		return fmt.Errorf("the path %q is absolute in a report of relative paths", path)
@@ -178,7 +190,7 @@ func (b Base) check(path string) error {
 }
 
 func newBase(root string) (Base, error) {
-	below, absolute := strings.CutPrefix(root, separator)
+	below, absolute := fromTop(root)
 	switch {
 	case !canonical(root):
 		return Base{}, fmt.Errorf("the root %q is not escaped as it should be", root)
@@ -189,6 +201,11 @@ func newBase(root string) (Base, error) {
 }
 
 const separator = "/"
+
+// fromTop gives what comes after the topmost directory of an absolute path, which on Windows may be that of a drive.
+func fromTop(path string) (below string, absolute bool) {
+	return strings.CutPrefix(path[len(filepath.VolumeName(path)):], separator)
+}
 
 func normal(path string) bool {
 	for segment := range strings.SplitSeq(path, separator) {

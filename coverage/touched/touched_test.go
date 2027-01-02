@@ -11,10 +11,18 @@ import (
 )
 
 const (
-	root    = "/project"
 	header  = "--- a/a.php\n+++ b/a.php\n"
 	changed = "one\ntwo\nthree\nfour\n"
 )
+
+// root is absolute, which takes a drive on Windows.
+var root = func() string {
+	path, err := filepath.Abs("/project")
+	if err != nil {
+		panic(err)
+	}
+	return path
+}()
 
 // told writes a change as one line for each file: its paths, then its lines and gaps.
 func told(set touched.Set) string {
@@ -86,7 +94,8 @@ func TestEntries(t *testing.T) {
 	for _, tc := range []struct{ entries, want, err string }{
 		{entries: "a.php", want: "a.php<a.php [] [] whole\n"},
 		{entries: "./x/../a.php:7-9,2 b.php:1", want: "a.php<a.php [2 7-9] []\nb.php<b.php [1] []\n"},
-		{entries: "a.php:7 /project/a.php:2", want: "a.php<a.php [2 7] []\n"},
+		{entries: "a.php:7 " + root + "/a.php:2", want: "a.php<a.php [2 7] []\n"},
+		{entries: root + "/a.php", want: "a.php<a.php [] [] whole\n"},
 		{entries: "a.php:7 a.php", want: "a.php<a.php [] [] whole\n"},
 		{entries: "a.php:5-3", err: `a.php:5-3: "5-3" is not a line range`},
 		{entries: "a.php:0", err: `"0" is not a line range`},
