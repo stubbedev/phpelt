@@ -2,6 +2,7 @@ package convert
 
 import (
 	"io"
+	"path/filepath"
 	"strings"
 
 	"github.com/stubbedev/phpkit/plugins/phpunit/codecoverage"
@@ -126,7 +127,7 @@ func appendOpenClover(buf []byte, o *outline, disk string) ([]byte, openClovered
 		kept.complexity = append(kept.complexity, cloverComplexity{o.functions[i].Name, true, o.functions[i].complexity})
 	}
 	x := &xml{buf: buf, depth: depth, as: document}
-	x.open(tagFile, attribute{attrName, disk[strings.LastIndexByte(disk, '/')+1:]}, attribute{attrPath, disk})
+	x.open(tagFile, attribute{attrName, filepath.Base(disk)}, attribute{attrPath, disk})
 	openMetrics(x, kept.total(), &o.summed, sizes(&o.summed)...)
 	for i := range o.units {
 		u := &o.units[i]

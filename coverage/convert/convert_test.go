@@ -112,7 +112,7 @@ func converted(document string, with Options) (string, error) {
 	with.Code, with.Threshold = everyLineOf, DefaultThreshold
 	if with.Read == nil {
 		with.Read = func(path string) ([]byte, error) {
-			return os.ReadFile(filepath.Join("testdata", strings.TrimPrefix(path, root)))
+			return os.ReadFile(filepath.Join("testdata", strings.TrimPrefix(filepath.ToSlash(path), root)))
 		}
 	}
 	var out bytes.Buffer
@@ -151,7 +151,7 @@ func TestFormats(t *testing.T) {
 	for name, document := range map[string]string{"plain": testdata(t, "report.json"), "buckets": withBuckets(t)} {
 		for format, golden := range map[Format]string{Clover: "report.clover.xml", Cobertura: "report.cobertura.xml", Lcov: "report.lcov"} {
 			want := strings.ReplaceAll(testdata(t, golden), "{{version}}", version)
-			if got := must(t, document, Options{Format: format}); got != want {
+			if got := strings.ReplaceAll(must(t, document, Options{Format: format}), filepath.FromSlash(foo), foo); got != want {
 				t.Errorf("%s with %s:\n%s\nwant:\n%s", format, name, got, want)
 			}
 		}
@@ -202,7 +202,7 @@ func TestIgnoredLinesAreLeftOut(t *testing.T) {
 
 func TestOnlyWantedFiles(t *testing.T) {
 	for format := range formats {
-		got := must(t, testdata(t, "report.json"), Options{Format: Format(format), Wanted: func(path string) bool { return path != foo }})
+		got := must(t, testdata(t, "report.json"), Options{Format: Format(format), Wanted: func(path string) bool { return filepath.ToSlash(path) != foo }})
 		if strings.Contains(got, "Foo.php") {
 			t.Errorf("%s has the file:\n%s", Format(format), got)
 		}
@@ -220,7 +220,7 @@ func TestSourcesOfAnotherTime(t *testing.T) {
 		{Format: Lcov, Read: stale, Annotations: ignoring{}},
 		{Format: Clover, Read: missing, Annotations: ignoring{}},
 	} {
-		if _, err := converted(testdata(t, "report.json"), with); err == nil || !strings.Contains(err.Error(), foo) {
+		if _, err := converted(testdata(t, "report.json"), with); err == nil || !strings.Contains(err.Error(), filepath.FromSlash(foo)) {
 			t.Errorf("%s: %v", with.Format, err)
 		}
 	}

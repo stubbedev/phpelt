@@ -60,10 +60,13 @@ func project(t *testing.T, files map[string]string) string {
 
 // unplaced has a mark for a directory in what was said, and below that the names as on other systems.
 func unplaced(said, dir, mark string) string {
-	named := regexp.QuoteMeta(dir) + "|" + regexp.QuoteMeta(filepath.ToSlash(dir))
-	said = regexp.MustCompile("(?:"+named+`)([-.\w/\\]*)`).ReplaceAllStringFunc(said, func(path string) string {
-		return mark + filepath.ToSlash(path[len(dir):])
-	})
+	const separator = string(filepath.Separator)
+	quoted := strings.ReplaceAll(dir, separator, separator+separator)
+	for _, name := range []string{quoted, dir, filepath.ToSlash(dir)} {
+		said = regexp.MustCompile(regexp.QuoteMeta(name)+`[-.\pL\d_/\\]*`).ReplaceAllStringFunc(said, func(path string) string {
+			return mark + filepath.ToSlash(strings.ReplaceAll(path[len(name):], separator+separator, separator))
+		})
+	}
 	_, err := os.Lstat(filepath.Join(dir, "no such name"))
 	if missing, is := errors.AsType[*fs.PathError](err); is {
 		said = strings.NewReplacer(missing.Op+" ", "lstat ", missing.Err.Error(), "no such file or directory").Replace(said)
@@ -130,9 +133,13 @@ func TestCommands(t *testing.T) {
 				tc.files = map[string]string{}
 			}
 			dir := project(t, tc.files)
-			got, out, err := run(filepath.Join(dir, tc.in), tc.stdin, tc.color, strings.Fields(tc.args)...)
-			if got != tc.exit || !strings.Contains(out, tc.out) || !strings.Contains(err, tc.err) {
-				t.Errorf("exit %d, want %d\nout:\n%s\nwant:\n%s\nerr:\n%s\nwant:\n%s", got, tc.exit, out, tc.out, err, tc.err)
+			untouched, err := os.Stat(filepath.Join(dir, "composer.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, out, told := run(filepath.Join(dir, tc.in), tc.stdin, tc.color, strings.Fields(tc.args)...)
+			if got != tc.exit || !strings.Contains(out, tc.out) || !strings.Contains(told, tc.err) {
+				t.Errorf("exit %d, want %d\nout:\n%s\nwant:\n%s\nerr:\n%s\nwant:\n%s", got, tc.exit, out, tc.out, told, tc.err)
 			}
 			for name, want := range tc.is {
 				path := filepath.Join(dir, filepath.FromSlash(name))
@@ -143,7 +150,7 @@ func TestCommands(t *testing.T) {
 				if string(src) != want {
 					t.Errorf("%s is\n%s\nwant:\n%s", name, src, want)
 				}
-				if at, err := os.Stat(path); err != nil || at.Mode().Perm() != 0o640 {
+				if at, err := os.Stat(path); err != nil || at.Mode() != untouched.Mode() {
 					t.Errorf("%s has mode %v, %v", name, at.Mode(), err)
 				}
 			}

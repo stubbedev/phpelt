@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math/bits"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -119,7 +120,7 @@ func (c *conversion) jsonl(from *report.Reader, to Directory) error {
 				continue
 			}
 			branched = branched || f.kept.sum.unbranched == 0
-			name, err := appendJSON(nil, legible(below(f.disk)))
+			name, err := appendJSON(nil, legible(filepath.ToSlash(below(f.disk))))
 			if err != nil {
 				return err
 			}

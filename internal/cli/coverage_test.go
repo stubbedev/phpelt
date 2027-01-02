@@ -510,7 +510,11 @@ func TestCoverageConvertAsPHPCodeCoverage(t *testing.T) {
 		}
 		general := func(out string) string {
 			out = text.ReplaceAllStringFunc(out, func(value string) string {
-				if inner := text.FindStringSubmatch(value)[1]; strings.Contains(inner, dir) {
+				inner := text.FindStringSubmatch(value)[1]
+				if strings.HasSuffix(inner, ".php") {
+					value = filepath.ToSlash(value)
+				}
+				if strings.Contains(inner, dir) {
 					return `s:@LEN@:"` + unplaced(inner, dir, rootMark) + `"`
 				}
 				return value
@@ -636,7 +640,7 @@ func TestCoverageConvertPathsNotKnownInFull(t *testing.T) {
 				t.Fatal(err)
 			}
 			exit, out, told := run(dir, "", false, "coverage", "convert", "report.json", "--format", "text", "--path-coverage")
-			if exit != tc.exit || !strings.HasSuffix(told, tc.told) || (out == "") != (tc.exit != 0) {
+			if exit != tc.exit || !strings.HasSuffix(unplaced(told, dir, "DIR"), tc.told) || (out == "") != (tc.exit != 0) {
 				t.Errorf("exit %d, %q, %q, want %q", exit, out, told, tc.told)
 			}
 		})

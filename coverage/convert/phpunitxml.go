@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"io"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/stubbedev/phpkit/plugins/phpunit/codecoverage"
@@ -48,7 +49,8 @@ func (c *conversion) phpunitXML(from *report.Reader, to Directory) error {
 	if err != nil {
 		return err
 	}
-	root, below := rootOf(files, func(f *filed[phpunitFile]) string { return f.disk })
+	root, native := rootOf(files, func(f *filed[phpunitFile]) string { return f.disk })
+	below := func(disk string) string { return filepath.ToSlash(native(disk)) }
 	for i := range files {
 		f := &files[i]
 		name := below(f.disk)

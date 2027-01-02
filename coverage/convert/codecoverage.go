@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -441,14 +441,14 @@ func rootOf[T any](files []T, disk func(*T) string) (root string, below func(dis
 	case 0:
 		return "", nil
 	case 1:
-		return path.Dir(disk(&files[0])), path.Base
+		return filepath.Dir(disk(&files[0])), filepath.Base
 	}
 	first, last := disk(&files[0]), disk(&files[len(files)-1])
 	end := 0
 	for i := 0; i < min(len(first), len(last)) && first[i] == last[i]; i++ {
-		if first[i] == '/' {
+		if first[i] == filepath.Separator {
 			end = i + 1
 		}
 	}
-	return cmp.Or(strings.TrimSuffix(first[:end], "/"), "."), func(disk string) string { return disk[end:] }
+	return cmp.Or(strings.TrimSuffix(first[:end], string(filepath.Separator)), "."), func(disk string) string { return disk[end:] }
 }
