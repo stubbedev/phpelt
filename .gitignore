@@ -5,3 +5,6 @@
 /go.work
 /go.work.sum
 /dist/
+/docs/node_modules/
+/docs/.vitepress/cache/
+/docs/.vitepress/dist/

@@ -4,7 +4,7 @@
 (`go install github.com/stubbedev/phpelt@latest`, or a release binary) and point
 your editor at `phpelt lsp`; the VS Code extension carries the binary, and the
 Zed extension can download it. In a project that has phpelt from Composer, the
-command is `vendor/bin/phpelt lsp`. The [README](../README.md#settings) lists the
+command is `vendor/bin/phpelt lsp`. The [server's page](language-server.md#settings) lists the
 settings.
 
 The server answers for PHP, Blade and Twig. A Twig template is read when it is in
@@ -60,7 +60,7 @@ vim.lsp.get_clients({ name = "phpelt" })[1]:exec_cmd({ title = "Tests", command 
 ```
 
 The signs show what the tests ran, by the last
-[report](../README.md#coverage-in-the-editor). Leave out `capabilities` and
+[report](language-server.md#coverage). Leave out `capabilities` and
 `handlers` for none.
 
 `just smoke` runs `scripts/nvim-smoke.lua`, which loads the configuration above
@@ -80,7 +80,7 @@ It runs the binary named by `phpelt.path` (an absolute path, set in user
 settings), else `phpelt` on `PATH`, else the one inside the extension. The
 server's settings are VS Code settings under `phpelt`; only those you set are
 sent, so the project decides the rest. More in the extension's
-[README](../editors/vscode/README.md).
+[README](https://github.com/stubbedev/phpelt/tree/main/editors/vscode#readme).
 
 ## Zed
 

@@ -27,6 +27,14 @@ fmt:
 generate:
     go generate ./protocol
 
+# Write docs/commands.md again from the help of the commands.
+reference:
+    go test ./internal/cli -run '^TestReference$' -update
+
+# Show the site of docs/ while it is edited.
+site:
+    cd docs && npm ci --ignore-scripts && npm run dev
+
 # Drive the server from headless Neovim with the configuration of docs/editors.md.
 smoke:
     #!/usr/bin/env bash
