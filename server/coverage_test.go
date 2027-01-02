@@ -244,6 +244,8 @@ func TestReportsThatChange(t *testing.T) {
 	of := e.texts[cartFile].Src
 	e.replace(cartFile, "return 33;", "return 34;")
 	e.write(cartFile, e.texts[cartFile].Src)
+	// An answer tells that the server has heard of the text, which a run of the tests takes longer than.
+	hints()
 	e.renew(e.report(of, `"7":[0,1],"8":[1],"10":[0],"15":[]`))
 	e.awaits("a report of a text that was saved", func() string {
 		return strconv.FormatBool(strings.Contains(e.lensed(cartFile), "13 changed since the report\n") && !strings.Contains(hints(), "uncovered"))
