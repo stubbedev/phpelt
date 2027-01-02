@@ -1,8 +1,9 @@
 # Publishing the Composer package
 
 The package `stubbedev/phpelt` is this repository: `composer.json` is at its root, and the launcher in `composer/`.
-`.gitattributes` leaves everything else out of the archive that Composer downloads. GitHub makes its source archives
-by the same rules, so those have only the launcher too. Take the source with git or `go install`.
+`.gitattributes` leaves tests, documentation and the editor extensions out of the archive that Composer downloads. GitHub
+makes its source archives by the same rules, and some build phpelt from those, as Nix does with `github:stubbedev/phpelt`:
+what the build needs has to stay in.
 
 ## Once
 

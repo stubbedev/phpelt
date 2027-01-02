@@ -34,11 +34,6 @@ jobs:
           node-version: 24
       - name: Check the binaries against what the VS Code extension bundles
         run: node editors/vscode/scripts/checkReleaseAssets.ts dist "${VERSION#v}"
-      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
-        with:
-          php-version: "8.5"
-          coverage: none
-          tools: composer
       - name: Check that the Composer package finds its binary
         env:
           PHPELT_TEST_DIST: ${{ github.workspace }}/dist

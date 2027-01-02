@@ -2,6 +2,8 @@
 package composer_test
 
 import (
+	"io"
+	"archive/tar"
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
@@ -202,6 +204,7 @@ func TestProxy(t *testing.T) {
 	}
 }
 
+// TestArchive tells that the archive has the launcher and what building phpelt needs, and no tests.
 func TestArchive(t *testing.T) {
 	list := exec.Command("git", "archive", "--worktree-attributes", "--format=tar", "HEAD")
 	list.Dir = ".."
@@ -209,20 +212,41 @@ func TestArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unpack := exec.Command("tar", "-tf", "-")
-	unpack.Stdin = bytes.NewReader(archive)
-	out, err := unpack.Output()
-	if err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	for files := tar.NewReader(bytes.NewReader(archive)); ; {
+		file, err := files.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(file.Name, "testdata/") || strings.HasSuffix(file.Name, "_test.go") {
+			t.Errorf("has %s", file.Name)
+		}
+		path := filepath.Join(dir, filepath.FromSlash(file.Name))
+		switch file.Typeflag {
+		case tar.TypeDir:
+			err = os.MkdirAll(path, 0o750)
+		case tar.TypeReg:
+			var text []byte
+			if text, err = io.ReadAll(files); err == nil {
+				err = os.WriteFile(path, text, 0o600)
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	got := strings.Fields(string(out))
-	slices.Sort(got)
-	want := []string{
-		"LICENSE", "README.md", "composer.json", "composer/", "composer/bin/", "composer/bin/phpelt",
-		"composer/src/", "composer/src/Download.php", "composer/src/Launcher.php", "composer/src/Release.php",
+	for _, name := range []string{"LICENSE", "composer.json", "composer/bin/phpelt", "composer/src/Launcher.php"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Error(err)
+		}
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
+	build := exec.Command("go", "build", "./...")
+	build.Dir = dir
+	if told, err := build.CombinedOutput(); err != nil {
+		t.Errorf("phpelt cannot be built from it: %v: %s", err, told)
 	}
 }
 
